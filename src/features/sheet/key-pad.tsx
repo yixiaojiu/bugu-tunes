@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { type KeyLabel, NOTE_KEYS, type NoteKey } from "@/features/sheet/notation";
+
+const NOTE_COLORS = ["#ff8fb1", "#ff9f68", "#f2b636", "#7fd6a4", "#7cc2ff", "#9b8cf0", "#e889d8"];
+
+interface KeyPadProps {
+  onPress: (key: NoteKey) => void;
+  /** 需要提示玩家去按的键，按钮会跳动发光。 */
+  hintKey: NoteKey | null;
+  /** 数字模式对应手机版游戏，不显示键盘字母。 */
+  keyLabel: KeyLabel;
+}
+
+/**
+ * 与游戏内一致的 7 键面板，固定在页面底部。
+ * 同时接收触屏点按和实体键盘 A S D F J K L，两种输入都走 onPress。
+ */
+export function KeyPad({ onPress, hintKey, keyLabel }: KeyPadProps) {
+  const [pressedKeys, setPressedKeys] = useState<NoteKey[]>([]);
+  /** 每次按下飘出一个音符，动画结束后移除。 */
+  const [bursts, setBursts] = useState<{ id: number; key: NoteKey }[]>([]);
+  const burstIdRef = useRef(0);
+
+  function pressDown(key: NoteKey) {
+    onPress(key);
+    burstIdRef.current += 1;
+    const id = burstIdRef.current;
+    setPressedKeys((previous) => [...previous, key]);
+    setBursts((previous) => [...previous, { id, key }]);
+  }
+
+  function pressUp(key: NoteKey) {
+    setPressedKeys((previous) => previous.filter((pressedKey) => pressedKey !== key));
+  }
+
+  // 不写依赖数组：每次渲染重新订阅，监听函数总能拿到最新的 onPress。
+  useEffect(() => {
+    // 用 event.code 而不是 event.key，中文输入法开启时也能识别物理按键。
+    const findNoteKey = (event: KeyboardEvent) =>
+      NOTE_KEYS.find((noteKey) => `Key${noteKey.key}` === event.code)?.key;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const key = findNoteKey(event);
+      if (key === undefined || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      event.preventDefault();
+      pressDown(key);
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      const key = findNoteKey(event);
+      if (key !== undefined) {
+        pressUp(key);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  });
+
+  return (
+    <div className="sticky bottom-0 z-10 -mx-4 mt-5 border-t border-white/80 bg-[#fff4ee]/85 px-3 pt-4 pb-[max(env(safe-area-inset-bottom),14px)] backdrop-blur-md sm:mx-0 sm:mb-4 sm:rounded-[2rem] sm:border sm:px-6">
+      <div className="mx-auto flex max-w-3xl justify-between gap-1.5 sm:gap-4">
+        {NOTE_KEYS.map(({ key, degree, solfege }, index) => {
+          const pressed = pressedKeys.includes(key);
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-label={`${solfege}，键盘 ${key}`}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                pressDown(key);
+              }}
+              onPointerUp={() => pressUp(key)}
+              onPointerLeave={() => pressUp(key)}
+              onPointerCancel={() => pressUp(key)}
+              className="relative flex flex-1 touch-manipulation select-none flex-col items-center gap-1.5 outline-none"
+            >
+              <span
+                className={`flex aspect-square w-full max-w-20 flex-col items-center justify-center rounded-full transition-transform duration-75 ${
+                  pressed
+                    ? "translate-y-1 scale-95 bg-[#fff1e4] shadow-[0_1px_0_#f0d9c8]"
+                    : "bg-white shadow-[0_5px_0_#f0d9c8]"
+                } ${hintKey === key ? "animate-hint" : ""}`}
+              >
+                <span className="text-2xl leading-none font-black sm:text-4xl">{degree}</span>
+                <span className="mt-0.5 text-[10px] font-bold text-ink/50 sm:text-sm">
+                  {solfege}
+                </span>
+              </span>
+              {keyLabel === "keyboard" && (
+                <span className="rounded-md bg-ink px-1.5 py-0.5 text-[10px] leading-none font-black text-white sm:text-xs">
+                  {key}
+                </span>
+              )}
+              {bursts
+                .filter((burst) => burst.key === key)
+                .map((burst) => (
+                  <span
+                    key={burst.id}
+                    onAnimationEnd={() =>
+                      setBursts((previous) => previous.filter((item) => item.id !== burst.id))
+                    }
+                    className="pointer-events-none absolute top-0 left-1/2 animate-float-note text-2xl font-black"
+                    style={{ color: NOTE_COLORS[index] }}
+                  >
+                    ♪
+                  </span>
+                ))}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    var(--font-nunito), "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+
+  --color-cream: #fff8ef;
+  --color-ink: #4b3a55;
+  --color-peach: #ff9f68;
+  --color-sakura: #ff8fb1;
+  --color-sunny: #ffd25e;
+  --color-mint: #7fd6a4;
+  --color-sky: #7cc2ff;
+  --color-lilac: #b9a6f2;
+
+  --animate-float-note: float-note 0.7s ease-out forwards;
+  --animate-pop: pop 0.25s ease-out;
+  --animate-hint: hint 1.1s ease-in-out infinite;
+  --animate-twinkle: twinkle 3s ease-in-out infinite;
+
+  @keyframes float-note {
+    0% {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(0.8) rotate(-8deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -56px) scale(1.2) rotate(12deg);
+    }
+  }
+
+  @keyframes pop {
+    0% {
+      transform: scale(0.6);
+      opacity: 0;
+    }
+    70% {
+      transform: scale(1.15);
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes hint {
+    0%,
+    100% {
+      transform: translateY(0);
+      box-shadow:
+        0 5px 0 #f0d9c8,
+        0 0 0 4px rgb(255 159 104 / 0.9);
+    }
+    50% {
+      transform: translateY(-4px);
+      box-shadow:
+        0 9px 0 #f0d9c8,
+        0 0 0 8px rgb(255 159 104 / 0.35);
+    }
+  }
+
+  @keyframes twinkle {
+    0%,
+    100% {
+      opacity: 0.35;
+      transform: scale(0.85);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+}
+
+body {
+  min-height: 100dvh;
+  color: var(--color-ink);
+  background:
+    radial-gradient(circle at 15% 0%, rgb(255 233 200 / 0.9), transparent 45%),
+    radial-gradient(circle at 90% 20%, rgb(214 205 255 / 0.8), transparent 40%),
+    linear-gradient(180deg, #ffe9dc 0%, #ffe1ea 45%, #ece4ff 100%);
+  background-attachment: fixed;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 默认蓝色焦点框和整体配色冲突，换成柔和的桃色。 */
+:is(a, button, input):focus-visible {
+  outline: 2px solid rgb(255 159 104 / 0.6);
+  outline-offset: 2px;
+}
