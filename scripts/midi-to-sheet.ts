@@ -167,8 +167,9 @@ function printSheet(fromBar: number, toBar: number) {
     bars.push(beats.join(" "));
   }
 
+  // MIDI 规范：没有速度事件时按 120 BPM 处理。
   const bpm = Math.round(
-    midi.header.tempos.findLast((tempo) => tempo.ticks <= startStep * stepTicks)!.bpm,
+    midi.header.tempos.findLast((tempo) => tempo.ticks <= startStep * stepTicks)?.bpm ?? 120,
   );
   console.log(
     `bpm: ${bpm}，移调 ${bestShift} 个半音，换成白键 ${snappedCount} 个音，折叠八度 ${foldedCount} 个音，共 ${notes.length} 个音`,

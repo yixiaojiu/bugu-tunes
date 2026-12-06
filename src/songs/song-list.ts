@@ -1,12 +1,11 @@
 import type { Song } from "@/features/sheet/notation";
 import { butterfly } from "@/songs/butterfly";
 import { cruelAngelThesis } from "@/songs/cruel-angel-thesis";
+import { dangoDaikazoku } from "@/songs/dango-daikazoku";
 import { duskPath } from "@/songs/dusk-path";
 import { frogSong } from "@/songs/frog-song";
-import { godKnows } from "@/songs/god-knows";
 import { maryLamb } from "@/songs/mary-lamb";
 import { onlyMyRailgun } from "@/songs/only-my-railgun";
-import { renaiCirculation } from "@/songs/renai-circulation";
 import { summerFestival } from "@/songs/summer-festival";
 import { twinkleStar } from "@/songs/twinkle-star";
 
@@ -18,8 +17,7 @@ export const songList: Song[] = [
   butterfly,
   summerFestival,
   duskPath,
-  renaiCirculation,
+  dangoDaikazoku,
   cruelAngelThesis,
   onlyMyRailgun,
-  godKnows,
 ];
