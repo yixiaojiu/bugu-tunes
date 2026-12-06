@@ -18,12 +18,13 @@ export interface Song {
   /** 谱面的永久标识，8 位小写字母和数字，用在 /song?id= 里；与标题无关，改标题不影响已分享的链接。 */
   id: string;
   title: string;
+  /* subtitle、author、tags、difficulty 内置谱面都有；玩家导入的谱面可以不填，不填时页面上不显示。 */
   /** 原名或出处，例如日文曲名、「原创」。 */
-  subtitle: string;
-  /** 谱面整理者；内置谱面为「布谷琴谱」，以后玩家上传的谱面为玩家昵称。 */
-  author: string;
-  tags: string[];
-  difficulty: 1 | 2 | 3;
+  subtitle?: string;
+  /** 谱面整理者；内置谱面为「布谷琴谱」，玩家导入的谱面为玩家昵称。 */
+  author?: string;
+  tags?: string[];
+  difficulty?: 1 | 2 | 3;
   bpm: number;
   /**
    * 谱面文本：空白分隔的每个记号占一拍。

@@ -9,15 +9,15 @@ import { onlyMyRailgun } from "@/songs/only-my-railgun";
 import { summerFestival } from "@/songs/summer-festival";
 import { twinkleStar } from "@/songs/twinkle-star";
 
-/** 曲库展示顺序：由易到难。 */
+/** 曲库展示顺序：小星星入门，动漫曲靠前，其余由易到难。 */
 export const songList: Song[] = [
   twinkleStar,
+  dangoDaikazoku,
+  cruelAngelThesis,
+  onlyMyRailgun,
   frogSong,
   maryLamb,
   butterfly,
   summerFestival,
   duskPath,
-  dangoDaikazoku,
-  cruelAngelThesis,
-  onlyMyRailgun,
 ];

@@ -13,6 +13,8 @@ const nunito = Nunito({
 export const metadata: Metadata = {
   title: "布谷琴谱 · 星布谷地乐器按键谱",
   description: "星布谷地乐器演奏的按键谱，零基础也能跟着弹：在线试听、等待跟弹、节奏练习。",
+  // iOS「添加到主屏幕」后全屏打开，主屏幕上显示的名字。
+  appleWebApp: { capable: true, title: "布谷琴谱" },
 };
 
 export const viewport: Viewport = {

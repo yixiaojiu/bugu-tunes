@@ -1,16 +1,10 @@
 import Link from "next/link";
 import { StarIcon } from "@/components/decorations";
-import { NOTE_KEYS, parseSheet } from "@/features/sheet/notation";
+import { ImportedSongList } from "@/features/import/imported-song-list";
+import { InstallButton } from "@/features/install/install-button";
+import { NOTE_KEYS } from "@/features/sheet/notation";
+import { SongCard } from "@/features/sheet/song-card";
 import { songList } from "@/songs/song-list";
-
-const CARD_TINTS = [
-  "bg-[#fff0de]",
-  "bg-[#ffe7ef]",
-  "bg-[#e6f3ff]",
-  "bg-[#e7f7ee]",
-  "bg-[#f0eaff]",
-  "bg-[#fff6d6]",
-];
 
 const STEPS = [
   { title: "试听", text: "先听一遍旋律，键位会跟着亮起来" },
@@ -28,6 +22,7 @@ export default function HomePage() {
           <StarIcon className="size-7 rotate-12" filled />
         </div>
         <p className="font-bold text-ink/60">星布谷地乐器按键谱 · 没学过乐器也能弹出一首歌</p>
+        <InstallButton />
 
         <div className="mx-auto mt-6 max-w-2xl rounded-[2rem] bg-white/65 p-4 ring-1 ring-white sm:p-6">
           <div className="flex justify-center gap-1.5 sm:gap-3">
@@ -57,6 +52,20 @@ export default function HomePage() {
               </div>
             ))}
           </div>
+          <Link
+            href="/import"
+            className="mt-4 flex flex-col items-center gap-3 rounded-2xl bg-[#ffe7ef] p-3 transition hover:bg-[#ffdce8] sm:flex-row sm:justify-between sm:pl-4 sm:text-left"
+          >
+            <div>
+              <div className="font-black">想弹的歌曲库里没有？</div>
+              <div className="text-xs font-semibold text-ink/55">
+                复制提示词发给 AI，让它把任意歌改编成按键谱，导入就能试听和练习
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full bg-peach px-5 py-2 font-black text-white shadow-[0_4px_0_#e07f4a]">
+              导入谱面 →
+            </span>
+          </Link>
         </div>
       </section>
 
@@ -64,52 +73,21 @@ export default function HomePage() {
         <h2 className="mb-3 text-xl font-black">曲库</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {songList.map((song, index) => (
-            <Link
-              key={song.id}
-              href={`/song?id=${song.id}`}
-              className={`group rounded-[1.75rem] p-4 ring-1 ring-white transition hover:-translate-y-1 hover:shadow-[0_8px_0_rgb(240_217_200/0.8)] ${CARD_TINTS[index % CARD_TINTS.length]}`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-xl font-black">{song.title}</h3>
-                  <p className="text-sm font-semibold text-ink/55">{song.subtitle}</p>
-                </div>
-                <span className="flex shrink-0">
-                  {[1, 2, 3].map((star) => (
-                    <StarIcon key={star} className="size-4" filled={star <= song.difficulty} />
-                  ))}
-                </span>
-              </div>
-              <div className="mt-3 flex gap-1">
-                {parseSheet(song.sheet)
-                  .notes.slice(0, 8)
-                  .map((note, noteIndex) => (
-                    <span
-                      // biome-ignore lint/suspicious/noArrayIndexKey: 开头几个音的顺序固定
-                      key={noteIndex}
-                      className="grid size-7 place-items-center rounded-lg bg-white/80 text-xs font-black"
-                    >
-                      {note.key}
-                    </span>
-                  ))}
-                <span className="grid h-7 place-items-center px-1 text-xs font-black text-ink/40">
-                  …
-                </span>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">
-                {song.tags.map((tag) => (
-                  <span key={tag} className="rounded-full bg-white/70 px-2 py-0.5 text-ink/65">
-                    {tag}
-                  </span>
-                ))}
-                <span className="px-1 py-0.5 text-ink/45">
-                  {song.bpm} BPM · 整理：{song.author}
-                </span>
-              </div>
-            </Link>
+            <SongCard key={song.id} song={song} index={index} />
           ))}
+          <Link
+            href="/import"
+            className="flex min-h-40 flex-col items-center justify-center gap-1 rounded-[1.75rem] border-2 border-dashed border-peach/50 bg-white/40 p-4 text-center transition hover:-translate-y-1 hover:bg-white/70"
+          >
+            <span className="grid size-10 place-items-center rounded-full bg-peach text-2xl font-black text-white">
+              +
+            </span>
+            <span className="mt-1 text-lg font-black">导入谱面</span>
+            <span className="text-sm font-semibold text-ink/55">用 AI 把任意歌改编成按键谱</span>
+          </Link>
         </div>
       </section>
+      <ImportedSongList />
     </main>
   );
 }

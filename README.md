@@ -28,6 +28,8 @@
 
 - ⌨️ **字母 / 数字切换**：`ASD` 对应 PC 版游戏，`123` 对应手机版游戏；触屏设备默认显示数字，选择会被记住
 - 📱 **手机友好**：触屏可以直接点底部的 7 个按钮弹，看谱时屏幕保持常亮
+- 📥 **导入谱面**：在 `/import` 复制提示词发给任意 AI，把它生成的谱面 JSON 粘贴回来，就能试听和练习；导入的谱面只保存在本机浏览器里
+- 📲 **装到手机**：支持 PWA，首页「安装到手机」会按环境引导：Android 弹系统安装框，iOS 图文教你添加到主屏幕，微信 / QQ 里提示先换浏览器打开
 - 🔗 **每份谱面一个链接**：`/song?id=xxxxxxxx`，ID 与曲名无关，改标题不影响已经分享出去的链接
 
 ## 🎵 曲库
@@ -35,14 +37,14 @@
 | 曲目               | 出处                          | 难度   |
 | ------------------ | ----------------------------- | ------ |
 | 小星星             | きらきら星 · 法国民谣         | ⭐     |
+| 团子大家族         | だんご大家族 · 《CLANNAD》    | ⭐⭐   |
+| 残酷天使的行动纲领 | 《新世纪福音战士》            | ⭐⭐⭐ |
+| only my railgun    | 《某科学的超电磁炮》          | ⭐⭐⭐ |
 | 青蛙之歌           | かえるのうた · 德国民谣       | ⭐     |
 | 玛丽的小羊         | メリーさんのひつじ · 美国童谣 | ⭐     |
 | 蝴蝶               | ちょうちょう · 德国民谣       | ⭐⭐   |
 | 夏祭之夜           | 原创 · 日式五声音阶           | ⭐⭐   |
 | 黄昏田埂           | 原创 · 日式都节音阶           | ⭐⭐   |
-| 团子大家族         | だんご大家族 · 《CLANNAD》    | ⭐⭐   |
-| 残酷天使的行动纲领 | 《新世纪福音战士》            | ⭐⭐⭐ |
-| only my railgun    | 《某科学的超电磁炮》          | ⭐⭐⭐ |
 
 动漫曲只截取副歌段。游戏不能切换八度、也没有半音，所以这些谱面都是**改编版**：整段移调后，个别超出范围的音折叠进同一个八度，半音换成相邻的音。
 
@@ -77,6 +79,29 @@ F F D D | S S A - |
 
 新增谱面后在 [`src/songs/song-list.ts`](src/songs/song-list.ts) 里登记即可；测试会检查每份谱面都能解析、ID 不重复。
 
+## 📥 导入谱面
+
+首页首屏的「导入谱面」横幅或曲库末尾的「＋ 导入谱面」卡片进入 `/import`：
+
+1. 复制页面上的提示词，发给 ChatGPT、DeepSeek、Claude 等 AI，接着告诉它想弹哪首歌。附上简谱会更准；没附时提示词会让 AI 先联网搜索旋律，搜不到再凭记忆写并提醒可能不准。
+2. 把 AI 输出的 JSON 粘贴回来。字段和上面的 `Song` 一致，只是不含 `id`，由本站在导入时生成：
+
+```json
+{
+  "title": "团子大家族",
+  "subtitle": "だんご大家族 · 《CLANNAD》· 作曲 麻枝准",
+  "author": "布谷琴谱",
+  "tags": ["动漫", "治愈"],
+  "difficulty": 2,
+  "bpm": 120,
+  "sheet": "[SA] F F J | J K F A |\n[SA] F F J | J K F - |\n[SA] F F J | J K F A |\n[SA] F F J | F - - - |"
+}
+```
+
+`title`、`bpm`、`sheet` 必填；`subtitle`、`author`、`tags`、`difficulty` 可选，不填、写成 `null`、空字符串或空数组都当作没填，页面上对应的位置不显示。缺必填字段、多出未知字段、类型不对或谱面记号有误都会直接报错，并指出是哪个字段、哪个小节。导入成功后跳转到谱面页，首页会出现「我的导入」分区，可以删除。导入的谱面存在浏览器的 localStorage 里，清除浏览器数据就会丢失，换设备也看不到。
+
+提示词在 [`src/features/import/import-prompt.ts`](src/features/import/import-prompt.ts)，测试会检查其中的示例能通过导入校验。
+
 ## 🎹 从 MIDI 生成谱面
 
 [`scripts/midi-to-sheet.ts`](scripts/midi-to-sheet.ts) 可以把一段 MIDI 旋律转成上面的谱面文本：
@@ -98,7 +123,7 @@ node scripts/midi-to-sheet.ts song.mid --min-pitch 60 --from 34 --to 49 --grid 2
 ```bash
 pnpm install
 pnpm dev          # 开发服务器
-pnpm test         # 谱面解析测试
+pnpm test         # 谱面解析与导入校验测试
 pnpm type-check
 pnpm lint
 pnpm build        # 静态导出到 out/，可部署到任意静态托管
@@ -106,10 +131,13 @@ pnpm build        # 静态导出到 out/，可部署到任意静态托管
 
 ```text
 src/
-├─ app/                  首页与 /song 谱面页
+├─ app/                  首页、/song 谱面页与 /import 导入页
 ├─ features/sheet/       谱面解析、发声、试听 / 跟弹 / 节奏模式、谱面与按键组件
+├─ features/import/      导入提示词、谱面 JSON 校验、本机导入谱面的读写
+├─ features/install/     「安装到手机」引导
 ├─ songs/                内置谱面
-└─ components/           彩旗、星星等装饰
+└─ components/           彩旗、星星等装饰，通用弹窗
+public/icons/            PWA 图标，由 src/app/icon.svg 渲染（maskable 版底色铺满、图案缩到中间 75%）
 scripts/midi-to-sheet.ts MIDI 转谱面脚本
 ```
 

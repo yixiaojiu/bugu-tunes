@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { StarIcon } from "@/components/decorations";
-import { parseSheet } from "@/features/sheet/notation";
+import { DeleteImportedSongButton } from "@/features/import/delete-imported-song-button";
+import { loadImportedSongs } from "@/features/import/imported-songs";
+import { parseSheet, type Song } from "@/features/sheet/notation";
 import { SongPlayer } from "@/features/sheet/song-player";
 import { songList } from "@/songs/song-list";
 
@@ -12,18 +14,31 @@ const BACK_LINK_CLASS =
   "inline-flex items-center gap-1 rounded-full bg-white/60 px-3 py-1.5 text-sm font-bold text-ink/70 ring-1 ring-white transition hover:bg-white";
 
 /**
- * 谱面页主体：按 ?id= 找到谱面并在浏览器里解析渲染。
+ * 谱面页主体：按 ?id= 先在内置曲库里找，找不到再找本机导入的谱面，在浏览器里解析渲染。
  * 整站是静态导出，谱面不在构建时生成页面，以后接入玩家上传时只需换掉取数据的来源。
  */
 export function SongDetail() {
   const id = useSearchParams().get("id");
-  const song = songList.find((item) => item.id === id);
+  const router = useRouter();
+  /** 读取本机导入的谱面之前为 null。 */
+  const [importedSongs, setImportedSongs] = useState<Song[] | null>(null);
+  const importedSong = importedSongs?.find((item) => item.id === id);
+  const song = songList.find((item) => item.id === id) ?? importedSong;
+
+  useEffect(() => {
+    setImportedSongs(loadImportedSongs());
+  }, []);
 
   useEffect(() => {
     if (song !== undefined) {
       document.title = `${song.title} 按键谱 · 布谷琴谱`;
     }
   }, [song]);
+
+  // 本机导入还没读出来时不知道谱面在不在，先不渲染，避免闪一下「谱面不存在」。
+  if (song === undefined && importedSongs === null) {
+    return null;
+  }
 
   if (song === undefined) {
     return (
@@ -45,22 +60,37 @@ export function SongDetail() {
         ← 曲库
       </Link>
       <header className="mb-5">
-        <h1 className="text-3xl font-black sm:text-4xl">{song.title}</h1>
-        <p className="mt-1 font-semibold text-ink/55">{song.subtitle}</p>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-3xl font-black sm:text-4xl">{song.title}</h1>
+          {/* 谱面已经不存在了，用 replace 避免后退回到这一页。 */}
+          {importedSong !== undefined && (
+            <DeleteImportedSongButton song={importedSong} onDeleted={() => router.replace("/")} />
+          )}
+        </div>
+        {song.subtitle !== undefined && (
+          <p className="mt-1 font-semibold text-ink/55">{song.subtitle}</p>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm font-bold">
-          <span className="flex">
-            {[1, 2, 3].map((star) => (
-              <StarIcon key={star} className="size-5" filled={star <= song.difficulty} />
-            ))}
-          </span>
-          {song.tags.map((tag) => (
+          {song.difficulty !== undefined && (
+            <span className="flex">
+              {[1, 2, 3].map((star) => (
+                <StarIcon key={star} className="size-5" filled={star <= song.difficulty!} />
+              ))}
+            </span>
+          )}
+          {importedSong !== undefined && (
+            <span className="rounded-full bg-lilac/30 px-2.5 py-0.5 text-ink/70">
+              本地导入 · 仅存在本设备浏览器
+            </span>
+          )}
+          {song.tags?.map((tag) => (
             <span key={tag} className="rounded-full bg-white/70 px-2.5 py-0.5 text-ink/70">
               {tag}
             </span>
           ))}
           <span className="text-ink/50">
-            {song.bpm} BPM · {sheet.bars.length} 小节 · {sheet.notes.length} 个音 · 整理：
-            {song.author}
+            {song.bpm} BPM · {sheet.bars.length} 小节 · {sheet.notes.length} 个音
+            {song.author !== undefined && ` · 整理：${song.author}`}
           </span>
         </div>
       </header>
