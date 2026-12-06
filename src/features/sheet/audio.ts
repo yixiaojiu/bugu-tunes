@@ -1,14 +1,14 @@
 import type { NoteKey } from "@/features/sheet/notation";
 
-/** do 到 ti 对应 C4–B4。 */
+/** do 到 ti 对应 C5–B5，即高音竖笛最低的一个八度；再低的音区在电脑扬声器上会发闷。 */
 const NOTE_FREQUENCIES: Record<NoteKey, number> = {
-  A: 261.63,
-  S: 293.66,
-  D: 329.63,
-  F: 349.23,
-  J: 392.0,
-  K: 440.0,
-  L: 493.88,
+  A: 523.25,
+  S: 587.33,
+  D: 659.26,
+  F: 698.46,
+  J: 783.99,
+  K: 880.0,
+  L: 987.77,
 };
 
 let audioContext: AudioContext | null = null;
@@ -27,44 +27,131 @@ export async function prepareAudio(): Promise<AudioContext> {
   return audioContext;
 }
 
-/**
- * 在音频时钟的 `time` 秒处发一个音，音色接近八音盒：三角波打底，叠一点高八度正弦波提亮。
- * @param duration 音符时值，单位：秒；过短的音也至少保留一段余音。
- */
-export function playTone(context: AudioContext, key: NoteKey, time: number, duration: number) {
-  const frequency = NOTE_FREQUENCIES[key];
-  const holdEnd = time + Math.max(duration, 0.25);
-  const releaseEnd = holdEnd + 0.35;
+/** 起音时长，单位：秒；笛子靠吹气起音，比拨弦慢。 */
+const ATTACK_SECONDS = 0.06;
+/** 收尾的衰减时间常数，单位：秒；停止后约 5 倍时间内声音消失。 */
+const RELEASE_TIME_CONSTANT = 0.04;
 
-  const envelope = context.createGain();
-  envelope.gain.setValueAtTime(0.0001, time);
-  envelope.gain.exponentialRampToValueAtTime(0.28, time + 0.012);
-  envelope.gain.exponentialRampToValueAtTime(0.12, holdEnd);
-  envelope.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
-  envelope.connect(context.destination);
+/** 竖笛的泛音构成：[倍频, 相对音量]；以基音为主，奇次泛音略强于偶次，听起来更空灵；泛音太弱会发闷。 */
+const RECORDER_HARMONICS: [number, number][] = [
+  [1, 1],
+  [2, 0.22],
+  [3, 0.3],
+  [4, 0.08],
+  [5, 0.1],
+];
 
-  const body = context.createOscillator();
-  body.type = "triangle";
-  body.frequency.value = frequency;
-  body.connect(envelope);
+let noiseBuffer: AudioBuffer | null = null;
 
-  const shimmer = context.createOscillator();
-  const shimmerGain = context.createGain();
-  shimmer.type = "sine";
-  shimmer.frequency.value = frequency * 2;
-  shimmerGain.gain.value = 0.18;
-  shimmer.connect(shimmerGain).connect(envelope);
-
-  body.start(time);
-  shimmer.start(time);
-  body.stop(releaseEnd);
-  shimmer.stop(releaseEnd);
+/** 一秒白噪音，循环播放后经滤波模拟吹气声；每个 AudioContext 只生成一次。 */
+function getNoiseBuffer(context: AudioContext) {
+  if (noiseBuffer === null) {
+    noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
+    const samples = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i += 1) {
+      samples[i] = Math.random() * 2 - 1;
+    }
+  }
+  return noiseBuffer;
 }
 
-/** 玩家按键时立即发声。 */
-export async function playKeyNow(key: NoteKey) {
+interface FluteVoice {
+  /** 在音频时钟的 `time` 秒处开始收尾，收尾结束后释放所有节点。 */
+  release: (time: number) => void;
+}
+
+/**
+ * 在音频时钟的 `time` 秒处开始吹一个竖笛音，持续到调用 release 为止。
+ * 声音由三部分组成：带颤音的基音与泛音、起音瞬间的气声、贯穿全程的轻微气息。
+ */
+function startFluteVoice(context: AudioContext, key: NoteKey, time: number): FluteVoice {
+  const frequency = NOTE_FREQUENCIES[key];
+
+  const output = context.createGain();
+  output.gain.setValueAtTime(0.0001, time);
+  output.gain.exponentialRampToValueAtTime(0.2, time + ATTACK_SECONDS);
+  output.connect(context.destination);
+
+  // 只压掉最刺耳的高频；截止频率太低会发闷。
+  const toneFilter = context.createBiquadFilter();
+  toneFilter.type = "lowpass";
+  toneFilter.frequency.value = frequency * 8;
+  toneFilter.connect(output);
+
+  // 起音稳定后才渐入颤音，像吹奏者稳住气息后再揉音。
+  const vibrato = context.createOscillator();
+  vibrato.frequency.value = 5.2;
+  const vibratoDepth = context.createGain();
+  vibratoDepth.gain.setValueAtTime(0, time);
+  vibratoDepth.gain.setValueAtTime(0, time + 0.2);
+  vibratoDepth.gain.linearRampToValueAtTime(frequency * 0.006, time + 0.5);
+  vibrato.connect(vibratoDepth);
+
+  const sources: AudioScheduledSourceNode[] = [vibrato];
+  for (const [multiple, level] of RECORDER_HARMONICS) {
+    const partial = context.createOscillator();
+    partial.type = "sine";
+    partial.frequency.value = frequency * multiple;
+    vibratoDepth.connect(partial.frequency);
+    const partialGain = context.createGain();
+    partialGain.gain.value = level;
+    partial.connect(partialGain).connect(toneFilter);
+    sources.push(partial);
+  }
+
+  // 气声：起音瞬间较明显的「噗」，随后降为很轻的持续气息。
+  const breath = context.createBufferSource();
+  breath.buffer = getNoiseBuffer(context);
+  breath.loop = true;
+  const breathFilter = context.createBiquadFilter();
+  breathFilter.type = "bandpass";
+  breathFilter.frequency.value = frequency * 3;
+  breathFilter.Q.value = 0.6;
+  const breathGain = context.createGain();
+  breathGain.gain.setValueAtTime(0.0001, time);
+  breathGain.gain.exponentialRampToValueAtTime(0.35, time + 0.02);
+  breathGain.gain.exponentialRampToValueAtTime(0.1, time + 0.15);
+  breath.connect(breathFilter).connect(breathGain).connect(output);
+  sources.push(breath);
+
+  for (const source of sources) {
+    source.start(time);
+  }
+
+  return {
+    release(releaseTime) {
+      output.gain.cancelScheduledValues(releaseTime);
+      output.gain.setTargetAtTime(0.0001, releaseTime, RELEASE_TIME_CONSTANT);
+      for (const source of sources) {
+        source.stop(releaseTime + RELEASE_TIME_CONSTANT * 6);
+      }
+    },
+  };
+}
+
+/**
+ * 在音频时钟的 `time` 秒处吹一个持续 `duration` 秒的竖笛音，用于试听排程。
+ * @param duration 音符时值，单位：秒；到时后柔和收尾。
+ */
+export function playTone(context: AudioContext, key: NoteKey, time: number, duration: number) {
+  startFluteVoice(context, key, time).release(time + duration);
+}
+
+/** 玩家正按着的键，松开时据此收尾。 */
+const heldVoices = new Map<NoteKey, FluteVoice>();
+
+/** 玩家按下一个键：立即开始发声，直到 releaseKeyTone。同一个键重复按下时先收掉上一个音。 */
+export async function pressKeyTone(key: NoteKey) {
   const context = await prepareAudio();
-  playTone(context, key, context.currentTime, 0.3);
+  heldVoices.get(key)?.release(context.currentTime);
+  heldVoices.set(key, startFluteVoice(context, key, context.currentTime));
+}
+
+/** 玩家松开一个键：收尾。 */
+export async function releaseKeyTone(key: NoteKey) {
+  const context = await prepareAudio();
+  heldVoices.get(key)!.release(context.currentTime);
+  heldVoices.delete(key);
 }
 
 /** 节奏模式预备拍的提示音，`accent` 为每小节第一拍。 */

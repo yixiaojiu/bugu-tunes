@@ -7,6 +7,8 @@ const NOTE_COLORS = ["#ff8fb1", "#ff9f68", "#f2b636", "#7fd6a4", "#7cc2ff", "#9b
 
 interface KeyPadProps {
   onPress: (key: NoteKey) => void;
+  /** 按下过的键松开时调用，用来停止持续发声。 */
+  onRelease: (key: NoteKey) => void;
   /** 需要提示玩家去按的键，按钮会跳动发光。 */
   hintKey: NoteKey | null;
   /** 数字模式对应手机版游戏，不显示键盘字母。 */
@@ -15,15 +17,22 @@ interface KeyPadProps {
 
 /**
  * 与游戏内一致的 7 键面板，固定在页面底部。
- * 同时接收触屏点按和实体键盘 A S D F J K L，两种输入都走 onPress。
+ * 同时接收触屏点按和实体键盘 A S D F J K L，两种输入都走 onPress / onRelease。
  */
-export function KeyPad({ onPress, hintKey, keyLabel }: KeyPadProps) {
+export function KeyPad({ onPress, onRelease, hintKey, keyLabel }: KeyPadProps) {
+  /** 用于显示按下效果。 */
   const [pressedKeys, setPressedKeys] = useState<NoteKey[]>([]);
+  /**
+   * 是否调用 onRelease 以它为准：快速点按时松开事件可能早于重新渲染，state 来不及更新；
+   * 指针移出按钮也会触发松开，没按下过的键不能去停止发声。
+   */
+  const heldKeysRef = useRef(new Set<NoteKey>());
   /** 每次按下飘出一个音符，动画结束后移除。 */
   const [bursts, setBursts] = useState<{ id: number; key: NoteKey }[]>([]);
   const burstIdRef = useRef(0);
 
   function pressDown(key: NoteKey) {
+    heldKeysRef.current.add(key);
     onPress(key);
     burstIdRef.current += 1;
     const id = burstIdRef.current;
@@ -32,10 +41,14 @@ export function KeyPad({ onPress, hintKey, keyLabel }: KeyPadProps) {
   }
 
   function pressUp(key: NoteKey) {
+    if (!heldKeysRef.current.delete(key)) {
+      return;
+    }
+    onRelease(key);
     setPressedKeys((previous) => previous.filter((pressedKey) => pressedKey !== key));
   }
 
-  // 不写依赖数组：每次渲染重新订阅，监听函数总能拿到最新的 onPress。
+  // 不写依赖数组：每次渲染重新订阅，监听函数总能拿到最新的 onPress / onRelease。
   useEffect(() => {
     // 用 event.code 而不是 event.key，中文输入法开启时也能识别物理按键。
     const findNoteKey = (event: KeyboardEvent) =>
@@ -56,11 +69,20 @@ export function KeyPad({ onPress, hintKey, keyLabel }: KeyPadProps) {
       }
     };
 
+    // 窗口失去焦点（例如切回游戏）后收不到 keyup，此时把按住的键全部松开，避免一直响。
+    const handleBlur = () => {
+      for (const key of [...heldKeysRef.current]) {
+        pressUp(key);
+      }
+    };
+
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
     };
   });
 

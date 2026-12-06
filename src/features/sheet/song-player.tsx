@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { StarIcon } from "@/components/decorations";
-import { playKeyNow } from "@/features/sheet/audio";
+import { pressKeyTone, releaseKeyTone } from "@/features/sheet/audio";
 import { KeyPad } from "@/features/sheet/key-pad";
 import {
   type KeyLabel,
@@ -201,7 +201,8 @@ function PreviewPanel({ sheet, bpm, onBpmChange, keyLabel }: TempoPanelProps) {
         compact={false}
       />
       <KeyPad
-        onPress={playKeyNow}
+        onPress={pressKeyTone}
+        onRelease={releaseKeyTone}
         keyLabel={keyLabel}
         hintKey={preview.activeNoteIndex === null ? null : sheet.notes[preview.activeNoteIndex].key}
       />
@@ -254,9 +255,10 @@ function WaitPanel({ sheet, keyLabel }: { sheet: ParsedSheet; keyLabel: KeyLabel
       />
       <KeyPad
         onPress={(key) => {
-          playKeyNow(key);
+          pressKeyTone(key);
           practice.press(key);
         }}
+        onRelease={releaseKeyTone}
         hintKey={expectedKey}
         keyLabel={keyLabel}
       />
@@ -345,9 +347,10 @@ function RhythmPanel({ sheet, bpm, onBpmChange, keyLabel }: TempoPanelProps) {
       />
       <KeyPad
         onPress={(key) => {
-          playKeyNow(key);
+          pressKeyTone(key);
           rhythm.press(key);
         }}
+        onRelease={releaseKeyTone}
         hintKey={rhythm.phase === "playing" && nextIndex !== -1 ? sheet.notes[nextIndex].key : null}
         keyLabel={keyLabel}
       />
