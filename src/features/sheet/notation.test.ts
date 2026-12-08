@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSheet } from "@/features/sheet/notation";
+import { isHttpUrl, parseSheet, sliceSheetByBars } from "@/features/sheet/notation";
 import { songList } from "@/songs/song-list";
 
 describe("parseSheet", () => {
@@ -59,9 +59,48 @@ J K | L - |
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("曲库里所有谱面都能解析", () => {
+  it("曲库里所有谱面都能解析，author_url 合法且同时有 author", () => {
     for (const song of songList) {
       expect(parseSheet(song.sheet).notes.length).toBeGreaterThan(0);
+      if (song.author_url !== undefined) {
+        expect(song.author).toBeTruthy();
+        expect(isHttpUrl(song.author_url)).toBe(true);
+      }
     }
+  });
+});
+
+describe("sliceSheetByBars", () => {
+  it("不选区间时返回整首谱面并保留原始下标", () => {
+    const sheet = parseSheet("A S | D F |");
+    const slice = sliceSheetByBars(sheet, null);
+
+    expect(slice.totalBeats).toBe(4);
+    expect(
+      slice.notes.map(({ key, start, originalIndex }) => ({ key, start, originalIndex })),
+    ).toEqual([
+      { key: "A", start: 0, originalIndex: 0 },
+      { key: "S", start: 1, originalIndex: 1 },
+      { key: "D", start: 2, originalIndex: 2 },
+      { key: "F", start: 3, originalIndex: 3 },
+    ]);
+  });
+
+  it("按区间截取小节并将起始拍归零，跨小节延音截断到区间末尾", () => {
+    const sheet = parseSheet("A S D F | J - - - | - - K L | A - - - |");
+    const slice = sliceSheetByBars(sheet, [1, 1]);
+
+    expect(slice.totalBeats).toBe(4);
+    expect(slice.notes).toEqual([
+      { key: "J", start: 0, duration: 4, barIndex: 1, originalIndex: 4 },
+    ]);
+  });
+
+  it("选中全是休止的小节时返回空音符列表和正确拍数", () => {
+    const sheet = parseSheet("A S | 0 - | D F |");
+    const slice = sliceSheetByBars(sheet, [1, 1]);
+
+    expect(slice.totalBeats).toBe(2);
+    expect(slice.notes).toEqual([]);
   });
 });

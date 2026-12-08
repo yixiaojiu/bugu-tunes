@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import {
+  type BarRange,
   type KeyLabel,
   NOTE_KEYS,
   type NoteKey,
@@ -20,6 +21,10 @@ interface SheetViewProps {
   keyLabel: KeyLabel;
   /** 紧凑排版：格子更矮、一行放更多小节，只显示主标注，用于手机平板当副屏看谱。 */
   compact: boolean;
+  /** 当前选中的练习小节区间；为 null 或未传时表示全曲。 */
+  barRange?: BarRange | null;
+  /** 传入后小节可点击选择，用于试听 / 跟弹 / 节奏的局部练习。 */
+  onSelectBar?: (barIndex: number) => void;
 }
 
 const MARK_CLASSES: Record<NoteMark, string> = {
@@ -36,8 +41,10 @@ export function SheetView({
   noteMarks,
   keyLabel,
   compact,
+  barRange = null,
+  onSelectBar,
 }: SheetViewProps) {
-  const barRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const barRefs = useRef<(HTMLElement | null)[]>([]);
   const activeBarIndex = activeNoteIndex === null ? null : sheet.notes[activeNoteIndex].barIndex;
 
   useEffect(() => {
@@ -56,58 +63,108 @@ export function SheetView({
     return mark === null ? "bg-cream/90 text-ink" : MARK_CLASSES[mark];
   }
 
+  function barCardClassName(barIndex: number) {
+    const isActive = barIndex === activeBarIndex;
+    const isSelected = barRange !== null && barIndex >= barRange[0] && barIndex <= barRange[1];
+    const isDimmed = barRange !== null && !isSelected;
+
+    if (isActive) {
+      return isSelected ? "bg-white/95 ring-2 ring-peach" : "bg-white/90 ring-peach/40";
+    }
+    if (isSelected) {
+      return "bg-white/80 ring-2 ring-peach/65";
+    }
+    if (isDimmed) {
+      return "bg-white/40 ring-white/70 opacity-45 hover:opacity-80";
+    }
+    return onSelectBar !== undefined
+      ? "bg-white/55 ring-white hover:bg-white/80 hover:ring-peach/50"
+      : "bg-white/55 ring-white";
+  }
+
   return (
     <div
       className={compact ? "grid grid-cols-2 gap-2 md:grid-cols-4" : "grid gap-3 sm:grid-cols-2"}
     >
-      {sheet.bars.map((bar, barIndex) => (
-        <div
-          // biome-ignore lint/suspicious/noArrayIndexKey: 小节顺序固定，序号就是身份
-          key={barIndex}
-          ref={(element) => {
-            barRefs.current[barIndex] = element;
-          }}
-          className={`scroll-mt-6 scroll-mb-52 ring-1 transition-colors ${
-            compact ? "rounded-xl p-1" : "rounded-2xl p-2"
-          } ${barIndex === activeBarIndex ? "bg-white/90 ring-peach/40" : "bg-white/55 ring-white"}`}
-        >
+      {sheet.bars.map((bar, barIndex) => {
+        const isSelected = barRange !== null && barIndex >= barRange[0] && barIndex <= barRange[1];
+        const cardClassName = `block w-full text-left scroll-mt-6 scroll-mb-52 ring-1 transition ${
+          compact ? "rounded-xl p-1" : "rounded-2xl p-2"
+        } ${barCardClassName(barIndex)}`;
+        const barContent = (
+          <>
+            <span
+              className={`block pl-1 font-bold ${
+                isSelected ? "text-peach" : "text-ink/35"
+              } ${compact ? "text-[9px] leading-3" : "mb-1 text-[10px]"}`}
+            >
+              {barIndex + 1}
+            </span>
+            <span className={`flex ${compact ? "gap-1" : "gap-1.5"}`}>
+              {bar.map((beat, beatIndex) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: 拍的顺序固定
+                <span key={beatIndex} className={`flex flex-1 ${compact ? "gap-px" : "gap-0.5"}`}>
+                  {beat.map((step, stepIndex) => (
+                    <span
+                      // biome-ignore lint/suspicious/noArrayIndexKey: 格子的顺序固定
+                      key={stepIndex}
+                      className={`flex min-w-0 flex-1 flex-col items-center justify-center transition-all duration-100 ${
+                        compact ? "h-9 rounded-md" : "h-14 rounded-xl"
+                      } ${stepClassName(step)}`}
+                    >
+                      {step.symbol === "-" && (
+                        <span
+                          className={`w-3/5 rounded-full bg-current opacity-30 ${compact ? "h-1" : "h-1.5"}`}
+                        />
+                      )}
+                      {step.symbol === "0" && (
+                        <span
+                          className={`rounded-full border-current opacity-30 ${compact ? "size-1.5 border" : "size-2.5 border-2"}`}
+                        />
+                      )}
+                      {step.symbol !== "-" && step.symbol !== "0" && (
+                        <NoteLabel symbol={step.symbol} keyLabel={keyLabel} compact={compact} />
+                      )}
+                    </span>
+                  ))}
+                </span>
+              ))}
+            </span>
+          </>
+        );
+
+        if (onSelectBar !== undefined) {
+          return (
+            <button
+              // biome-ignore lint/suspicious/noArrayIndexKey: 小节顺序固定，序号就是身份
+              key={barIndex}
+              type="button"
+              ref={(element) => {
+                barRefs.current[barIndex] = element;
+              }}
+              aria-pressed={isSelected}
+              aria-label={`选择第 ${barIndex + 1} 小节`}
+              onClick={() => onSelectBar(barIndex)}
+              className={`cursor-pointer select-none ${cardClassName}`}
+            >
+              {barContent}
+            </button>
+          );
+        }
+
+        return (
           <div
-            className={`pl-1 font-bold text-ink/35 ${compact ? "text-[9px] leading-3" : "mb-1 text-[10px]"}`}
+            // biome-ignore lint/suspicious/noArrayIndexKey: 小节顺序固定，序号就是身份
+            key={barIndex}
+            ref={(element) => {
+              barRefs.current[barIndex] = element;
+            }}
+            className={cardClassName}
           >
-            {barIndex + 1}
+            {barContent}
           </div>
-          <div className={`flex ${compact ? "gap-1" : "gap-1.5"}`}>
-            {bar.map((beat, beatIndex) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: 拍的顺序固定
-              <div key={beatIndex} className={`flex flex-1 ${compact ? "gap-px" : "gap-0.5"}`}>
-                {beat.map((step, stepIndex) => (
-                  <div
-                    // biome-ignore lint/suspicious/noArrayIndexKey: 格子的顺序固定
-                    key={stepIndex}
-                    className={`flex min-w-0 flex-1 flex-col items-center justify-center transition-all duration-100 ${
-                      compact ? "h-9 rounded-md" : "h-14 rounded-xl"
-                    } ${stepClassName(step)}`}
-                  >
-                    {step.symbol === "-" && (
-                      <span
-                        className={`w-3/5 rounded-full bg-current opacity-30 ${compact ? "h-1" : "h-1.5"}`}
-                      />
-                    )}
-                    {step.symbol === "0" && (
-                      <span
-                        className={`rounded-full border-current opacity-30 ${compact ? "size-1.5 border" : "size-2.5 border-2"}`}
-                      />
-                    )}
-                    {step.symbol !== "-" && step.symbol !== "0" && (
-                      <NoteLabel symbol={step.symbol} keyLabel={keyLabel} compact={compact} />
-                    )}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

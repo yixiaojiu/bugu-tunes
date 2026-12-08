@@ -18,11 +18,13 @@ export interface Song {
   /** 谱面的永久标识，8 位小写字母和数字，用在 /song?id= 里；与标题无关，改标题不影响已分享的链接。 */
   id: string;
   title: string;
-  /* subtitle、author、tags、difficulty 内置谱面都有；玩家导入的谱面可以不填，不填时页面上不显示。 */
+  /* subtitle、author、author_url、tags、difficulty 均为可选，不填时页面上不显示。 */
   /** 原名或出处，例如日文曲名、「原创」。 */
   subtitle?: string;
-  /** 谱面整理者；内置谱面为「布谷琴谱」，玩家导入的谱面为玩家昵称。 */
+  /** 谱面整理者；内置谱面为「布谷琴谱」，玩家导入或投稿的谱面为玩家昵称。 */
   author?: string;
+  /** 整理者的个人主页链接（如 GitHub、B 站主页），仅支持 http:// 或 https://。 */
+  author_url?: string;
   tags?: string[];
   difficulty?: 1 | 2 | 3;
   bpm: number;
@@ -55,10 +57,67 @@ export interface SheetNote {
   barIndex: number;
 }
 
+/** 校验是否为合法的 http:// 或 https:// 链接，避免外部数据注入危险协议。 */
+export function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export interface ParsedSheet {
   bars: SheetBar[];
   notes: SheetNote[];
   totalBeats: number;
+}
+
+/** 选中的连续小节区间（0-based，包含两端）。 */
+export type BarRange = readonly [startBar: number, endBar: number];
+
+export interface SlicedNote extends SheetNote {
+  /** 在整首谱面 sheet.notes 中的下标，用于高亮与判定回显。 */
+  originalIndex: number;
+}
+
+export interface SheetSlice {
+  notes: SlicedNote[];
+  totalBeats: number;
+}
+
+/**
+ * 截取指定小节区间内的音符和总拍数，供试听、跟弹和节奏模式局部练习使用。
+ * barRange 为 null 时返回整首谱面；音符起始拍归一化为相对区间开头的拍数，
+ * 跨出区间末尾的延音时值会被截断到区间边界，避免循环播放时与下一轮重叠。
+ */
+export function sliceSheetByBars(sheet: ParsedSheet, barRange: BarRange | null): SheetSlice {
+  const startBar = barRange === null ? 0 : barRange[0];
+  const endBar = barRange === null ? sheet.bars.length - 1 : barRange[1];
+
+  let startBeat = 0;
+  for (let index = 0; index < startBar; index += 1) {
+    startBeat += sheet.bars[index].length;
+  }
+
+  let endBeat = startBeat;
+  for (let index = startBar; index <= endBar; index += 1) {
+    endBeat += sheet.bars[index].length;
+  }
+
+  const notes: SlicedNote[] = [];
+  sheet.notes.forEach((note, originalIndex) => {
+    if (note.barIndex >= startBar && note.barIndex <= endBar) {
+      notes.push({
+        ...note,
+        originalIndex,
+        start: note.start - startBeat,
+        duration: Math.min(note.duration, endBeat - note.start),
+      });
+    }
+  });
+
+  return { notes, totalBeats: endBeat - startBeat };
 }
 
 const BRACKET_PATTERN = /^\[([^\]]+)\]$/;

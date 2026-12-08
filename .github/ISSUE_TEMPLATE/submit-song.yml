@@ -1,0 +1,38 @@
+name: 谱面投稿
+description: 向布谷琴谱官方曲库投稿一份星布谷地竖笛按键谱
+title: "[投稿谱面] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢分享你的竖笛谱面！
+        建议先在布谷琴谱的「导入谱面」页面校验并试听通过，再把 JSON 贴到下面。如果你熟悉 GitHub，也欢迎按 [CONTRIBUTING.md](https://github.com/yixiaojiu/bugu-tunes/blob/main/CONTRIBUTING.md) 直接提交 PR。
+
+  - type: textarea
+    id: song_json
+    attributes:
+      label: 谱面 JSON
+      description: 粘贴符合导入格式的谱面 JSON（包含 title、bpm、sheet 等字段；不要填 id）
+      placeholder: |
+        {
+          "title": "曲名",
+          "subtitle": "原名或出处",
+          "author": "你的昵称",
+          "author_url": "https://github.com/你的用户名（可选，支持 GitHub / B站等主页）",
+          "tags": ["游戏", "主题曲"],
+          "difficulty": 2,
+          "bpm": 100,
+          "sheet": "A A J J | K K J - |"
+        }
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 补充说明（可选）
+      description: 例如改编说明、参考来源、想展示的整理者昵称等
+      placeholder: 改编自原曲副歌段，3/4 拍…
+    validations:
+      required: false

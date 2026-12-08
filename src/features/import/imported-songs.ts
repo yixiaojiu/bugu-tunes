@@ -1,9 +1,18 @@
-import { parseSheet, type Song } from "@/features/sheet/notation";
+import { isHttpUrl, parseSheet, type Song } from "@/features/sheet/notation";
 
 /** 玩家导入的谱面只保存在本机浏览器里，值为 Song[] 的 JSON，新导入的在前。 */
 const IMPORTED_SONGS_STORAGE_KEY = "bugu-tunes:imported-songs";
 
-const SONG_FIELDS = ["title", "subtitle", "author", "tags", "difficulty", "bpm", "sheet"];
+const SONG_FIELDS = [
+  "title",
+  "subtitle",
+  "author",
+  "author_url",
+  "tags",
+  "difficulty",
+  "bpm",
+  "sheet",
+];
 
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -72,6 +81,20 @@ export function parseSongJson(text: string): Omit<Song, "id"> {
       throw new Error(`字段「${field}」需要是字符串`);
     }
     song[field] = value;
+  }
+  if (!isOmitted(record.author_url)) {
+    const authorUrl = record.author_url;
+    if (typeof authorUrl !== "string") {
+      throw new Error("字段「author_url」需要是字符串");
+    }
+    const trimmedUrl = authorUrl.trim();
+    if (!isHttpUrl(trimmedUrl)) {
+      throw new Error("字段「author_url」需要是 http:// 或 https:// 开头的合法链接");
+    }
+    if (song.author === undefined) {
+      throw new Error("填写「author_url」时需要同时填写「author」");
+    }
+    song.author_url = trimmedUrl;
   }
   if (!isOmitted(record.tags)) {
     if (

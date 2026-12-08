@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { StarIcon } from "@/components/decorations";
+import { DEFAULT_INSTRUMENT, LAST_SONG_URL_STORAGE_KEY } from "@/features/guide/guides";
+import { buildSubmitSongIssueUrl } from "@/features/import/contribute";
 import { DeleteImportedSongButton } from "@/features/import/delete-imported-song-button";
 import { loadImportedSongs } from "@/features/import/imported-songs";
-import { parseSheet, type Song } from "@/features/sheet/notation";
+import { isHttpUrl, parseSheet, type Song } from "@/features/sheet/notation";
 import { SongPlayer } from "@/features/sheet/song-player";
 import { songList } from "@/songs/song-list";
 
@@ -31,7 +33,7 @@ export function SongDetail() {
 
   useEffect(() => {
     if (song !== undefined) {
-      document.title = `${song.title} 按键谱 · 布谷琴谱`;
+      document.title = `${song.title} 竖笛按键谱 · 布谷琴谱`;
     }
   }, [song]);
 
@@ -56,15 +58,36 @@ export function SongDetail() {
 
   return (
     <main className="mx-auto max-w-5xl px-4">
-      <Link href="/" className={`mb-3 ${BACK_LINK_CLASS}`}>
-        ← 曲库
-      </Link>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Link href="/" className={BACK_LINK_CLASS}>
+          ← 曲库
+        </Link>
+        <Link
+          href={`/guide?instrument=${DEFAULT_INSTRUMENT}`}
+          onClick={() => {
+            sessionStorage.setItem(LAST_SONG_URL_STORAGE_KEY, `/song?id=${song.id}`);
+          }}
+          className={BACK_LINK_CLASS}
+        >
+          弹奏小技巧 →
+        </Link>
+      </div>
       <header className="mb-5">
         <div className="flex items-start justify-between gap-3">
           <h1 className="text-3xl font-black sm:text-4xl">{song.title}</h1>
           {/* 谱面已经不存在了，用 replace 避免后退回到这一页。 */}
           {importedSong !== undefined && (
-            <DeleteImportedSongButton song={importedSong} onDeleted={() => router.replace("/")} />
+            <div className="flex shrink-0 items-center gap-2">
+              <a
+                href={buildSubmitSongIssueUrl(importedSong)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#d46f38] ring-1 ring-peach/60 transition hover:bg-peach hover:text-white"
+              >
+                投稿到曲库 ↗
+              </a>
+              <DeleteImportedSongButton song={importedSong} onDeleted={() => router.replace("/")} />
+            </div>
           )}
         </div>
         {song.subtitle !== undefined && (
@@ -90,7 +113,23 @@ export function SongDetail() {
           ))}
           <span className="text-ink/50">
             {song.bpm} BPM · {sheet.bars.length} 小节 · {sheet.notes.length} 个音
-            {song.author !== undefined && ` · 整理：${song.author}`}
+            {song.author !== undefined && (
+              <>
+                {" · 整理："}
+                {song.author_url !== undefined && isHttpUrl(song.author_url) ? (
+                  <a
+                    href={song.author_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-ink/30 underline-offset-2 transition hover:text-ink hover:decoration-ink"
+                  >
+                    {song.author} ↗
+                  </a>
+                ) : (
+                  song.author
+                )}
+              </>
+            )}
           </span>
         </div>
       </header>

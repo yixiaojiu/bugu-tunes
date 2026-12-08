@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { buildSubmitSongIssueUrl, CONTRIBUTING_GUIDE_URL } from "@/features/import/contribute";
 import { IMPORT_PROMPT } from "@/features/import/import-prompt";
 import { importSong } from "@/features/import/imported-songs";
 
@@ -45,7 +46,7 @@ export function ImportForm() {
       <header className="mb-5">
         <h1 className="text-3xl font-black sm:text-4xl">导入谱面</h1>
         <p className="mt-1 font-semibold text-ink/55">
-          让 AI 帮你把想弹的歌改编成按键谱，导入后就能试听、跟弹和节奏练习
+          让 AI 帮你把想弹的歌改编成竖笛按键谱，导入后就能试听、跟弹和节奏练习
         </p>
       </header>
 
@@ -96,6 +97,35 @@ export function ImportForm() {
         >
           导入并预览
         </button>
+      </section>
+
+      <section id="contribute" className={`${STEP_CARD} scroll-mt-6`}>
+        <div className="mb-3 flex items-center gap-2">
+          <span className={STEP_BADGE}>3</span>
+          <h2 className="font-black">把谱面分享进官方曲库（可选）</h2>
+        </div>
+        <p className="mb-4 text-sm font-semibold text-ink/60">
+          导入试听没问题后，欢迎把好听的谱面投稿给所有玩家！你可以在已导入的谱面页右上角点「投稿到曲库」一键带上
+          JSON 提交，或直接前往 GitHub 填写投稿表单；熟悉 Git 的开发者也可以直接提 PR。
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href={buildSubmitSongIssueUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={PRIMARY_BUTTON}
+          >
+            去 GitHub 投稿谱面 ↗
+          </a>
+          <a
+            href={CONTRIBUTING_GUIDE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={SECONDARY_BUTTON}
+          >
+            开发者 PR 贡献指南 ↗
+          </a>
+        </div>
       </section>
     </main>
   );

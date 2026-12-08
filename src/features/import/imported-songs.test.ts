@@ -37,7 +37,7 @@ describe("parseSongJson", () => {
 
   it("可选字段写成 null、空字符串或空数组时当作没填", () => {
     const song = parseSongJson(
-      withFields({ subtitle: null, author: "  ", tags: [], difficulty: null }),
+      withFields({ subtitle: null, author: "  ", author_url: "  ", tags: [], difficulty: null }),
     );
     expect(Object.keys(song).sort()).toEqual(["bpm", "sheet", "title"]);
   });
@@ -54,6 +54,24 @@ describe("parseSongJson", () => {
     expect(() => parseSongJson(withFields({ sheet: "A S | D Q" }))).toThrow(
       "字段「sheet」有误：无法识别的谱面记号「Q」，出现在第 2 小节",
     );
+  });
+
+  it("author_url 支持合法的 http/https 链接，拒绝非法协议或缺少 author", () => {
+    const song = parseSongJson(
+      withFields({ author: "界", author_url: " https://space.bilibili.com/12345 " }),
+    );
+    expect(song.author_url).toBe("https://space.bilibili.com/12345");
+
+    expect(() => parseSongJson(withFields({ author_url: 123 }))).toThrow("「author_url」");
+    expect(() => parseSongJson(withFields({ author_url: "javascript:alert(1)" }))).toThrow(
+      "http:// 或 https://",
+    );
+    expect(() => parseSongJson(withFields({ author_url: "not-a-url" }))).toThrow(
+      "http:// 或 https://",
+    );
+    expect(() =>
+      parseSongJson(withFields({ author: null, author_url: "https://github.com/wwq133585" })),
+    ).toThrow("同时填写「author」");
   });
 
   it("谱面里没有音报错", () => {

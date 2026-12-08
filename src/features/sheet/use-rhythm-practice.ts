@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { playClick, prepareAudio } from "@/features/sheet/audio";
-import type { NoteKey, ParsedSheet } from "@/features/sheet/notation";
+import type { NoteKey, SheetSlice } from "@/features/sheet/notation";
 
 export type Judgment = "perfect" | "good" | "miss";
 
@@ -21,7 +21,7 @@ interface RhythmSession {
  * 节奏模式：预备拍后光标按 bpm 前进，按键与音符起始时刻的偏差决定判定。
  * 只判定「第一个还没判定的音」，按错键或偏差超出窗口时不判定，超时未按记为 miss。
  */
-export function useRhythmPractice(sheet: ParsedSheet, bpm: number) {
+export function useRhythmPractice(slice: SheetSlice, bpm: number) {
   const [phase, setPhase] = useState<"idle" | "playing" | "finished">("idle");
   /** 光标所在拍，预备拍期间为负数。 */
   const [cursorBeat, setCursorBeat] = useState<number | null>(null);
@@ -30,6 +30,9 @@ export function useRhythmPractice(sheet: ParsedSheet, bpm: number) {
   const frameRef = useRef<number | null>(null);
 
   async function start() {
+    if (slice.notes.length === 0) {
+      return;
+    }
     const context = await prepareAudio();
     const secondsPerBeat = 60 / bpm;
     const startTime = context.currentTime + 0.3 + COUNT_IN_BEATS * secondsPerBeat;
@@ -43,7 +46,7 @@ export function useRhythmPractice(sheet: ParsedSheet, bpm: number) {
       setCursorBeat(elapsed / secondsPerBeat);
       setJudgments((previous) => {
         let next = previous;
-        sheet.notes.forEach((note, index) => {
+        slice.notes.forEach((note, index) => {
           if (
             previous[index] === null &&
             elapsed - note.start * secondsPerBeat > GOOD_WINDOW_SECONDS
@@ -57,7 +60,7 @@ export function useRhythmPractice(sheet: ParsedSheet, bpm: number) {
         return next;
       });
 
-      if (elapsed > sheet.totalBeats * secondsPerBeat + GOOD_WINDOW_SECONDS) {
+      if (elapsed > slice.totalBeats * secondsPerBeat + GOOD_WINDOW_SECONDS) {
         frameRef.current = null;
         sessionRef.current = null;
         setCursorBeat(null);
@@ -67,7 +70,7 @@ export function useRhythmPractice(sheet: ParsedSheet, bpm: number) {
       frameRef.current = requestAnimationFrame(tick);
     };
 
-    setJudgments(sheet.notes.map(() => null));
+    setJudgments(slice.notes.map(() => null));
     setPhase("playing");
     frameRef.current = requestAnimationFrame(tick);
   }
@@ -83,7 +86,7 @@ export function useRhythmPractice(sheet: ParsedSheet, bpm: number) {
       if (index === -1) {
         return previous;
       }
-      const note = sheet.notes[index];
+      const note = slice.notes[index];
       const offset = Math.abs(elapsed - note.start * session.secondsPerBeat);
       if (note.key !== key || offset > GOOD_WINDOW_SECONDS) {
         return previous;
