@@ -55,6 +55,7 @@ export default function HomePage() {
             <span className="mx-1.5 text-ink/30">·</span>
             <Link
               href={`/guide?instrument=${DEFAULT_INSTRUMENT}`}
+              prefetch={false}
               className="font-bold text-[#d46f38] underline decoration-peach/50 underline-offset-2 transition hover:decoration-peach"
             >
               弹奏小技巧 →
@@ -75,6 +76,7 @@ export default function HomePage() {
           </div>
           <Link
             href="/import"
+            prefetch={false}
             className="mt-4 flex flex-col items-center gap-3 rounded-2xl bg-[#ffe7ef] p-3 transition hover:bg-[#ffdce8] sm:flex-row sm:justify-between sm:pl-4 sm:text-left"
           >
             <div>
@@ -95,6 +97,7 @@ export default function HomePage() {
           <h2 className="text-xl font-black">竖笛曲库</h2>
           <Link
             href="/import#contribute"
+            prefetch={false}
             className="text-sm font-bold text-ink/55 transition hover:text-ink"
           >
             想投稿谱面？→
@@ -106,6 +109,7 @@ export default function HomePage() {
           ))}
           <Link
             href="/import"
+            prefetch={false}
             className="flex min-h-40 flex-col items-center justify-center gap-1 rounded-[1.75rem] border-2 border-dashed border-peach/50 bg-white/40 p-4 text-center transition hover:-translate-y-1 hover:bg-white/70"
           >
             <span className="grid size-10 place-items-center rounded-full bg-peach text-2xl font-black text-white">

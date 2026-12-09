@@ -26,7 +26,7 @@ export function SongCard({
     <div
       className={`rounded-[1.75rem] p-4 ring-1 ring-white transition hover:-translate-y-1 hover:shadow-[0_8px_0_rgb(240_217_200/0.8)] ${CARD_TINTS[index % CARD_TINTS.length]}`}
     >
-      <Link href={`/song?id=${song.id}`} className="block">
+      <Link href={`/song?id=${song.id}`} prefetch={false} className="block">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h3 className="text-xl font-black">{song.title}</h3>

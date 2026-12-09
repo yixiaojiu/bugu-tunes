@@ -40,7 +40,7 @@ export function ImportForm() {
 
   return (
     <main className="mx-auto max-w-3xl px-4">
-      <Link href="/" className={`mb-3 ${BACK_LINK_CLASS}`}>
+      <Link href="/" prefetch={false} className={`mb-3 ${BACK_LINK_CLASS}`}>
         ← 曲库
       </Link>
       <header className="mb-5">
