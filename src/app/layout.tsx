@@ -1,3 +1,4 @@
+import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
 import type { ReactNode } from "react";
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <br />
           曲谱为简化改编的旋律，原曲版权归原作者所有，仅供交流学习。
         </footer>
+        <Analytics />
       </body>
     </html>
   );

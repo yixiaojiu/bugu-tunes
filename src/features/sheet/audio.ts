@@ -137,21 +137,75 @@ export function playTone(context: AudioContext, key: NoteKey, time: number, dura
   startFluteVoice(context, key, time).release(time + duration);
 }
 
-/** 玩家正按着的键，松开时据此收尾。 */
-const heldVoices = new Map<NoteKey, FluteVoice>();
-
-/** 玩家按下一个键：立即开始发声，直到 releaseKeyTone。同一个键重复按下时先收掉上一个音。 */
-export async function pressKeyTone(key: NoteKey) {
-  const context = await prepareAudio();
-  heldVoices.get(key)?.release(context.currentTime);
-  heldVoices.set(key, startFluteVoice(context, key, context.currentTime));
+/**
+ * 单音后按优先按键栈：按按下顺序保存当前按住的键，栈顶（最后一个）即为当前发声音。
+ * 与游戏内竖笛手感一致：后按覆盖前按，松开后键自动切回前键，先松前键不打断后键。
+ */
+export interface MonophonicKeyState {
+  stack: NoteKey[];
+  /** 每次目标发声音变化时递增，用于区分需要重新发声的切换与无需变动的松键。 */
+  token: number;
 }
 
-/** 玩家松开一个键：收尾。 */
-export async function releaseKeyTone(key: NoteKey) {
+export function createMonophonicKeyState(): MonophonicKeyState {
+  return { stack: [], token: 0 };
+}
+
+export function pushMonophonicKey(state: MonophonicKeyState, key: NoteKey): NoteKey {
+  const existingIndex = state.stack.indexOf(key);
+  if (existingIndex !== -1) {
+    state.stack.splice(existingIndex, 1);
+  }
+  state.stack.push(key);
+  state.token += 1;
+  return key;
+}
+
+export function releaseMonophonicKey(state: MonophonicKeyState, key: NoteKey): NoteKey | null {
+  const existingIndex = state.stack.indexOf(key);
+  if (existingIndex === -1) {
+    return state.stack.at(-1) ?? null;
+  }
+  const wasTop = existingIndex === state.stack.length - 1;
+  state.stack.splice(existingIndex, 1);
+  if (wasTop) {
+    state.token += 1;
+  }
+  return state.stack.at(-1) ?? null;
+}
+
+const heldKeyState = createMonophonicKeyState();
+let activeVoice: { token: number; voice: FluteVoice } | null = null;
+
+function syncActiveVoice(context: AudioContext) {
+  const targetKey = heldKeyState.stack.at(-1) ?? null;
+  if (targetKey === null) {
+    activeVoice?.voice.release(context.currentTime);
+    activeVoice = null;
+    return;
+  }
+  if (activeVoice !== null && activeVoice.token === heldKeyState.token) {
+    return;
+  }
+  activeVoice?.voice.release(context.currentTime);
+  activeVoice = {
+    token: heldKeyState.token,
+    voice: startFluteVoice(context, targetKey, context.currentTime),
+  };
+}
+
+/** 玩家按下一个键：立即切到该音（单音后按优先，与游戏内竖笛一致）。 */
+export async function pressKeyTone(key: NoteKey) {
+  pushMonophonicKey(heldKeyState, key);
   const context = await prepareAudio();
-  heldVoices.get(key)!.release(context.currentTime);
-  heldVoices.delete(key);
+  syncActiveVoice(context);
+}
+
+/** 玩家松开一个键：若它是当前发声音则停止，并自动切回此前仍按住的最后一个键。 */
+export async function releaseKeyTone(key: NoteKey) {
+  releaseMonophonicKey(heldKeyState, key);
+  const context = await prepareAudio();
+  syncActiveVoice(context);
 }
 
 /** 节奏模式预备拍的提示音，`accent` 为每小节第一拍。 */
