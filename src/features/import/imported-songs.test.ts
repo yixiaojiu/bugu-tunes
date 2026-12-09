@@ -30,9 +30,13 @@ describe("parseSongJson", () => {
     expect(() => parseSongJson(withFields({ sheet: " " }))).toThrow("「sheet」必填");
   });
 
-  it("只填必填字段也能导入", () => {
-    const song = { title: "两只老虎", bpm: 100, sheet: "A S D A |" };
-    expect(parseSongJson(JSON.stringify(song))).toEqual(song);
+  it("只填必填字段也能导入，并兼容数字 1–7 与小写字母自动归一化", () => {
+    const song = { title: "两只老虎", bpm: 100, sheet: "1 2 [3d] a |" };
+    expect(parseSongJson(JSON.stringify(song))).toEqual({
+      title: "两只老虎",
+      bpm: 100,
+      sheet: "A S [DD] A |",
+    });
   });
 
   it("可选字段写成 null、空字符串或空数组时当作没填", () => {

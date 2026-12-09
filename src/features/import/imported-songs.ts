@@ -1,4 +1,9 @@
-import { isHttpUrl, parseSheet, type Song } from "@/features/sheet/notation";
+import {
+  isHttpUrl,
+  normalizeSheetToLetters,
+  parseSheet,
+  type Song,
+} from "@/features/sheet/notation";
 
 /** 玩家导入的谱面只保存在本机浏览器里，值为 Song[] 的 JSON，新导入的在前。 */
 const IMPORTED_SONGS_STORAGE_KEY = "bugu-tunes:imported-songs";
@@ -26,22 +31,8 @@ function isOmitted(value: unknown) {
   );
 }
 
-/**
- * 校验玩家粘贴的谱面 JSON，字段与 Song 一致但不含 id；不符合协议直接报错并指出字段。
- * title、sheet、bpm 必填；subtitle、author、tags、difficulty 可选，没填的字段不出现在结果里。
- */
-export function parseSongJson(text: string): Omit<Song, "id"> {
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error("不是合法的 JSON，请只粘贴 AI 给出的那段 JSON");
-  }
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    throw new Error("需要一个 JSON 对象，一次导入一首");
-  }
-
-  const record = data as Record<string, unknown>;
+/** 校验已解析的谱面字段对象（不含 id），供 JSON 导入与手动写谱编辑器共用。 */
+export function validateSongRecord(record: Record<string, unknown>): Omit<Song, "id"> {
   for (const field of Object.keys(record)) {
     if (!SONG_FIELDS.includes(field)) {
       throw new Error(`多出了字段「${field}」`);
@@ -57,17 +48,18 @@ export function parseSongJson(text: string): Omit<Song, "id"> {
   if (!Number.isInteger(record.bpm) || (record.bpm as number) <= 0) {
     throw new Error("字段「bpm」必填，需要是正整数");
   }
-  const sheet = record.sheet as string;
+  const rawSheet = (record.sheet as string).trim();
   try {
-    if (parseSheet(sheet).notes.length === 0) {
+    if (parseSheet(rawSheet).notes.length === 0) {
       throw new Error("谱面里没有任何音");
     }
   } catch (error) {
     throw new Error(`字段「sheet」有误：${(error as Error).message}`);
   }
+  const sheet = normalizeSheetToLetters(rawSheet);
 
   const song: Omit<Song, "id"> = {
-    title: record.title as string,
+    title: (record.title as string).trim(),
     bpm: record.bpm as number,
     sheet,
   };
@@ -80,7 +72,7 @@ export function parseSongJson(text: string): Omit<Song, "id"> {
     if (typeof value !== "string") {
       throw new Error(`字段「${field}」需要是字符串`);
     }
-    song[field] = value;
+    song[field] = value.trim();
   }
   if (!isOmitted(record.author_url)) {
     const authorUrl = record.author_url;
@@ -103,7 +95,7 @@ export function parseSongJson(text: string): Omit<Song, "id"> {
     ) {
       throw new Error("字段「tags」需要是由非空字符串组成的数组");
     }
-    song.tags = record.tags;
+    song.tags = record.tags.map((tag) => tag.trim());
   }
   if (!isOmitted(record.difficulty)) {
     if (record.difficulty !== 1 && record.difficulty !== 2 && record.difficulty !== 3) {
@@ -115,19 +107,72 @@ export function parseSongJson(text: string): Omit<Song, "id"> {
   return song;
 }
 
+/**
+ * 校验玩家粘贴的谱面 JSON，字段与 Song 一致但不含 id；不符合协议直接报错并指出字段。
+ * title、sheet、bpm 必填；subtitle、author、author_url、tags、difficulty 可选，没填的字段不出现在结果里。
+ */
+export function parseSongJson(text: string): Omit<Song, "id"> {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("不是合法的 JSON，请只粘贴 AI 给出的那段 JSON");
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Error("需要一个 JSON 对象，一次导入一首");
+  }
+  return validateSongRecord(data as Record<string, unknown>);
+}
+
+function generateSongId(existingIds: Set<string>): string {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const id = Array.from(
+      crypto.getRandomValues(new Uint8Array(8)),
+      (byte) => ID_ALPHABET[byte % ID_ALPHABET.length],
+    ).join("");
+    if (!existingIds.has(id)) {
+      return id;
+    }
+  }
+  throw new Error("生成谱面 ID 失败，请重试");
+}
+
 export function loadImportedSongs(): Song[] {
   return JSON.parse(localStorage.getItem(IMPORTED_SONGS_STORAGE_KEY) ?? "[]");
 }
 
+export function findImportedSong(id: string): Song | undefined {
+  return loadImportedSongs().find((song) => song.id === id);
+}
+
+/**
+ * 保存一份本机谱面（新建或覆盖更新）：
+ * 传入 existingId 且能在本机找到时保留原 ID 原地更新，否则生成新 ID 插入顶部。
+ */
+export function saveLocalSong(record: Record<string, unknown>, existingId?: string): Song {
+  const validated = validateSongRecord(record);
+  const currentSongs = loadImportedSongs();
+
+  if (existingId !== undefined) {
+    const index = currentSongs.findIndex((item) => item.id === existingId);
+    if (index !== -1) {
+      const updated: Song = { id: existingId, ...validated };
+      const nextSongs = [...currentSongs];
+      nextSongs[index] = updated;
+      localStorage.setItem(IMPORTED_SONGS_STORAGE_KEY, JSON.stringify(nextSongs));
+      return updated;
+    }
+  }
+
+  const id = generateSongId(new Set(currentSongs.map((item) => item.id)));
+  const created: Song = { id, ...validated };
+  localStorage.setItem(IMPORTED_SONGS_STORAGE_KEY, JSON.stringify([created, ...currentSongs]));
+  return created;
+}
+
 /** 校验通过后生成 id 并写入本机，返回导入的谱面。 */
 export function importSong(text: string): Song {
-  const id = Array.from(
-    crypto.getRandomValues(new Uint8Array(8)),
-    (byte) => ID_ALPHABET[byte % ID_ALPHABET.length],
-  ).join("");
-  const song: Song = { id, ...parseSongJson(text) };
-  localStorage.setItem(IMPORTED_SONGS_STORAGE_KEY, JSON.stringify([song, ...loadImportedSongs()]));
-  return song;
+  return saveLocalSong(parseSongJson(text));
 }
 
 /** 从本机删除一份导入的谱面，返回删除后的列表。 */

@@ -120,6 +120,22 @@ export function sliceSheetByBars(sheet: ParsedSheet, barRange: BarRange | null):
   return { notes, totalBeats: endBeat - startBeat };
 }
 
+const SYMBOL_TO_NOTE_KEY: Record<string, NoteKey> = Object.fromEntries(
+  NOTE_KEYS.flatMap(({ key, degree }) => [
+    [key, key],
+    [key.toLowerCase(), key],
+    [String(degree), key],
+  ]),
+);
+
+/**
+ * 将谱面文本中的数字简谱（1–7）与小写字母（a–l）统一归一化为标准大写按键（A S D F J K L）。
+ * 休止 0、延音 -、小节线 |、方括号与无法识别的非法字符保持原样。
+ */
+export function normalizeSheetToLetters(sheet: string): string {
+  return sheet.replace(/[1-7a-z]/g, (char) => SYMBOL_TO_NOTE_KEY[char] ?? char);
+}
+
 const BRACKET_PATTERN = /^\[([^\]]+)\]$/;
 
 export function parseSheet(sheet: string): ParsedSheet {
@@ -144,20 +160,26 @@ export function parseSheet(sheet: string): ParsedSheet {
       const beat: SheetBeat = [];
 
       for (const symbol of symbols) {
+        let normalizedSymbol: StepSymbol;
         if (symbol === "-") {
           if (heldNoteIndex !== null) {
             notes[heldNoteIndex].duration += stepLength;
           }
+          normalizedSymbol = "-";
         } else if (symbol === "0") {
           heldNoteIndex = null;
-        } else if (NOTE_KEYS.some((noteKey) => noteKey.key === symbol)) {
-          notes.push({ key: symbol as NoteKey, start: beatCursor, duration: stepLength, barIndex });
-          heldNoteIndex = notes.length - 1;
+          normalizedSymbol = "0";
         } else {
-          throw new Error(`无法识别的谱面记号「${symbol}」，出现在第 ${barIndex + 1} 小节`);
+          const noteKey = SYMBOL_TO_NOTE_KEY[symbol];
+          if (noteKey === undefined) {
+            throw new Error(`无法识别的谱面记号「${symbol}」，出现在第 ${barIndex + 1} 小节`);
+          }
+          notes.push({ key: noteKey, start: beatCursor, duration: stepLength, barIndex });
+          heldNoteIndex = notes.length - 1;
+          normalizedSymbol = noteKey;
         }
 
-        beat.push({ symbol: symbol as StepSymbol, noteIndex: heldNoteIndex });
+        beat.push({ symbol: normalizedSymbol, noteIndex: heldNoteIndex });
         beatCursor += stepLength;
       }
 

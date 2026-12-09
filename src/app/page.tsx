@@ -6,7 +6,40 @@ import { ImportedSongList } from "@/features/import/imported-song-list";
 import { InstallButton } from "@/features/install/install-button";
 import { NOTE_KEYS } from "@/features/sheet/notation";
 import { SongCard } from "@/features/sheet/song-card";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 import { songList } from "@/songs/song-list";
+
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      name: SITE_NAME,
+      url: SITE_URL,
+      inLanguage: "zh-CN",
+      description: SITE_DESCRIPTION,
+    },
+    {
+      "@type": "WebApplication",
+      name: SITE_NAME,
+      url: SITE_URL,
+      applicationCategory: "MusicApplication",
+      operatingSystem: "Any",
+      inLanguage: "zh-CN",
+      isAccessibleForFree: true,
+      description: SITE_DESCRIPTION,
+      about: {
+        "@type": "VideoGame",
+        name: "星布谷地",
+      },
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "CNY",
+      },
+    },
+  ],
+};
 
 const STEPS = [
   { title: "试听", text: "先听一遍旋律，键位会跟着亮起来" },
@@ -17,6 +50,11 @@ const STEPS = [
 export default function HomePage() {
   return (
     <main className="mx-auto max-w-5xl px-4">
+      <script
+        type="application/ld+json"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: 静态受控 JSON-LD 结构化数据，不含外部用户输入
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
+      />
       <section className="relative pt-4 pb-8 text-center">
         <a
           href={GITHUB_REPO_URL}
@@ -74,21 +112,30 @@ export default function HomePage() {
               </div>
             ))}
           </div>
-          <Link
-            href="/import"
-            prefetch={false}
-            className="mt-4 flex flex-col items-center gap-3 rounded-2xl bg-[#ffe7ef] p-3 transition hover:bg-[#ffdce8] sm:flex-row sm:justify-between sm:pl-4 sm:text-left"
-          >
+          <div className="mt-4 flex flex-col items-center gap-3 rounded-2xl bg-[#ffe7ef] p-3 sm:flex-row sm:justify-between sm:pl-4 sm:text-left">
             <div>
               <div className="font-black">想弹的歌曲库里没有？</div>
               <div className="text-xs font-semibold text-ink/55">
-                复制提示词发给 AI，让它把任意歌改编成竖笛按键谱，导入就能试听和练习
+                自己动手写一首竖笛按键谱，或让 AI 帮你把任意歌改编后导入试听练习
               </div>
             </div>
-            <span className="shrink-0 rounded-full bg-peach px-5 py-2 font-black text-white shadow-[0_4px_0_#e07f4a]">
-              导入谱面 →
-            </span>
-          </Link>
+            <div className="flex shrink-0 flex-wrap justify-center gap-2">
+              <Link
+                href="/create"
+                prefetch={false}
+                className="rounded-full bg-peach px-4 py-2 text-sm font-black text-white shadow-[0_4px_0_#e07f4a] transition hover:brightness-105"
+              >
+                自己写谱 →
+              </Link>
+              <Link
+                href="/import"
+                prefetch={false}
+                className="rounded-full bg-white px-4 py-2 text-sm font-black text-ink shadow-[0_4px_0_#f0d9c8] transition hover:bg-cream"
+              >
+                AI 导入
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -107,6 +154,19 @@ export default function HomePage() {
           {songList.map((song, index) => (
             <SongCard key={song.id} song={song} index={index} />
           ))}
+          <Link
+            href="/create"
+            prefetch={false}
+            className="flex min-h-40 flex-col items-center justify-center gap-1 rounded-[1.75rem] border-2 border-dashed border-peach/50 bg-white/40 p-4 text-center transition hover:-translate-y-1 hover:bg-white/70"
+          >
+            <span className="grid size-10 place-items-center rounded-full bg-peach text-xl font-black text-white">
+              ✎
+            </span>
+            <span className="mt-1 text-lg font-black">自己写谱</span>
+            <span className="text-sm font-semibold text-ink/55">
+              边听音边写竖笛按键谱，随时试听保存
+            </span>
+          </Link>
           <Link
             href="/import"
             prefetch={false}

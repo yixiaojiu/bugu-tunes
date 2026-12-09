@@ -78,7 +78,14 @@ export function SongDetail() {
           <h1 className="text-3xl font-black sm:text-4xl">{song.title}</h1>
           {/* 谱面已经不存在了，用 replace 避免后退回到这一页。 */}
           {importedSong !== undefined && (
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              <Link
+                href={`/create?id=${importedSong.id}`}
+                prefetch={false}
+                className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-ink/75 ring-1 ring-[#e8d2c3] transition hover:bg-cream"
+              >
+                ✎ 编辑
+              </Link>
               <a
                 href={buildSubmitSongIssueUrl(importedSong)}
                 target="_blank"
@@ -104,7 +111,7 @@ export function SongDetail() {
           )}
           {importedSong !== undefined && (
             <span className="rounded-full bg-lilac/30 px-2.5 py-0.5 text-ink/70">
-              本地导入 · 仅存在本设备浏览器
+              本机谱面 · 仅存在本设备浏览器
             </span>
           )}
           {song.tags?.map((tag) => (

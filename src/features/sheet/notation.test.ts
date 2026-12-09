@@ -47,8 +47,26 @@ J K | L - |
     expect(sheet.bars).toHaveLength(4);
   });
 
+  it("支持小写字母和数字 1–7，并统一解析为标准大写按键", () => {
+    const sheet = parseSheet("1 2 [34] | j k l - | a s 0 -");
+
+    expect(sheet.notes.map((note) => note.key)).toEqual([
+      "A",
+      "S",
+      "D",
+      "F",
+      "J",
+      "K",
+      "L",
+      "A",
+      "S",
+    ]);
+    expect(sheet.bars[0][0]).toEqual([{ symbol: "A", noteIndex: 0 }]);
+  });
+
   it("无法识别的记号直接报错", () => {
     expect(() => parseSheet("A Q")).toThrow("Q");
+    expect(() => parseSheet("1 8")).toThrow("8");
   });
 
   it("曲库里的谱面 id 格式正确且不重复", () => {

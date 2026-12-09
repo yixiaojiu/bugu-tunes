@@ -40,9 +40,14 @@ export function ImportForm() {
 
   return (
     <main className="mx-auto max-w-3xl px-4">
-      <Link href="/" prefetch={false} className={`mb-3 ${BACK_LINK_CLASS}`}>
-        ← 曲库
-      </Link>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Link href="/" prefetch={false} className={BACK_LINK_CLASS}>
+          ← 曲库
+        </Link>
+        <Link href="/create" prefetch={false} className={BACK_LINK_CLASS}>
+          想自己写谱？→
+        </Link>
+      </div>
       <header className="mb-5">
         <h1 className="text-3xl font-black sm:text-4xl">导入谱面</h1>
         <p className="mt-1 font-semibold text-ink/55">

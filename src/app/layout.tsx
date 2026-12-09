@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
 import type { ReactNode } from "react";
 import { Bunting, Sparkles } from "@/components/decorations";
+import { OG_IMAGE_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -12,10 +13,39 @@ const nunito = Nunito({
 });
 
 export const metadata: Metadata = {
-  title: "布谷琴谱 · 星布谷地竖笛按键谱",
-  description: "星布谷地竖笛演奏的按键谱，零基础也能跟着弹：在线试听、等待跟弹、节奏练习。",
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  keywords: [
+    "星布谷地",
+    "布谷琴谱",
+    "星布谷地工具",
+    "星布谷地玩家自制工具",
+    "星布谷地竖笛",
+    "星布谷地琴谱",
+    "星布谷地乐器",
+    "竖笛按键谱",
+    "竖笛简谱",
+  ],
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    locale: "zh_CN",
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [{ url: OG_IMAGE_PATH, width: 1200, height: 630, alt: SITE_TITLE }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [OG_IMAGE_PATH],
+  },
+  robots: { index: true, follow: true },
   // iOS「添加到主屏幕」后全屏打开，主屏幕上显示的名字。
-  appleWebApp: { capable: true, title: "布谷琴谱" },
+  appleWebApp: { capable: true, title: SITE_NAME },
 };
 
 export const viewport: Viewport = {
