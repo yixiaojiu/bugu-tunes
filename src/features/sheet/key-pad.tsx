@@ -13,13 +13,15 @@ interface KeyPadProps {
   hintKey: NoteKey | null;
   /** 数字模式对应手机版游戏，不显示键盘字母。 */
   keyLabel: KeyLabel;
+  /** 横屏沉浸练习模式：由外层 flex 固定在底部，等距放大 7 颗大圆键并适配安全区。 */
+  landscape?: boolean;
 }
 
 /**
  * 与游戏内一致的 7 键面板，固定在页面底部。
  * 同时接收触屏点按和实体键盘 A S D F J K L，两种输入都走 onPress / onRelease。
  */
-export function KeyPad({ onPress, onRelease, hintKey, keyLabel }: KeyPadProps) {
+export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = false }: KeyPadProps) {
   /** 用于显示按下效果。 */
   const [pressedKeys, setPressedKeys] = useState<NoteKey[]>([]);
   /**
@@ -87,8 +89,18 @@ export function KeyPad({ onPress, onRelease, hintKey, keyLabel }: KeyPadProps) {
   });
 
   return (
-    <div className="sticky bottom-0 z-10 -mx-4 mt-5 border-t border-white/80 bg-[#fff4ee]/85 px-3 pt-4 pb-[max(env(safe-area-inset-bottom),14px)] backdrop-blur-md sm:mx-0 sm:mb-4 sm:rounded-[2rem] sm:border sm:px-6">
-      <div className="mx-auto flex max-w-3xl justify-between gap-1.5 sm:gap-4">
+    <div
+      className={
+        landscape
+          ? "shrink-0 border-t border-white/80 bg-[#fff4ee]/90 px-4 pt-2.5 pb-2.5 backdrop-blur-md"
+          : "sticky bottom-0 z-10 -mx-4 mt-5 border-t border-white/80 bg-[#fff4ee]/85 px-3 pt-4 pb-[max(env(safe-area-inset-bottom),14px)] backdrop-blur-md sm:mx-0 sm:mb-4 sm:rounded-[2rem] sm:border sm:px-6"
+      }
+    >
+      <div
+        className={`mx-auto flex justify-between ${
+          landscape ? "max-w-4xl gap-3.5" : "max-w-3xl gap-1.5 sm:gap-4"
+        }`}
+      >
         {NOTE_KEYS.map(({ key, degree, solfege }, index) => {
           const pressed = pressedKeys.includes(key);
           return (
@@ -103,17 +115,29 @@ export function KeyPad({ onPress, onRelease, hintKey, keyLabel }: KeyPadProps) {
               onPointerUp={() => pressUp(key)}
               onPointerLeave={() => pressUp(key)}
               onPointerCancel={() => pressUp(key)}
-              className="relative flex flex-1 touch-manipulation select-none flex-col items-center gap-1.5 outline-none"
+              className="relative flex flex-1 touch-manipulation select-none flex-col items-center gap-1 outline-none"
             >
               <span
-                className={`flex aspect-square w-full max-w-20 flex-col items-center justify-center rounded-full transition-transform duration-75 ${
+                className={`flex aspect-square w-full flex-col items-center justify-center rounded-full transition-transform duration-75 ${
+                  landscape ? "max-w-[4.5rem]" : "max-w-20"
+                } ${
                   pressed
                     ? "translate-y-1 scale-95 bg-[#fff1e4] shadow-[0_1px_0_#f0d9c8]"
                     : "bg-white shadow-[0_5px_0_#f0d9c8]"
                 } ${hintKey === key ? "animate-hint" : ""}`}
               >
-                <span className="text-2xl leading-none font-black sm:text-4xl">{degree}</span>
-                <span className="mt-0.5 text-[10px] font-bold text-ink/50 sm:text-sm">
+                <span
+                  className={`leading-none font-black ${
+                    landscape ? "text-3xl" : "text-2xl sm:text-4xl"
+                  }`}
+                >
+                  {degree}
+                </span>
+                <span
+                  className={`mt-0.5 font-bold text-ink/50 ${
+                    landscape ? "text-xs" : "text-[10px] sm:text-sm"
+                  }`}
+                >
                   {solfege}
                 </span>
               </span>

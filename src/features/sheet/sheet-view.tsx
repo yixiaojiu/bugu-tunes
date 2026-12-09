@@ -21,6 +21,8 @@ interface SheetViewProps {
   keyLabel: KeyLabel;
   /** 紧凑排版：格子更矮、一行放更多小节，只显示主标注，用于手机平板当副屏看谱。 */
   compact: boolean;
+  /** 横屏沉浸练习排版：一行排 3–4 个小节、格子高度更省纵向空间，让谱面与 7 键同屏清晰可见。 */
+  landscape?: boolean;
   /** 当前选中的练习小节区间；为 null 或未传时表示全曲。 */
   barRange?: BarRange | null;
   /** 传入后小节可点击选择，用于试听 / 跟弹 / 节奏的局部练习。 */
@@ -41,6 +43,7 @@ export function SheetView({
   noteMarks,
   keyLabel,
   compact,
+  landscape = false,
   barRange = null,
   onSelectBar,
 }: SheetViewProps) {
@@ -82,48 +85,60 @@ export function SheetView({
       : "bg-white/55 ring-white";
   }
 
+  const dense = compact || landscape;
+
   return (
     <div
-      className={compact ? "grid grid-cols-2 gap-2 md:grid-cols-4" : "grid gap-3 sm:grid-cols-2"}
+      className={
+        landscape
+          ? "grid grid-cols-4 gap-2"
+          : compact
+            ? "grid grid-cols-2 gap-2 md:grid-cols-4"
+            : "grid gap-3 sm:grid-cols-2"
+      }
     >
       {sheet.bars.map((bar, barIndex) => {
         const isSelected = barRange !== null && barIndex >= barRange[0] && barIndex <= barRange[1];
-        const cardClassName = `block w-full text-left scroll-mt-6 scroll-mb-52 ring-1 transition ${
-          compact ? "rounded-xl p-1" : "rounded-2xl p-2"
-        } ${barCardClassName(barIndex)}`;
+        const cardClassName = `block w-full text-left ring-1 transition ${
+          landscape ? "scroll-mt-2 scroll-mb-2 rounded-xl p-1.5" : "scroll-mt-6 scroll-mb-52"
+        } ${compact ? "rounded-xl p-1" : landscape ? "" : "rounded-2xl p-2"} ${barCardClassName(barIndex)}`;
         const barContent = (
           <>
             <span
               className={`block pl-1 font-bold ${
                 isSelected ? "text-peach" : "text-ink/35"
-              } ${compact ? "text-[9px] leading-3" : "mb-1 text-[10px]"}`}
+              } ${dense ? "mb-0.5 text-[9px] leading-3" : "mb-1 text-[10px]"}`}
             >
               {barIndex + 1}
             </span>
-            <span className={`flex ${compact ? "gap-1" : "gap-1.5"}`}>
+            <span className={`flex ${dense ? "gap-1" : "gap-1.5"}`}>
               {bar.map((beat, beatIndex) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: 拍的顺序固定
-                <span key={beatIndex} className={`flex flex-1 ${compact ? "gap-px" : "gap-0.5"}`}>
+                <span key={beatIndex} className={`flex flex-1 ${dense ? "gap-px" : "gap-0.5"}`}>
                   {beat.map((step, stepIndex) => (
                     <span
                       // biome-ignore lint/suspicious/noArrayIndexKey: 格子的顺序固定
                       key={stepIndex}
                       className={`flex min-w-0 flex-1 flex-col items-center justify-center transition-all duration-100 ${
-                        compact ? "h-9 rounded-md" : "h-14 rounded-xl"
+                        landscape
+                          ? "h-10 rounded-lg"
+                          : compact
+                            ? "h-9 rounded-md"
+                            : "h-14 rounded-xl"
                       } ${stepClassName(step)}`}
                     >
                       {step.symbol === "-" && (
                         <span
-                          className={`w-3/5 rounded-full bg-current opacity-30 ${compact ? "h-1" : "h-1.5"}`}
+                          className={`w-3/5 rounded-full bg-current opacity-30 ${dense ? "h-1" : "h-1.5"}`}
                         />
                       )}
                       {step.symbol === "0" && (
                         <span
-                          className={`rounded-full border-current opacity-30 ${compact ? "size-1.5 border" : "size-2.5 border-2"}`}
+                          className={`rounded-full border-current opacity-30 ${dense ? "size-1.5 border" : "size-2.5 border-2"}`}
                         />
                       )}
                       {step.symbol !== "-" && step.symbol !== "0" && (
-                        <NoteLabel symbol={step.symbol} keyLabel={keyLabel} compact={compact} />
+                        <NoteLabel symbol={step.symbol} keyLabel={keyLabel} compact={dense} />
                       )}
                     </span>
                   ))}

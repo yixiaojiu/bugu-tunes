@@ -46,15 +46,21 @@ const PRIMARY_BUTTON =
   "rounded-full bg-peach px-6 py-2.5 font-black text-white shadow-[0_4px_0_#e07f4a] transition active:translate-y-0.5 active:shadow-[0_2px_0_#e07f4a] disabled:opacity-50";
 const SECONDARY_BUTTON =
   "rounded-full bg-white px-5 py-2.5 font-black text-ink shadow-[0_4px_0_#f0d9c8] transition active:translate-y-0.5 active:shadow-[0_2px_0_#f0d9c8]";
+const COMPACT_PRIMARY_BUTTON =
+  "rounded-full bg-peach px-4 py-1.5 text-xs font-black text-white shadow-[0_2px_0_#e07f4a] transition active:translate-y-0.5 disabled:opacity-50";
+const COMPACT_SECONDARY_BUTTON =
+  "rounded-full bg-white px-3.5 py-1.5 text-xs font-black text-ink shadow-[0_2px_0_#f0d9c8] transition active:translate-y-0.5";
 const CONTROL_CARD =
   "mb-4 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-3xl bg-white/70 p-3 pl-4 ring-1 ring-white";
+const LANDSCAPE_CONTROL_BAR =
+  "flex shrink-0 items-center justify-between gap-2 border-b border-white/70 bg-white/55 px-3 py-1.5";
 
 /** 按倍速算出目标 BPM；原速直接取曲目设定，慢速不低于 30 BPM。 */
 function bpmForRate(baseBpm: number, rate: number) {
   return rate === 1 ? baseBpm : Math.max(30, Math.round(baseBpm * rate));
 }
 
-/** 曲谱页主体：模式切换、速度与选小节区间设置，以及看谱时保持屏幕常亮。 */
+/** 曲谱页主体：模式切换、速度与选小节区间设置、手机横屏沉浸练习，以及保持屏幕常亮。 */
 export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) {
   const [mode, setMode] = useState<PlayerMode>("preview");
   const [bpm, setBpm] = useState(song.bpm);
@@ -63,6 +69,17 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
   const [barRange, setBarRange] = useState<BarRange | null>(null);
   /** 读取到本地设置前为 null，此时不渲染谱面，避免先显示字母再跳成数字。 */
   const [keyLabel, setKeyLabel] = useState<KeyLabel | null>(null);
+  /** 用户主动点击「横屏练」进入沉浸模式。 */
+  const [manualLandscape, setManualLandscape] = useState(false);
+  /** 检测到手机物理横屏（矮屏触屏横向）自动切入沉浸模式。 */
+  const [autoLandscape, setAutoLandscape] = useState(false);
+  /** 用户在物理横屏时主动点了退出，直到切回竖屏再重置。 */
+  const [dismissedAutoLandscape, setDismissedAutoLandscape] = useState(false);
+  /** 当前浏览器视口是否已经是横向（用于在竖屏锁定设备上决定是否用 CSS 90° 旋转）。 */
+  const [viewportIsLandscape, setViewportIsLandscape] = useState(true);
+
+  const isLandscape = manualLandscape || (autoLandscape && !dismissedAutoLandscape);
+  const needsCssRotate = manualLandscape && !viewportIsLandscape;
 
   const slice = useMemo(() => sliceSheetByBars(sheet, barRange), [sheet, barRange]);
   const rangeKey = barRange === null ? "all" : `${barRange[0]}-${barRange[1]}`;
@@ -74,9 +91,77 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
     setKeyLabel(savedKeyLabel ?? (isTouchDevice ? "number" : "keyboard"));
   }, []);
 
+  // 监听手机真实横屏与视口方向变化。
+  useEffect(() => {
+    const mobileLandscapeQuery = window.matchMedia(
+      "(orientation: landscape) and (max-height: 520px) and (pointer: coarse)",
+    );
+    const updateOrientation = () => {
+      const nextAuto = mobileLandscapeQuery.matches;
+      setAutoLandscape(nextAuto);
+      if (!nextAuto) {
+        setDismissedAutoLandscape(false);
+      }
+      setViewportIsLandscape(window.innerWidth >= window.innerHeight);
+    };
+
+    updateOrientation();
+    mobileLandscapeQuery.addEventListener("change", updateOrientation);
+    window.addEventListener("resize", updateOrientation);
+    window.addEventListener("orientationchange", updateOrientation);
+    return () => {
+      mobileLandscapeQuery.removeEventListener("change", updateOrientation);
+      window.removeEventListener("resize", updateOrientation);
+      window.removeEventListener("orientationchange", updateOrientation);
+    };
+  }, []);
+
+  // 沉浸横屏打开期间锁住底层页面滚动，避免滑谱面时带动背后主页面。
+  useEffect(() => {
+    if (!isLandscape) {
+      return;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isLandscape]);
+
   function changeKeyLabel(nextKeyLabel: KeyLabel) {
     setKeyLabel(nextKeyLabel);
     localStorage.setItem(KEY_LABEL_STORAGE_KEY, nextKeyLabel);
+  }
+
+  /** 手动进入横屏练：Android 等支持环境尝试全屏+锁横屏，不支持（如 iOS）则自动 CSS 旋转 90°。 */
+  async function enterLandscape() {
+    setManualLandscape(true);
+    setDismissedAutoLandscape(false);
+    try {
+      await document.documentElement.requestFullscreen?.();
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (type: string) => Promise<void>;
+      };
+      await orientation.lock?.("landscape");
+    } catch {
+      // iOS Safari 等不支持全屏锁横屏时，会自动走 CSS 90° 旋转横屏，静默降级即可。
+    }
+  }
+
+  function exitLandscape() {
+    setManualLandscape(false);
+    if (autoLandscape) {
+      setDismissedAutoLandscape(true);
+    }
+    try {
+      const orientation = screen.orientation as ScreenOrientation & { unlock?: () => void };
+      orientation.unlock?.();
+      if (document.fullscreenElement !== null) {
+        document.exitFullscreen?.();
+      }
+    } catch {
+      // 忽略不支持的浏览器异常。
+    }
   }
 
   /**
@@ -103,7 +188,11 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
   useEffect(() => {
     let wakeLock: WakeLockSentinel | null = null;
     const requestWakeLock = async () => {
-      wakeLock = await navigator.wakeLock.request("screen");
+      try {
+        wakeLock = await navigator.wakeLock?.request("screen");
+      } catch {
+        // 部分浏览器不支持 WakeLock 或页面不可见时忽略。
+      }
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -118,6 +207,122 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
       wakeLock?.release();
     };
   }, []);
+
+  const panelContent = keyLabel !== null && (
+    <>
+      {mode === "preview" && (
+        <PreviewPanel
+          key={rangeKey}
+          sheet={sheet}
+          slice={slice}
+          baseBpm={song.bpm}
+          bpm={bpm}
+          onBpmChange={setBpm}
+          loop={loop}
+          onLoopChange={setLoop}
+          barRange={barRange}
+          onSelectBar={selectBar}
+          onClearBarRange={() => setBarRange(null)}
+          keyLabel={keyLabel}
+          landscape={isLandscape}
+        />
+      )}
+      {mode === "wait" && (
+        <WaitPanel
+          key={rangeKey}
+          sheet={sheet}
+          slice={slice}
+          barRange={barRange}
+          onSelectBar={selectBar}
+          onClearBarRange={() => setBarRange(null)}
+          keyLabel={keyLabel}
+          landscape={isLandscape}
+        />
+      )}
+      {mode === "rhythm" && (
+        <RhythmPanel
+          key={rangeKey}
+          sheet={sheet}
+          slice={slice}
+          baseBpm={song.bpm}
+          bpm={bpm}
+          onBpmChange={setBpm}
+          barRange={barRange}
+          onSelectBar={selectBar}
+          onClearBarRange={() => setBarRange(null)}
+          keyLabel={keyLabel}
+          landscape={isLandscape}
+        />
+      )}
+      {mode === "sheet" &&
+        (isLandscape ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+            <SheetView sheet={sheet} activeNoteIndex={null} keyLabel={keyLabel} compact landscape />
+          </div>
+        ) : (
+          <SheetView sheet={sheet} activeNoteIndex={null} keyLabel={keyLabel} compact />
+        ))}
+    </>
+  );
+
+  if (isLandscape) {
+    return (
+      <div
+        className={`fixed z-40 flex flex-col overflow-hidden bg-[linear-gradient(180deg,#ffe9dc_0%,#ffe1ea_45%,#ece4ff_100%)] text-ink ${
+          needsCssRotate
+            ? "top-1/2 left-1/2 h-[100dvw] w-[100dvh] -translate-x-1/2 -translate-y-1/2 rotate-90 pl-[max(env(safe-area-inset-bottom),12px)] pr-[max(env(safe-area-inset-top),12px)]"
+            : "inset-0 pl-[max(env(safe-area-inset-left),8px)] pr-[max(env(safe-area-inset-right),8px)] pb-[env(safe-area-inset-bottom)]"
+        }`}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/75 bg-white/70 px-3 py-1.5 backdrop-blur-sm">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={exitLandscape}
+              className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-black text-ink/75 ring-1 ring-[#f0d9c8] transition hover:bg-cream"
+            >
+              ✕ 退出
+            </button>
+            <span className="truncate text-sm font-black">{song.title}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1 rounded-full bg-cream/90 p-0.5">
+            {MODES.map((item) => (
+              <button
+                key={item.mode}
+                type="button"
+                onClick={() => setMode(item.mode)}
+                className={`rounded-full px-2.5 py-1 text-xs font-black transition ${
+                  mode === item.mode ? "bg-white text-ink shadow-[0_2px_0_#f0d9c8]" : "text-ink/55"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-cream/90 p-0.5">
+            {KEY_LABEL_OPTIONS.map((option) => (
+              <button
+                key={option.keyLabel}
+                type="button"
+                title={option.description}
+                aria-label={option.description}
+                aria-pressed={keyLabel === option.keyLabel}
+                onClick={() => changeKeyLabel(option.keyLabel)}
+                className={`rounded-full px-2 py-1 text-[11px] font-black transition ${
+                  keyLabel === option.keyLabel
+                    ? "bg-white text-ink shadow-[0_1px_0_#f0d9c8]"
+                    : "text-ink/45"
+                }`}
+              >
+                {option.text}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="relative flex min-h-0 flex-1 flex-col">{panelContent}</div>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -139,70 +344,48 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-1 self-end rounded-full bg-white/50 p-1 ring-1 ring-white sm:self-center">
-          {KEY_LABEL_OPTIONS.map((option) => (
-            <button
-              key={option.keyLabel}
-              type="button"
-              title={option.description}
-              aria-label={option.description}
-              aria-pressed={keyLabel === option.keyLabel}
-              onClick={() => changeKeyLabel(option.keyLabel)}
-              className={`rounded-full px-3 py-1.5 text-sm font-black tracking-wider transition ${
-                keyLabel === option.keyLabel ? "bg-white shadow-[0_2px_0_#f0d9c8]" : "text-ink/45"
-              }`}
+        <div className="flex items-center justify-end gap-2 self-end sm:self-center">
+          <button
+            type="button"
+            onClick={enterLandscape}
+            className="inline-flex items-center gap-1 rounded-full bg-white/75 px-3 py-1.5 text-xs font-black text-[#d46f38] ring-1 ring-peach/45 transition hover:bg-white lg:hidden"
+          >
+            <svg
+              aria-hidden
+              viewBox="0 0 16 16"
+              className="size-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              {option.text}
-            </button>
-          ))}
+              <rect x="1.5" y="4" width="13" height="8" rx="1.8" />
+              <path d="M12.2 8h.01" />
+            </svg>
+            横屏练
+          </button>
+          <div className="flex items-center gap-1 rounded-full bg-white/50 p-1 ring-1 ring-white">
+            {KEY_LABEL_OPTIONS.map((option) => (
+              <button
+                key={option.keyLabel}
+                type="button"
+                title={option.description}
+                aria-label={option.description}
+                aria-pressed={keyLabel === option.keyLabel}
+                onClick={() => changeKeyLabel(option.keyLabel)}
+                className={`rounded-full px-3 py-1.5 text-sm font-black tracking-wider transition ${
+                  keyLabel === option.keyLabel ? "bg-white shadow-[0_2px_0_#f0d9c8]" : "text-ink/45"
+                }`}
+              >
+                {option.text}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* 以 rangeKey 作 key：切换小节区间时自动停止并重置对应练习面板的状态。 */}
-      {keyLabel !== null && mode === "preview" && (
-        <PreviewPanel
-          key={rangeKey}
-          sheet={sheet}
-          slice={slice}
-          baseBpm={song.bpm}
-          bpm={bpm}
-          onBpmChange={setBpm}
-          loop={loop}
-          onLoopChange={setLoop}
-          barRange={barRange}
-          onSelectBar={selectBar}
-          onClearBarRange={() => setBarRange(null)}
-          keyLabel={keyLabel}
-        />
-      )}
-      {keyLabel !== null && mode === "wait" && (
-        <WaitPanel
-          key={rangeKey}
-          sheet={sheet}
-          slice={slice}
-          barRange={barRange}
-          onSelectBar={selectBar}
-          onClearBarRange={() => setBarRange(null)}
-          keyLabel={keyLabel}
-        />
-      )}
-      {keyLabel !== null && mode === "rhythm" && (
-        <RhythmPanel
-          key={rangeKey}
-          sheet={sheet}
-          slice={slice}
-          baseBpm={song.bpm}
-          bpm={bpm}
-          onBpmChange={setBpm}
-          barRange={barRange}
-          onSelectBar={selectBar}
-          onClearBarRange={() => setBarRange(null)}
-          keyLabel={keyLabel}
-        />
-      )}
-      {keyLabel !== null && mode === "sheet" && (
-        <SheetView sheet={sheet} activeNoteIndex={null} keyLabel={keyLabel} compact />
-      )}
+      {panelContent}
     </div>
   );
 }
@@ -214,6 +397,7 @@ interface PracticeRangeProps {
   onSelectBar: (barIndex: number) => void;
   onClearBarRange: () => void;
   keyLabel: KeyLabel;
+  landscape: boolean;
 }
 
 interface TempoPanelProps extends PracticeRangeProps {
@@ -227,18 +411,20 @@ function SpeedControl({
   bpm,
   onBpmChange,
   disabled,
+  compact = false,
 }: {
   baseBpm: number;
   bpm: number;
   onBpmChange: (bpm: number) => void;
   disabled: boolean;
+  compact?: boolean;
 }) {
   const minBpm = Math.min(30, bpmForRate(baseBpm, 0.5));
   const maxBpm = Math.max(160, Math.ceil((baseBpm * 1.25) / 5) * 5);
 
   return (
-    <div className={`flex flex-wrap items-center gap-3 ${disabled ? "opacity-50" : ""}`}>
-      <div className="flex items-center gap-1 rounded-full bg-cream/90 p-1">
+    <div className={`flex flex-wrap items-center gap-2 ${disabled ? "opacity-50" : ""}`}>
+      <div className="flex items-center gap-1 rounded-full bg-cream/90 p-0.5">
         {SPEED_PRESETS.map((preset) => {
           const targetBpm = bpmForRate(baseBpm, preset.rate);
           const active = bpm === targetBpm;
@@ -258,20 +444,22 @@ function SpeedControl({
           );
         })}
       </div>
-      <label className="flex items-center gap-2">
-        <input
-          type="range"
-          aria-label="演奏速度（BPM）"
-          min={minBpm}
-          max={maxBpm}
-          step={1}
-          value={bpm}
-          disabled={disabled}
-          onChange={(event) => onBpmChange(Number(event.target.value))}
-          className="w-24 accent-peach sm:w-32"
-        />
-        <span className="w-16 text-sm font-black tabular-nums">{bpm} BPM</span>
-      </label>
+      {!compact && (
+        <label className="flex items-center gap-2">
+          <input
+            type="range"
+            aria-label="演奏速度（BPM）"
+            min={minBpm}
+            max={maxBpm}
+            step={1}
+            value={bpm}
+            disabled={disabled}
+            onChange={(event) => onBpmChange(Number(event.target.value))}
+            className="w-24 accent-peach sm:w-32"
+          />
+          <span className="w-16 text-sm font-black tabular-nums">{bpm} BPM</span>
+        </label>
+      )}
     </div>
   );
 }
@@ -281,12 +469,17 @@ function BarRangeBar({
   barRange,
   hasNotes,
   onClear,
+  compact = false,
 }: {
   barRange: BarRange | null;
   hasNotes: boolean;
   onClear: () => void;
+  compact?: boolean;
 }) {
   if (barRange === null) {
+    if (compact) {
+      return null;
+    }
     return (
       <p className="mb-3 text-xs font-bold text-ink/45">
         点击下方任意小节可单独练习该小节，再点另一小节可选中连续区间
@@ -296,6 +489,23 @@ function BarRangeBar({
 
   const [start, end] = barRange;
   const rangeText = start === end ? `第 ${start + 1} 小节` : `第 ${start + 1}–${end + 1} 小节`;
+
+  if (compact) {
+    return (
+      <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold">
+        <span className="rounded-full bg-peach/15 px-2 py-0.5 font-black text-[#d46f38]">
+          {rangeText}
+        </span>
+        <button
+          type="button"
+          onClick={onClear}
+          className="rounded-full bg-white px-2 py-0.5 font-black text-ink/70 ring-1 ring-[#f0d9c8]"
+        >
+          全曲
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -329,9 +539,79 @@ function PreviewPanel({
   onSelectBar,
   onClearBarRange,
   keyLabel,
+  landscape,
 }: TempoPanelProps & { loop: boolean; onLoopChange: (loop: boolean) => void }) {
   const preview = usePreview(slice, bpm, loop);
   const hasNotes = slice.notes.length > 0;
+
+  const sheetNode = (
+    <SheetView
+      sheet={sheet}
+      activeNoteIndex={preview.activeNoteIndex}
+      keyLabel={keyLabel}
+      compact={false}
+      landscape={landscape}
+      barRange={barRange}
+      onSelectBar={onSelectBar}
+    />
+  );
+
+  const keyPadNode = (
+    <KeyPad
+      onPress={pressKeyTone}
+      onRelease={releaseKeyTone}
+      keyLabel={keyLabel}
+      landscape={landscape}
+      hintKey={preview.activeNoteIndex === null ? null : sheet.notes[preview.activeNoteIndex].key}
+    />
+  );
+
+  if (landscape) {
+    return (
+      <>
+        <div className={LANDSCAPE_CONTROL_BAR}>
+          <div className="flex items-center gap-2">
+            {preview.playing ? (
+              <button type="button" onClick={preview.stop} className={COMPACT_SECONDARY_BUTTON}>
+                ■ 停止
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!hasNotes}
+                onClick={preview.start}
+                className={COMPACT_PRIMARY_BUTTON}
+              >
+                ▶ 播放
+              </button>
+            )}
+            <SpeedControl
+              baseBpm={baseBpm}
+              bpm={bpm}
+              onBpmChange={onBpmChange}
+              disabled={preview.playing}
+              compact
+            />
+            <label
+              className={`flex items-center gap-1.5 text-xs font-bold ${preview.playing ? "opacity-50" : ""}`}
+            >
+              <input
+                type="checkbox"
+                checked={loop}
+                disabled={preview.playing}
+                onChange={(event) => onLoopChange(event.target.checked)}
+                className="size-3.5 accent-peach"
+              />
+              <span>循环</span>
+            </label>
+          </div>
+          <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} compact />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">{sheetNode}</div>
+        {keyPadNode}
+      </>
+    );
+  }
 
   return (
     <>
@@ -368,20 +648,8 @@ function PreviewPanel({
         </label>
       </div>
       <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} />
-      <SheetView
-        sheet={sheet}
-        activeNoteIndex={preview.activeNoteIndex}
-        keyLabel={keyLabel}
-        compact={false}
-        barRange={barRange}
-        onSelectBar={onSelectBar}
-      />
-      <KeyPad
-        onPress={pressKeyTone}
-        onRelease={releaseKeyTone}
-        keyLabel={keyLabel}
-        hintKey={preview.activeNoteIndex === null ? null : sheet.notes[preview.activeNoteIndex].key}
-      />
+      {sheetNode}
+      {keyPadNode}
     </>
   );
 }
@@ -393,6 +661,7 @@ function WaitPanel({
   onSelectBar,
   onClearBarRange,
   keyLabel,
+  landscape,
 }: PracticeRangeProps) {
   const practice = useWaitPractice(slice.notes);
   const hasNotes = slice.notes.length > 0;
@@ -408,6 +677,61 @@ function WaitPanel({
   function describeKey(key: NoteKey) {
     const noteKey = NOTE_KEYS.find((item) => item.key === key)!;
     return `${keyLabel === "keyboard" ? noteKey.key : noteKey.degree}（${noteKey.solfege}）`;
+  }
+
+  const sheetNode = (
+    <SheetView
+      sheet={sheet}
+      activeNoteIndex={currentNote === null ? null : currentNote.originalIndex}
+      noteMarks={noteMarks}
+      keyLabel={keyLabel}
+      compact={false}
+      landscape={landscape}
+      barRange={barRange}
+      onSelectBar={onSelectBar}
+    />
+  );
+
+  const keyPadNode = (
+    <KeyPad
+      onPress={(key) => {
+        pressKeyTone(key);
+        practice.press(key);
+      }}
+      onRelease={releaseKeyTone}
+      hintKey={expectedKey}
+      keyLabel={keyLabel}
+      landscape={landscape}
+    />
+  );
+
+  if (landscape) {
+    return (
+      <>
+        <div className={LANDSCAPE_CONTROL_BAR}>
+          <div className="flex min-w-0 items-center gap-2 text-xs font-bold">
+            <button type="button" onClick={practice.restart} className={COMPACT_SECONDARY_BUTTON}>
+              ↺ 重来
+            </button>
+            <span className="shrink-0 text-ink/60 tabular-nums">
+              {practice.nextIndex}/{slice.notes.length} · 错 {practice.mistakes}
+            </span>
+            <span className="truncate">
+              {!hasNotes && <span className="text-sakura">选区无音符</span>}
+              {hasNotes && practice.finished && <span className="text-peach">弹完啦～</span>}
+              {hasNotes && !practice.finished && practice.wrongKey !== null && (
+                <span className="text-sakura">
+                  按了 {describeKey(practice.wrongKey)}，应按 {describeKey(expectedKey!)}
+                </span>
+              )}
+            </span>
+          </div>
+          <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} compact />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">{sheetNode}</div>
+        {keyPadNode}
+      </>
+    );
   }
 
   return (
@@ -440,24 +764,8 @@ function WaitPanel({
         </div>
       </div>
       <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} />
-      <SheetView
-        sheet={sheet}
-        activeNoteIndex={currentNote === null ? null : currentNote.originalIndex}
-        noteMarks={noteMarks}
-        keyLabel={keyLabel}
-        compact={false}
-        barRange={barRange}
-        onSelectBar={onSelectBar}
-      />
-      <KeyPad
-        onPress={(key) => {
-          pressKeyTone(key);
-          practice.press(key);
-        }}
-        onRelease={releaseKeyTone}
-        hintKey={expectedKey}
-        keyLabel={keyLabel}
-      />
+      {sheetNode}
+      {keyPadNode}
     </>
   );
 }
@@ -472,6 +780,7 @@ function RhythmPanel({
   onSelectBar,
   onClearBarRange,
   keyLabel,
+  landscape,
 }: TempoPanelProps) {
   const rhythm = useRhythmPractice(slice, bpm);
   const hasNotes = slice.notes.length > 0;
@@ -496,6 +805,99 @@ function RhythmPanel({
   slice.notes.forEach((note, index) => {
     noteMarks[note.originalIndex] = rhythm.judgments[index] ?? null;
   });
+
+  const countdownNode = cursorBeat !== null && cursorBeat < 0 && (
+    <div
+      className={`pointer-events-none ${
+        landscape ? "absolute" : "fixed"
+      } inset-0 z-20 grid place-items-center`}
+    >
+      <div
+        key={Math.ceil(-cursorBeat)}
+        className="grid size-24 animate-pop place-items-center rounded-full bg-white/90 text-5xl font-black text-peach shadow-[0_6px_0_#f0d9c8] sm:size-28 sm:text-6xl"
+      >
+        {Math.ceil(-cursorBeat)}
+      </div>
+    </div>
+  );
+
+  const sheetNode = (
+    <SheetView
+      sheet={sheet}
+      activeNoteIndex={activeNote === undefined ? null : activeNote.originalIndex}
+      noteMarks={noteMarks}
+      keyLabel={keyLabel}
+      compact={false}
+      landscape={landscape}
+      barRange={barRange}
+      onSelectBar={onSelectBar}
+    />
+  );
+
+  const keyPadNode = (
+    <KeyPad
+      onPress={(key) => {
+        pressKeyTone(key);
+        rhythm.press(key);
+      }}
+      onRelease={releaseKeyTone}
+      hintKey={
+        rhythm.phase === "playing" && nextSliceIndex !== -1 ? slice.notes[nextSliceIndex].key : null
+      }
+      keyLabel={keyLabel}
+      landscape={landscape}
+    />
+  );
+
+  if (landscape) {
+    return (
+      <>
+        <div className={LANDSCAPE_CONTROL_BAR}>
+          <div className="flex items-center gap-2">
+            {rhythm.phase === "playing" ? (
+              <button type="button" onClick={rhythm.stop} className={COMPACT_SECONDARY_BUTTON}>
+                ■ 停止
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!hasNotes}
+                onClick={rhythm.start}
+                className={COMPACT_PRIMARY_BUTTON}
+              >
+                {rhythm.phase === "finished" ? "↺ 再来" : "▶ 开始"}
+              </button>
+            )}
+            <SpeedControl
+              baseBpm={baseBpm}
+              bpm={bpm}
+              onBpmChange={onBpmChange}
+              disabled={rhythm.phase === "playing"}
+              compact
+            />
+            <div className="flex gap-1.5 text-[11px] font-black tabular-nums">
+              <span className="rounded-full bg-sunny/60 px-2 py-0.5">准 {counts.perfect}</span>
+              <span className="rounded-full bg-mint/50 px-2 py-0.5">还行 {counts.good}</span>
+              <span className="rounded-full bg-[#f6d6de] px-2 py-0.5 text-ink/60">
+                漏 {counts.miss}
+              </span>
+            </div>
+            {rhythm.phase === "finished" && (
+              <span className="flex items-center">
+                {[1, 2, 3].map((star) => (
+                  <StarIcon key={star} className="size-4" filled={star <= stars} />
+                ))}
+              </span>
+            )}
+          </div>
+          <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} compact />
+        </div>
+        {countdownNode}
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">{sheetNode}</div>
+        {keyPadNode}
+      </>
+    );
+  }
 
   return (
     <>
@@ -550,40 +952,9 @@ function RhythmPanel({
       )}
 
       <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} />
-
-      {cursorBeat !== null && cursorBeat < 0 && (
-        <div className="pointer-events-none fixed inset-0 z-20 grid place-items-center">
-          <div
-            key={Math.ceil(-cursorBeat)}
-            className="grid size-28 animate-pop place-items-center rounded-full bg-white/90 text-6xl font-black text-peach shadow-[0_6px_0_#f0d9c8]"
-          >
-            {Math.ceil(-cursorBeat)}
-          </div>
-        </div>
-      )}
-
-      <SheetView
-        sheet={sheet}
-        activeNoteIndex={activeNote === undefined ? null : activeNote.originalIndex}
-        noteMarks={noteMarks}
-        keyLabel={keyLabel}
-        compact={false}
-        barRange={barRange}
-        onSelectBar={onSelectBar}
-      />
-      <KeyPad
-        onPress={(key) => {
-          pressKeyTone(key);
-          rhythm.press(key);
-        }}
-        onRelease={releaseKeyTone}
-        hintKey={
-          rhythm.phase === "playing" && nextSliceIndex !== -1
-            ? slice.notes[nextSliceIndex].key
-            : null
-        }
-        keyLabel={keyLabel}
-      />
+      {countdownNode}
+      {sheetNode}
+      {keyPadNode}
     </>
   );
 }
