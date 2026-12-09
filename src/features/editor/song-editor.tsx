@@ -275,10 +275,10 @@ export function SongEditor() {
           它可能已被删除，或者保存在另一台设备的浏览器里。
         </p>
         <div className="mt-6 flex justify-center gap-3">
-          <Link href="/create" prefetch={false} className={BACK_LINK_CLASS}>
+          <Link href="/create" className={BACK_LINK_CLASS}>
             新建一份谱面
           </Link>
-          <Link href="/" prefetch={false} className={BACK_LINK_CLASS}>
+          <Link href="/" className={BACK_LINK_CLASS}>
             ← 回到曲库
           </Link>
         </div>
@@ -289,14 +289,10 @@ export function SongEditor() {
   return (
     <main className="mx-auto max-w-4xl px-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <Link
-          href={editId !== null ? `/song?id=${editId}` : "/"}
-          prefetch={false}
-          className={BACK_LINK_CLASS}
-        >
+        <Link href={editId !== null ? `/song?id=${editId}` : "/"} className={BACK_LINK_CLASS}>
           {editId !== null ? "← 返回谱面" : "← 曲库"}
         </Link>
-        <Link href="/import" prefetch={false} className={BACK_LINK_CLASS}>
+        <Link href="/import" className={BACK_LINK_CLASS}>
           用 AI 生成谱面 →
         </Link>
       </div>

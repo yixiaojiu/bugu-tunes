@@ -47,7 +47,7 @@ export function SongDetail() {
       <main className="mx-auto max-w-5xl px-4 py-16 text-center">
         <h1 className="text-2xl font-black">谱面不存在</h1>
         <p className="mt-2 font-semibold text-ink/55">链接可能写错了，或者这份谱面已经下架。</p>
-        <Link href="/" prefetch={false} className={`mt-6 ${BACK_LINK_CLASS}`}>
+        <Link href="/" className={`mt-6 ${BACK_LINK_CLASS}`}>
           ← 回到曲库
         </Link>
       </main>
@@ -59,12 +59,11 @@ export function SongDetail() {
   return (
     <main className="mx-auto max-w-5xl px-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <Link href="/" prefetch={false} className={BACK_LINK_CLASS}>
+        <Link href="/" className={BACK_LINK_CLASS}>
           ← 曲库
         </Link>
         <Link
           href={`/guide?instrument=${DEFAULT_INSTRUMENT}`}
-          prefetch={false}
           onClick={() => {
             sessionStorage.setItem(LAST_SONG_URL_STORAGE_KEY, `/song?id=${song.id}`);
           }}

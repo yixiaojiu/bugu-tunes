@@ -41,10 +41,10 @@ export function ImportForm() {
   return (
     <main className="mx-auto max-w-3xl px-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <Link href="/" prefetch={false} className={BACK_LINK_CLASS}>
+        <Link href="/" className={BACK_LINK_CLASS}>
           ← 曲库
         </Link>
-        <Link href="/create" prefetch={false} className={BACK_LINK_CLASS}>
+        <Link href="/create" className={BACK_LINK_CLASS}>
           想自己写谱？→
         </Link>
       </div>

@@ -93,7 +93,6 @@ export default function HomePage() {
             <span className="mx-1.5 text-ink/30">·</span>
             <Link
               href={`/guide?instrument=${DEFAULT_INSTRUMENT}`}
-              prefetch={false}
               className="font-bold text-[#d46f38] underline decoration-peach/50 underline-offset-2 transition hover:decoration-peach"
             >
               弹奏小技巧 →
@@ -122,14 +121,12 @@ export default function HomePage() {
             <div className="flex shrink-0 flex-wrap justify-center gap-2">
               <Link
                 href="/create"
-                prefetch={false}
                 className="rounded-full bg-peach px-4 py-2 text-sm font-black text-white shadow-[0_4px_0_#e07f4a] transition hover:brightness-105"
               >
                 自己写谱 →
               </Link>
               <Link
                 href="/import"
-                prefetch={false}
                 className="rounded-full bg-white px-4 py-2 text-sm font-black text-ink shadow-[0_4px_0_#f0d9c8] transition hover:bg-cream"
               >
                 AI 导入
@@ -144,7 +141,6 @@ export default function HomePage() {
           <h2 className="text-xl font-black">竖笛曲库</h2>
           <Link
             href="/import#contribute"
-            prefetch={false}
             className="text-sm font-bold text-ink/55 transition hover:text-ink"
           >
             想投稿谱面？→
@@ -152,11 +148,10 @@ export default function HomePage() {
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {songList.map((song, index) => (
-            <SongCard key={song.id} song={song} index={index} />
+            <SongCard key={song.id} song={song} index={index} prefetch={index === 0} />
           ))}
           <Link
             href="/create"
-            prefetch={false}
             className="flex min-h-40 flex-col items-center justify-center gap-1 rounded-[1.75rem] border-2 border-dashed border-peach/50 bg-white/40 p-4 text-center transition hover:-translate-y-1 hover:bg-white/70"
           >
             <span className="grid size-10 place-items-center rounded-full bg-peach text-xl font-black text-white">
@@ -169,7 +164,6 @@ export default function HomePage() {
           </Link>
           <Link
             href="/import"
-            prefetch={false}
             className="flex min-h-40 flex-col items-center justify-center gap-1 rounded-[1.75rem] border-2 border-dashed border-peach/50 bg-white/40 p-4 text-center transition hover:-translate-y-1 hover:bg-white/70"
           >
             <span className="grid size-10 place-items-center rounded-full bg-peach text-2xl font-black text-white">

@@ -12,21 +12,24 @@ const CARD_TINTS = [
   "bg-[#fff6d6]",
 ];
 
-/** 曲库卡片：内置曲库与「我的导入」共用；action 渲染在链接之外，例如删除按钮。 */
+/** 曲库卡片：内置曲库与「我的谱面」共用；action 渲染在链接之外，例如编辑与删除按钮。 */
 export function SongCard({
   song,
   index,
   action,
+  prefetch = false,
 }: {
   song: Song;
   index: number;
   action?: ReactNode;
+  /** 仅首张卡片开启预加载以提前缓存 /song 页面资源，避免多张不同 ?id= 卡片重复发预取请求。 */
+  prefetch?: boolean;
 }) {
   return (
     <div
       className={`rounded-[1.75rem] p-4 ring-1 ring-white transition hover:-translate-y-1 hover:shadow-[0_8px_0_rgb(240_217_200/0.8)] ${CARD_TINTS[index % CARD_TINTS.length]}`}
     >
-      <Link href={`/song?id=${song.id}`} prefetch={false} className="block">
+      <Link href={`/song?id=${song.id}`} prefetch={prefetch ? undefined : false} className="block">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h3 className="text-xl font-black">{song.title}</h3>

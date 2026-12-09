@@ -46,14 +46,10 @@ export function GuideDetail() {
           目前仅支持星布谷地竖笛，更多乐器会在后续版本陆续补充。
         </p>
         <div className="mt-6 flex justify-center gap-3">
-          <Link
-            href={`/guide?instrument=${DEFAULT_INSTRUMENT}`}
-            prefetch={false}
-            className={BACK_LINK_CLASS}
-          >
+          <Link href={`/guide?instrument=${DEFAULT_INSTRUMENT}`} className={BACK_LINK_CLASS}>
             查看竖笛指南
           </Link>
-          <Link href="/" prefetch={false} className={BACK_LINK_CLASS}>
+          <Link href="/" className={BACK_LINK_CLASS}>
             ← 回到曲库
           </Link>
         </div>
@@ -65,11 +61,11 @@ export function GuideDetail() {
     <main className="mx-auto max-w-3xl px-4">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {backSongUrl !== null && (
-          <Link href={backSongUrl} prefetch={false} className={BACK_LINK_CLASS}>
+          <Link href={backSongUrl} className={BACK_LINK_CLASS}>
             ← 返回谱面
           </Link>
         )}
-        <Link href="/" prefetch={false} className={BACK_LINK_CLASS}>
+        <Link href="/" className={BACK_LINK_CLASS}>
           {backSongUrl !== null ? "曲库" : "← 曲库"}
         </Link>
       </div>

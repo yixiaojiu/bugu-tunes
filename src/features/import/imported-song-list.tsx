@@ -23,11 +23,7 @@ export function ImportedSongList() {
     <section className="mt-8">
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-xl font-black">我的谱面</h2>
-        <Link
-          href="/create"
-          prefetch={false}
-          className="text-sm font-bold text-ink/55 transition hover:text-ink"
-        >
+        <Link href="/create" className="text-sm font-bold text-ink/55 transition hover:text-ink">
           + 写一首新谱 →
         </Link>
       </div>
