@@ -22,6 +22,7 @@ import { onlyMyRailgun } from "@/songs/only-my-railgun";
 import { outerWildsTheme } from "@/songs/outer-wilds-theme";
 import { pengYouDeJiu } from "@/songs/peng-you-de-jiu";
 import { senbonzakura } from "@/songs/senbonzakura";
+import { senbonzakuraFull } from "@/songs/senbonzakura-full";
 import { sparkle } from "@/songs/sparkle";
 import { summerFestival } from "@/songs/summer-festival";
 import { summerKikujiro } from "@/songs/summer-kikujiro";
@@ -50,6 +51,7 @@ export const songList: Song[] = [
   onlyMyRailgun,
   gurenNoYumiya,
   senbonzakura,
+  senbonzakuraFull,
   badApple,
   summerKikujiro,
   huaHai,

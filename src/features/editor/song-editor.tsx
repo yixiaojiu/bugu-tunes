@@ -343,7 +343,7 @@ export function SongEditor() {
                 id="song-bpm"
                 type="number"
                 min={30}
-                max={240}
+                max={360}
                 step={1}
                 value={bpmText}
                 onChange={(event) => {
