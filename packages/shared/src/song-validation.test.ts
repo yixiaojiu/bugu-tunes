@@ -1,22 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { PROMPT_EXAMPLE } from "@/features/import/import-prompt";
-import { parseSongJson } from "@/features/import/imported-songs";
+import { generateSongId, parseSongJson } from "./song-validation";
+
+const SAMPLE_SONG = {
+  title: "小星星",
+  subtitle: "きらきら星 · 法国民谣",
+  author: "布谷琴谱",
+  tags: ["童谣", "入门"],
+  difficulty: 1,
+  bpm: 90,
+  sheet: "A A J J | K K J - |",
+};
 
 function withFields(fields: Record<string, unknown>) {
-  return JSON.stringify({ ...PROMPT_EXAMPLE, ...fields });
+  return JSON.stringify({ ...SAMPLE_SONG, ...fields });
 }
 
 describe("parseSongJson", () => {
-  it("提示词里的示例能通过校验", () => {
-    expect(parseSongJson(JSON.stringify(PROMPT_EXAMPLE))).toEqual(PROMPT_EXAMPLE);
-  });
-
   it("不是 JSON 时提示只粘贴 JSON", () => {
     expect(() => parseSongJson("```json\n{}\n```")).toThrow("不是合法的 JSON");
   });
 
   it("一次只能导入一首", () => {
-    expect(() => parseSongJson(`[${JSON.stringify(PROMPT_EXAMPLE)}]`)).toThrow("JSON 对象");
+    expect(() => parseSongJson(`[${JSON.stringify(SAMPLE_SONG)}]`)).toThrow("JSON 对象");
   });
 
   it("多出字段报错", () => {
@@ -24,7 +29,7 @@ describe("parseSongJson", () => {
   });
 
   it("缺少必填字段报错", () => {
-    const { title: _title, ...rest } = PROMPT_EXAMPLE;
+    const { title: _title, ...rest } = SAMPLE_SONG;
     expect(() => parseSongJson(JSON.stringify(rest))).toThrow("「title」必填");
     expect(() => parseSongJson(withFields({ bpm: null }))).toThrow("「bpm」必填");
     expect(() => parseSongJson(withFields({ sheet: " " }))).toThrow("「sheet」必填");
@@ -99,5 +104,12 @@ describe("parseSongJson", () => {
 
   it("谱面里没有音报错", () => {
     expect(() => parseSongJson(withFields({ sheet: "0 - - - |" }))).toThrow("没有任何音");
+  });
+});
+
+describe("generateSongId", () => {
+  it("生成 8 位小写字母或数字 ID", () => {
+    const id = generateSongId();
+    expect(id).toMatch(/^[a-z0-9]{8}$/);
   });
 });

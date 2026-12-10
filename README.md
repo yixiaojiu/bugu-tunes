@@ -76,7 +76,7 @@
 
 ## 📝 谱面格式
 
-每份谱面是 [`src/songs/`](src/songs) 下的一个文件，谱面本身是一段纯文本：
+每份谱面是 [`apps/web/src/songs/`](apps/web/src/songs) 下的一个文件，谱面本身是一段纯文本：
 
 ```ts
 export const twinkleStar: Song = {
@@ -103,7 +103,7 @@ F F D D | S S A - |
 | `A [-S]`                    | 方括号里也能用 `-`，用来写附点       |
 | `\|`                        | 小节线，只影响显示                   |
 
-新增谱面后在 [`src/songs/song-list.ts`](src/songs/song-list.ts) 里登记即可；测试会检查每份谱面都能解析、ID 不重复。
+新增谱面后在 [`apps/web/src/songs/song-list.ts`](apps/web/src/songs/song-list.ts) 里登记即可；测试会检查每份谱面都能解析、ID 不重复。
 
 ## 📥 导入谱面
 
@@ -126,7 +126,7 @@ F F D D | S S A - |
 
 `title`、`bpm`、`sheet` 必填；`instrument`、`subtitle`、`author`、`author_url`、`notes`、`tags`、`difficulty` 可选，不填、写成 `null`、空字符串或空数组都当作没填，页面上对应的位置不显示。`instrument` 默认为 `"recorder"`（竖笛），为未来多乐器预留；`notes` 可用于填写改编说明或参考来源；`author_url` 需为 `http://` 或 `https://` 开头的个人主页链接（如 GitHub、B 站主页），填写后谱面页的整理者名称可点击跳转。缺必填字段、多出未知字段、类型不对或谱面记号有误都会直接报错，并指出是哪个字段、哪个小节。导入成功后跳转到谱面页，首页会出现「我的谱面」分区，可以编辑或删除。导入的谱面存在浏览器的 localStorage 里，清除浏览器数据就会丢失，换设备也看不到。
 
-提示词在 [`src/features/import/import-prompt.ts`](src/features/import/import-prompt.ts)，测试会检查其中的示例能通过导入校验。
+提示词在 [`apps/web/src/features/import/import-prompt.ts`](apps/web/src/features/import/import-prompt.ts)，测试会检查其中的示例能通过导入校验。
 
 ## 🎹 从 MIDI 生成谱面
 
@@ -152,20 +152,21 @@ pnpm dev          # 开发服务器
 pnpm test         # 谱面解析与导入校验测试
 pnpm type-check
 pnpm lint
-pnpm build        # 静态导出到 out/，可部署到任意静态托管
+pnpm build        # 静态导出到 apps/web/out/，可部署到任意静态托管
 ```
 
 ```text
-src/
-├─ app/                  首页、/song 谱面页、/create 写谱页、/import 导入页与 /guide 弹奏指南页
-├─ features/sheet/       谱面解析、发声、试听 / 跟弹 / 节奏模式、谱面与按键组件
-├─ features/editor/      混合谱面编辑器与光标插入辅助逻辑
-├─ features/guide/       按乐器组织的弹奏小技巧指南
-├─ features/import/      导入提示词、谱面 JSON 校验、本机导入谱面的读写与投稿链接
-├─ features/install/     「安装到手机」引导
-├─ songs/                内置谱面
-└─ components/           彩旗、星星等装饰，通用弹窗
-public/icons/            PWA 图标，由 src/app/icon.svg 渲染（maskable 版底色铺满、图案缩到中间 75%）
+apps/web/
+├─ src/app/              首页、/song 谱面页、/create 写谱页、/import 导入页与 /guide 弹奏指南页
+├─ src/features/sheet/   谱面发声、试听 / 跟弹 / 节奏模式、谱面与按键组件
+├─ src/features/editor/  混合谱面编辑器与光标插入辅助逻辑
+├─ src/features/guide/   按乐器组织的弹奏小技巧指南
+├─ src/features/import/  导入提示词、本机导入谱面的读写与投稿链接
+├─ src/features/install/ 「安装到手机」引导
+├─ src/songs/            内置谱面
+├─ src/components/       彩旗、星星等装饰，通用弹窗
+└─ public/icons/         PWA 图标，由 apps/web/src/app/icon.svg 渲染（maskable 版底色铺满、图案缩到中间 75%）
+packages/shared/         前后端共用曲谱类型、谱面解析与校验（@bugu-tunes/shared）
 scripts/midi-to-sheet.ts MIDI 转谱面脚本
 ```
 
