@@ -43,6 +43,9 @@ export const metadata: Metadata = {
     images: [OG_IMAGE_PATH],
   },
   robots: { index: true, follow: true },
+  verification: {
+    google: "VdQNdHv1F7TldHMacAzYfIZterxxT5BpyTRXn5U0cjI",
+  },
   // iOS「添加到主屏幕」后全屏打开，主屏幕上显示的名字。
   appleWebApp: { capable: true, title: SITE_NAME },
 };
