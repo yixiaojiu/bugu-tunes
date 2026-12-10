@@ -1,5 +1,6 @@
 import type { Song } from "@/features/sheet/notation";
 import { badApple } from "@/songs/bad-apple";
+import { buMianZhiYe } from "@/songs/bu-mian-zhi-ye";
 import { butterfly } from "@/songs/butterfly";
 import { cruelAngelThesis } from "@/songs/cruel-angel-thesis";
 import { daDongBei } from "@/songs/da-dong-bei";
@@ -9,6 +10,7 @@ import { fairyTailTheme } from "@/songs/fairy-tail-theme";
 import { floralLife } from "@/songs/floral-life";
 import { frogSong } from "@/songs/frog-song";
 import { genshinMainTheme } from "@/songs/genshin-main-theme";
+import { gouZhiQiShi } from "@/songs/gou-zhi-qi-shi";
 import { gurenNoYumiya } from "@/songs/guren-no-yumiya";
 import { haruhikage } from "@/songs/haruhikage";
 import { huaHai } from "@/songs/hua-hai";
@@ -52,10 +54,12 @@ export const songList: Song[] = [
   gurenNoYumiya,
   senbonzakura,
   senbonzakuraFull,
+  gouZhiQiShi,
   badApple,
   summerKikujiro,
   huaHai,
   xiangYunDuan,
+  buMianZhiYe,
   kawaikuteGomen,
   pengYouDeJiu,
   woBuCengWangJi,
