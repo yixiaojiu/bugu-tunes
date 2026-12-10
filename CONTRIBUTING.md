@@ -22,6 +22,7 @@ export const mySong: Song = {
   subtitle: "原名或出处",
   author: "你的昵称",
   author_url: "https://github.com/your-name", // 可选：个人主页链接（如 GitHub、B 站主页）
+  notes: "可选：改编说明、参考来源或演奏提醒",
   tags: ["动漫", "入门"],
   difficulty: 2, // 1 简单 / 2 中等 / 3 较难
   bpm: 100,

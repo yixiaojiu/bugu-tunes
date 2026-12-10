@@ -87,6 +87,21 @@ export function SheetView({
 
   const dense = compact || landscape;
 
+  /** 超长小节（如手打谱里单小节 7–15 拍）自动跨列，避免单个音符格子被挤扁。 */
+  function barSpanClassName(beatCount: number) {
+    if (landscape) {
+      if (beatCount > 10) return "col-span-4";
+      if (beatCount > 6) return "col-span-2";
+      return "";
+    }
+    if (compact) {
+      if (beatCount > 10) return "col-span-2 md:col-span-4";
+      if (beatCount > 6) return "col-span-2";
+      return "";
+    }
+    return beatCount > 6 ? "sm:col-span-2" : "";
+  }
+
   return (
     <div
       className={
@@ -99,7 +114,8 @@ export function SheetView({
     >
       {sheet.bars.map((bar, barIndex) => {
         const isSelected = barRange !== null && barIndex >= barRange[0] && barIndex <= barRange[1];
-        const cardClassName = `block w-full text-left ring-1 transition ${
+        const wrapBeats = bar.length > 8;
+        const cardClassName = `block w-full text-left ring-1 transition ${barSpanClassName(bar.length)} ${
           landscape ? "scroll-mt-2 scroll-mb-2 rounded-xl p-1.5" : "scroll-mt-6 scroll-mb-52"
         } ${compact ? "rounded-xl p-1" : landscape ? "" : "rounded-2xl p-2"} ${barCardClassName(barIndex)}`;
         const barContent = (
@@ -111,10 +127,13 @@ export function SheetView({
             >
               {barIndex + 1}
             </span>
-            <span className={`flex ${dense ? "gap-1" : "gap-1.5"}`}>
+            <span className={`flex ${wrapBeats ? "flex-wrap" : ""} ${dense ? "gap-1" : "gap-1.5"}`}>
               {bar.map((beat, beatIndex) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: 拍的顺序固定
-                <span key={beatIndex} className={`flex flex-1 ${dense ? "gap-px" : "gap-0.5"}`}>
+                <span
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 拍的顺序固定
+                  key={beatIndex}
+                  className={`flex ${wrapBeats ? (dense ? "min-w-10 flex-1 basis-12" : "min-w-12 flex-1 basis-16") : "flex-1"} ${dense ? "gap-px" : "gap-0.5"}`}
+                >
                   {beat.map((step, stepIndex) => (
                     <span
                       // biome-ignore lint/suspicious/noArrayIndexKey: 格子的顺序固定

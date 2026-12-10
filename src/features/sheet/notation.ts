@@ -1,3 +1,10 @@
+/** 当前支持的乐器标识，未来游戏上线新乐器时在此扩展。 */
+export const INSTRUMENTS = ["recorder"] as const;
+
+export type InstrumentId = (typeof INSTRUMENTS)[number];
+
+export const DEFAULT_INSTRUMENT: InstrumentId = "recorder";
+
 /** 游戏乐器的 7 个音，按音高从低到高排列；游戏不能切换八度，也没有半音。 */
 export const NOTE_KEYS = [
   { key: "A", degree: 1, solfege: "do" },
@@ -17,14 +24,18 @@ export type KeyLabel = "keyboard" | "number";
 export interface Song {
   /** 谱面的永久标识，8 位小写字母和数字，用在 /song?id= 里；与标题无关，改标题不影响已分享的链接。 */
   id: string;
+  /** 适用乐器；缺省视为当前主乐器 "recorder"（竖笛），为未来多乐器与用户上传预留。 */
+  instrument?: InstrumentId;
   title: string;
-  /* subtitle、author、author_url、tags、difficulty 均为可选，不填时页面上不显示。 */
+  /* subtitle、author、author_url、notes、tags、difficulty 均为可选，不填时页面上不显示。 */
   /** 原名或出处，例如日文曲名、「原创」。 */
   subtitle?: string;
   /** 谱面整理者；内置谱面为「布谷琴谱」，玩家导入或投稿的谱面为玩家昵称。 */
   author?: string;
   /** 整理者的个人主页链接（如 GitHub、B 站主页），仅支持 http:// 或 https://。 */
   author_url?: string;
+  /** 改编说明、参考来源或演奏备注（可选，展示在谱面页）。 */
+  notes?: string;
   tags?: string[];
   difficulty?: 1 | 2 | 3;
   bpm: number;

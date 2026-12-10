@@ -41,7 +41,15 @@ describe("parseSongJson", () => {
 
   it("可选字段写成 null、空字符串或空数组时当作没填", () => {
     const song = parseSongJson(
-      withFields({ subtitle: null, author: "  ", author_url: "  ", tags: [], difficulty: null }),
+      withFields({
+        instrument: "",
+        subtitle: null,
+        author: "  ",
+        author_url: "  ",
+        notes: "   ",
+        tags: [],
+        difficulty: null,
+      }),
     );
     expect(Object.keys(song).sort()).toEqual(["bpm", "sheet", "title"]);
   });
@@ -76,6 +84,17 @@ describe("parseSongJson", () => {
     expect(() =>
       parseSongJson(withFields({ author: null, author_url: "https://github.com/wwq133585" })),
     ).toThrow("同时填写「author」");
+  });
+
+  it("支持可选字段 instrument 与 notes，并拒绝不支持的乐器", () => {
+    const song = parseSongJson(
+      withFields({ instrument: "recorder", notes: " 参考 B 站简谱改编 " }),
+    );
+    expect(song.instrument).toBe("recorder");
+    expect(song.notes).toBe("参考 B 站简谱改编");
+
+    expect(() => parseSongJson(withFields({ instrument: "piano" }))).toThrow("「instrument」");
+    expect(() => parseSongJson(withFields({ notes: 123 }))).toThrow("「notes」");
   });
 
   it("谱面里没有音报错", () => {

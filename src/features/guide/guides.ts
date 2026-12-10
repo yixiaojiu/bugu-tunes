@@ -1,4 +1,6 @@
-export type InstrumentId = "recorder";
+import { DEFAULT_INSTRUMENT, type InstrumentId } from "@/features/sheet/notation";
+
+export { DEFAULT_INSTRUMENT, type InstrumentId };
 
 export interface GuideTipExample {
   label: string;
@@ -23,8 +25,6 @@ export interface InstrumentGuide {
   intro: string;
   tips: GuideTip[];
 }
-
-export const DEFAULT_INSTRUMENT: InstrumentId = "recorder";
 
 /**
  * 各乐器的弹奏指南数据，按 instrument 查询参数索引。

@@ -19,6 +19,7 @@ body:
           "subtitle": "原名或出处",
           "author": "你的昵称",
           "author_url": "https://github.com/你的用户名（可选，支持 GitHub / B站等主页）",
+          "notes": "可选：改编说明、参考来源或演奏提醒",
           "tags": ["游戏", "主题曲"],
           "difficulty": 2,
           "bpm": 100,

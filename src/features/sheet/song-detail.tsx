@@ -63,7 +63,7 @@ export function SongDetail() {
           ← 曲库
         </Link>
         <Link
-          href={`/guide?instrument=${DEFAULT_INSTRUMENT}`}
+          href={`/guide?instrument=${song.instrument ?? DEFAULT_INSTRUMENT}`}
           onClick={() => {
             sessionStorage.setItem(LAST_SONG_URL_STORAGE_KEY, `/song?id=${song.id}`);
           }}
@@ -139,6 +139,11 @@ export function SongDetail() {
             )}
           </span>
         </div>
+        {song.notes !== undefined && (
+          <p className="mt-2.5 rounded-2xl bg-white/55 px-3.5 py-2 text-xs font-semibold text-ink/65 ring-1 ring-white">
+            说明：{song.notes}
+          </p>
+        )}
       </header>
       {/* 以 id 作 key：在页面内切换到另一份谱面时，播放状态整体重置。 */}
       <SongPlayer key={song.id} song={song} sheet={sheet} />

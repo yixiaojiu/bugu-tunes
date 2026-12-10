@@ -73,6 +73,7 @@ export function SongEditor() {
   const [subtitle, setSubtitle] = useState("");
   const [author, setAuthor] = useState("");
   const [authorUrl, setAuthorUrl] = useState("");
+  const [notes, setNotes] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -113,6 +114,7 @@ export function SongEditor() {
     setSubtitle(existing.subtitle ?? "");
     setAuthor(existing.author ?? "");
     setAuthorUrl(existing.author_url ?? "");
+    setNotes(existing.notes ?? "");
     setTagsText(existing.tags?.join("、") ?? "");
     setSheetText(displaySheet);
     selectionRef.current = {
@@ -120,7 +122,13 @@ export function SongEditor() {
       end: displaySheet.length,
     };
     setMoreOpen(
-      Boolean(existing.subtitle || existing.author || existing.author_url || existing.tags?.length),
+      Boolean(
+        existing.subtitle ||
+          existing.author ||
+          existing.author_url ||
+          existing.notes ||
+          existing.tags?.length,
+      ),
     );
     setLoadedEdit(true);
   }, [editId]);
@@ -238,6 +246,7 @@ export function SongEditor() {
       subtitle: subtitle.trim() === "" ? undefined : subtitle,
       author: author.trim() === "" ? undefined : author,
       author_url: authorUrl.trim() === "" ? undefined : authorUrl,
+      notes: notes.trim() === "" ? undefined : notes,
       tags: tags.length === 0 ? undefined : tags,
       difficulty: difficulty ?? undefined,
     };
@@ -444,6 +453,19 @@ export function SongEditor() {
                 value={authorUrl}
                 onChange={(event) => setAuthorUrl(event.target.value)}
                 placeholder="https://github.com/... 或 B 站主页"
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="song-notes" className="mb-1 block text-xs font-bold text-ink/60">
+                改编说明 / 备注（可选）
+              </label>
+              <input
+                id="song-notes"
+                type="text"
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                placeholder="例如：参考的简谱出处、移调或演奏提醒"
                 className={INPUT_CLASS}
               />
             </div>

@@ -1,4 +1,6 @@
 import {
+  INSTRUMENTS,
+  type InstrumentId,
   isHttpUrl,
   normalizeSheetToLetters,
   parseSheet,
@@ -9,10 +11,12 @@ import {
 const IMPORTED_SONGS_STORAGE_KEY = "bugu-tunes:imported-songs";
 
 const SONG_FIELDS = [
+  "instrument",
   "title",
   "subtitle",
   "author",
   "author_url",
+  "notes",
   "tags",
   "difficulty",
   "bpm",
@@ -64,7 +68,18 @@ export function validateSongRecord(record: Record<string, unknown>): Omit<Song, 
     sheet,
   };
 
-  for (const field of ["subtitle", "author"] as const) {
+  if (!isOmitted(record.instrument)) {
+    const instrument = record.instrument;
+    if (
+      typeof instrument !== "string" ||
+      !INSTRUMENTS.includes(instrument.trim() as InstrumentId)
+    ) {
+      throw new Error(`字段「instrument」暂仅支持：${INSTRUMENTS.join("、")}`);
+    }
+    song.instrument = instrument.trim() as InstrumentId;
+  }
+
+  for (const field of ["subtitle", "author", "notes"] as const) {
     const value = record[field];
     if (isOmitted(value)) {
       continue;
