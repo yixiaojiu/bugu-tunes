@@ -1,9 +1,28 @@
 "use client";
 
+import {
+  normalizeOptionalEmail,
+  type OwnerSongStatus,
+  validateSubmissionSong,
+} from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StarIcon } from "@/components/decorations";
+import { Dialog } from "@/components/dialog";
+import {
+  createCommunitySubmission,
+  fetchOwnerSongStatus,
+  isCommunityApiEnabled,
+  submitCommunityRevision,
+  TURNSTILE_SITE_KEY,
+} from "@/features/community/api";
+import {
+  findOwnerCredential,
+  formatRecoveryText,
+  saveOwnerCredential,
+} from "@/features/community/owner-store";
+import { TurnstileWidget } from "@/features/community/turnstile-widget";
 import {
   convertSheetDisplay,
   deleteBackward,
@@ -57,15 +76,22 @@ const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string
 ];
 
 /**
- * 混合谱面编辑器：支持新建（/create）与编辑已有本机谱面（/create?id=xxx）。
+ * 混合谱面编辑器：支持新建（/create）、编辑本机谱面（/create?id=xxx）与修订已投稿社区谱面（/create?communityId=xxx）。
  * 顶部填基础信息，中间提供发声快捷按键与文本双向录入，下方实时渲染谱面并支持选小节试听。
  */
 export function SongEditor() {
-  const editId = useSearchParams().get("id");
+  const searchParams = useSearchParams();
+  const editId = searchParams.get("id");
+  const communityId = searchParams.get("communityId");
+  const isCommunityEdit = communityId !== null;
+  const apiEnabled = isCommunityApiEnabled();
   const router = useRouter();
 
-  const [loadedEdit, setLoadedEdit] = useState(editId === null);
+  const [loadedEdit, setLoadedEdit] = useState(editId === null && communityId === null);
   const [missingEdit, setMissingEdit] = useState(false);
+  const [missingReason, setMissingReason] = useState<string | null>(null);
+  const [communityStatus, setCommunityStatus] = useState<OwnerSongStatus | null>(null);
+  const [communityToken, setCommunityToken] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [bpmText, setBpmText] = useState("100");
@@ -73,6 +99,7 @@ export function SongEditor() {
   const [subtitle, setSubtitle] = useState("");
   const [author, setAuthor] = useState("");
   const [authorUrl, setAuthorUrl] = useState("");
+  const [authorEmail, setAuthorEmail] = useState("");
   const [notes, setNotes] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -85,6 +112,17 @@ export function SongEditor() {
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [submittingCommunity, setSubmittingCommunity] = useState(false);
+  const [submittedReceipt, setSubmittedReceipt] = useState<{
+    mode: "create" | "update";
+    songId: string;
+    title: string;
+    editToken?: string;
+  } | null>(null);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
+  const receiptDialogRef = useRef<HTMLDialogElement>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
@@ -96,6 +134,91 @@ export function SongEditor() {
     setIsTouchDevice(coarse);
     setKeyLabel(resolvedKeyLabel);
 
+    function applyInitialSong(song: {
+      title: string;
+      bpm: number;
+      sheet: string;
+      difficulty?: 1 | 2 | 3;
+      subtitle?: string;
+      author?: string;
+      author_url?: string;
+      notes?: string;
+      tags?: string[];
+    }) {
+      const displaySheet = convertSheetDisplay(song.sheet.trim(), resolvedKeyLabel);
+      setTitle(song.title);
+      setBpmText(String(song.bpm));
+      setDifficulty(song.difficulty ?? null);
+      setSubtitle(song.subtitle ?? "");
+      setAuthor(song.author ?? "");
+      setAuthorUrl(song.author_url ?? "");
+      setNotes(song.notes ?? "");
+      setTagsText(song.tags?.join("、") ?? "");
+      setSheetText(displaySheet);
+      selectionRef.current = {
+        start: displaySheet.length,
+        end: displaySheet.length,
+      };
+      setMoreOpen(
+        Boolean(song.subtitle || song.author || song.author_url || song.notes || song.tags?.length),
+      );
+    }
+
+    if (communityId !== null) {
+      if (!apiEnabled) {
+        setMissingEdit(true);
+        setMissingReason("当前未配置社区投稿后端，暂无法编辑投稿谱面。");
+        setLoadedEdit(true);
+        return;
+      }
+      const cred = findOwnerCredential(communityId);
+      if (cred === undefined) {
+        setMissingEdit(true);
+        setMissingReason(
+          "这台设备上没有这份投稿的编辑口令，请先在首页「找回我的投稿」导入管理口令。",
+        );
+        setLoadedEdit(true);
+        return;
+      }
+
+      let cancelled = false;
+      setCommunityToken(cred.edit_token);
+      void fetchOwnerSongStatus(communityId, cred.edit_token)
+        .then((status) => {
+          if (cancelled) return;
+          if (status.deleted) {
+            setMissingEdit(true);
+            setMissingReason("这份谱面已下架，如需重新发布请新建投稿。");
+            setLoadedEdit(true);
+            return;
+          }
+          const latest = status.latest_submission;
+          const draft =
+            latest !== null && (latest.status === "pending" || latest.status === "rejected")
+              ? latest.payload
+              : (status.song ?? latest?.payload ?? null);
+          if (draft === null) {
+            setMissingEdit(true);
+            setMissingReason("找不到可编辑的谱面内容。");
+            setLoadedEdit(true);
+            return;
+          }
+          setCommunityStatus(status);
+          applyInitialSong(draft);
+          setLoadedEdit(true);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setMissingEdit(true);
+          setMissingReason((err as Error).message);
+          setLoadedEdit(true);
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
     if (editId === null) {
       setLoadedEdit(true);
       setMissingEdit(false);
@@ -104,42 +227,21 @@ export function SongEditor() {
     const existing = findImportedSong(editId);
     if (existing === undefined) {
       setMissingEdit(true);
+      setMissingReason("它可能已被删除，或者保存在另一台设备的浏览器里。");
       setLoadedEdit(true);
       return;
     }
-    const displaySheet = convertSheetDisplay(existing.sheet.trim(), resolvedKeyLabel);
-    setTitle(existing.title);
-    setBpmText(String(existing.bpm));
-    setDifficulty(existing.difficulty ?? null);
-    setSubtitle(existing.subtitle ?? "");
-    setAuthor(existing.author ?? "");
-    setAuthorUrl(existing.author_url ?? "");
-    setNotes(existing.notes ?? "");
-    setTagsText(existing.tags?.join("、") ?? "");
-    setSheetText(displaySheet);
-    selectionRef.current = {
-      start: displaySheet.length,
-      end: displaySheet.length,
-    };
-    setMoreOpen(
-      Boolean(
-        existing.subtitle ||
-          existing.author ||
-          existing.author_url ||
-          existing.notes ||
-          existing.tags?.length,
-      ),
-    );
+    applyInitialSong(existing);
     setLoadedEdit(true);
-  }, [editId]);
+  }, [apiEnabled, communityId, editId]);
 
   useEffect(() => {
-    if (editId !== null && title.trim() !== "") {
+    if ((editId !== null || communityId !== null) && title.trim() !== "") {
       document.title = `编辑「${title.trim()}」 · 布谷琴谱`;
     } else {
       document.title = "自己写谱 · 布谷琴谱";
     }
-  }, [editId, title]);
+  }, [communityId, editId, title]);
 
   function changeKeyLabel(next: KeyLabel) {
     setKeyLabel(next);
@@ -272,6 +374,73 @@ export function SongEditor() {
     }
   }
 
+  async function handleSubmitCommunity() {
+    setSubmitError(null);
+    let validatedSong: ReturnType<typeof validateSubmissionSong>;
+    let validatedEmail: string | null = null;
+    try {
+      validatedSong = validateSubmissionSong(buildRecord());
+      if (!isCommunityEdit) {
+        validatedEmail = normalizeOptionalEmail(authorEmail);
+      }
+    } catch (validateError) {
+      setSubmitError((validateError as Error).message);
+      return;
+    }
+
+    if (TURNSTILE_SITE_KEY !== "" && !turnstileToken) {
+      setSubmitError("请先完成下方人机验证后再提交");
+      return;
+    }
+
+    setSubmittingCommunity(true);
+    try {
+      if (isCommunityEdit && communityId !== null && communityToken !== null) {
+        const result = await submitCommunityRevision(communityId, communityToken, {
+          song: validatedSong,
+          turnstile_token: turnstileToken,
+        });
+        saveOwnerCredential({
+          song_id: communityId,
+          edit_token: communityToken,
+          title: result.submission.payload.title,
+        });
+        setSubmittedReceipt({
+          mode: "update",
+          songId: communityId,
+          title: result.submission.payload.title,
+        });
+      } else {
+        const result = await createCommunitySubmission({
+          song: validatedSong,
+          author_email: validatedEmail ?? undefined,
+          turnstile_token: turnstileToken,
+        });
+        saveOwnerCredential({
+          song_id: result.submission.song_id,
+          edit_token: result.edit_token,
+          title: result.submission.payload.title,
+        });
+        setSubmittedReceipt({
+          mode: "create",
+          songId: result.submission.song_id,
+          title: result.submission.payload.title,
+          editToken: result.edit_token,
+        });
+      }
+      setCopiedRecovery(false);
+      setTurnstileToken(undefined);
+      setTurnstileResetKey((prev) => prev + 1);
+      receiptDialogRef.current?.showModal();
+    } catch (error) {
+      setSubmitError((error as Error).message);
+      setTurnstileToken(undefined);
+      setTurnstileResetKey((prev) => prev + 1);
+    } finally {
+      setSubmittingCommunity(false);
+    }
+  }
+
   if (!loadedEdit) {
     return null;
   }
@@ -279,9 +448,11 @@ export function SongEditor() {
   if (missingEdit) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-16 text-center">
-        <h1 className="text-2xl font-black">找不到这份本机谱面</h1>
+        <h1 className="text-2xl font-black">
+          {isCommunityEdit ? "无法加载这份投稿谱面" : "找不到这份本机谱面"}
+        </h1>
         <p className="mt-2 font-semibold text-ink/55">
-          它可能已被删除，或者保存在另一台设备的浏览器里。
+          {missingReason ?? "它可能已被删除，或者保存在另一台设备的浏览器里。"}
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Link href="/create" className={BACK_LINK_CLASS}>
@@ -298,8 +469,19 @@ export function SongEditor() {
   return (
     <main className="mx-auto max-w-4xl px-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <Link href={editId !== null ? `/song?id=${editId}` : "/"} className={BACK_LINK_CLASS}>
-          {editId !== null ? "← 返回谱面" : "← 曲库"}
+        <Link
+          href={
+            editId !== null
+              ? `/song?id=${editId}`
+              : communityId !== null && communityStatus?.song !== null
+                ? `/song?id=${communityId}`
+                : "/"
+          }
+          className={BACK_LINK_CLASS}
+        >
+          {editId !== null || (communityId !== null && communityStatus?.song !== null)
+            ? "← 返回谱面"
+            : "← 曲库"}
         </Link>
         <Link href="/import" className={BACK_LINK_CLASS}>
           用 AI 生成谱面 →
@@ -308,11 +490,22 @@ export function SongEditor() {
 
       <header className="mb-5">
         <h1 className="text-3xl font-black sm:text-4xl">
-          {editId !== null ? "编辑谱面" : "自己写谱"}
+          {isCommunityEdit ? "修订投稿谱面" : editId !== null ? "编辑谱面" : "自己写谱"}
         </h1>
         <p className="mt-1 font-semibold text-ink/55">
-          点下方音符按钮可边听竖笛音边录入，也可以直接手敲字母；保存后存到本机浏览器，支持随时再编辑或投稿到官方曲库
+          {isCommunityEdit
+            ? "修改提交后将重新进入审核队列；审核通过前，线上已发布的旧版本会继续正常展示"
+            : "点下方音符按钮可边听竖笛音边录入，也可以直接手敲字母；支持保存到本机或直接投稿到公共曲库"}
         </p>
+        {isCommunityEdit && communityStatus?.latest_submission?.status === "rejected" && (
+          <p className="mt-2 rounded-2xl bg-[#ffe7ef] px-4 py-2 text-xs font-bold text-[#c0446b]">
+            上次审核未通过
+            {communityStatus.latest_submission.review_note
+              ? `：${communityStatus.latest_submission.review_note}`
+              : ""}
+            ，修改后提交将重新进入审核。
+          </p>
+        )}
       </header>
 
       <section className={CARD_CLASS}>
@@ -469,6 +662,24 @@ export function SongEditor() {
                 className={INPUT_CLASS}
               />
             </div>
+            {apiEnabled && !isCommunityEdit && (
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="song-author-email"
+                  className="mb-1 block text-xs font-bold text-ink/60"
+                >
+                  备用联系邮箱（可选，不会公开展示，用于后续找回投稿）
+                </label>
+                <input
+                  id="song-author-email"
+                  type="email"
+                  value={authorEmail}
+                  onChange={(event) => setAuthorEmail(event.target.value)}
+                  placeholder="例如：name@qq.com"
+                  className={INPUT_CLASS}
+                />
+              </div>
+            )}
           </div>
         </details>
       </section>
@@ -648,6 +859,12 @@ export function SongEditor() {
         )}
       </section>
 
+      {apiEnabled && (
+        <div className="mb-3">
+          <TurnstileWidget key={turnstileResetKey} onTokenChange={setTurnstileToken} />
+        </div>
+      )}
+
       {submitError !== null && (
         <p className="mb-4 rounded-2xl bg-[#ffe7ef] px-4 py-2.5 text-sm font-bold text-[#c0446b]">
           {submitError}
@@ -655,14 +872,37 @@ export function SongEditor() {
       )}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={title.trim() === "" || sheetText.trim() === ""}
-          className={PRIMARY_BUTTON}
-        >
-          {editId !== null ? "保存修改并打开" : "保存到本机并打开"}
-        </button>
+        {isCommunityEdit ? (
+          <button
+            type="button"
+            onClick={() => void handleSubmitCommunity()}
+            disabled={submittingCommunity || title.trim() === "" || sheetText.trim() === ""}
+            className={PRIMARY_BUTTON}
+          >
+            {submittingCommunity ? "提交中…" : "提交修订审核"}
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={title.trim() === "" || sheetText.trim() === ""}
+              className={PRIMARY_BUTTON}
+            >
+              {editId !== null ? "保存修改并打开" : "保存到本机并打开"}
+            </button>
+            {apiEnabled && (
+              <button
+                type="button"
+                onClick={() => void handleSubmitCommunity()}
+                disabled={submittingCommunity || title.trim() === "" || sheetText.trim() === ""}
+                className="rounded-full bg-[#2f9e66] px-6 py-2.5 font-black text-white shadow-[0_4px_0_#22794d] transition active:translate-y-0.5 active:shadow-[0_2px_0_#22794d] disabled:opacity-50"
+              >
+                {submittingCommunity ? "投稿中…" : "投稿到公共曲库"}
+              </button>
+            )}
+          </>
+        )}
         <button
           type="button"
           onClick={handleCopyJson}
@@ -681,6 +921,53 @@ export function SongEditor() {
           </button>
         )}
       </div>
+
+      <Dialog ref={receiptDialogRef}>
+        <h3 className="text-xl font-black">
+          {submittedReceipt?.mode === "update" ? "修订已提交审核" : "投稿已提交审核"}
+        </h3>
+        <p className="mt-2 text-sm font-semibold text-ink/65">
+          「{submittedReceipt?.title}」已进入审核队列，通过后将展示在首页「玩家投稿曲库」。
+        </p>
+        {submittedReceipt?.editToken && (
+          <div className="mt-3 rounded-2xl bg-white p-3 text-left ring-1 ring-[#f0d9c8]">
+            <div className="text-xs font-black text-[#d46f38]">
+              请复制保存管理口令（仅展示这一次）：
+            </div>
+            <p className="mt-1 text-[11px] font-semibold text-ink/55">
+              本机已自动记住，换设备或清缓存后可用下方口令找回编辑/下架权限。
+            </p>
+            <code className="mt-2 block break-all rounded-xl bg-cream px-2.5 py-2 font-mono text-xs font-bold text-ink">
+              {formatRecoveryText(submittedReceipt.songId, submittedReceipt.editToken)}
+            </code>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!submittedReceipt?.editToken) return;
+                await navigator.clipboard.writeText(
+                  formatRecoveryText(submittedReceipt.songId, submittedReceipt.editToken),
+                );
+                setCopiedRecovery(true);
+              }}
+              className="mt-2 w-full rounded-full bg-peach py-1.5 text-xs font-black text-white shadow-[0_2px_0_#e07f4a]"
+            >
+              {copiedRecovery ? "已复制管理口令 ✓" : "一键复制管理口令"}
+            </button>
+          </div>
+        )}
+        <div className="mt-5 flex justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              receiptDialogRef.current?.close();
+              router.push("/");
+            }}
+            className="rounded-full bg-white px-5 py-2 text-xs font-black text-ink ring-1 ring-[#e8d2c3]"
+          >
+            回到首页查看「我的投稿」
+          </button>
+        </div>
+      </Dialog>
     </main>
   );
 }

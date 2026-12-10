@@ -1,9 +1,12 @@
 "use client";
 
+import type { CommunitySong } from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { StarIcon } from "@/components/decorations";
+import { fetchCommunitySong, isCommunityApiEnabled } from "@/features/community/api";
+import { findOwnerCredential } from "@/features/community/owner-store";
 import { DEFAULT_INSTRUMENT, LAST_SONG_URL_STORAGE_KEY } from "@/features/guide/guides";
 import { buildSubmitSongIssueUrl } from "@/features/import/contribute";
 import { DeleteImportedSongButton } from "@/features/import/delete-imported-song-button";
@@ -16,20 +19,65 @@ const BACK_LINK_CLASS =
   "inline-flex items-center gap-1 rounded-full bg-white/60 px-3 py-1.5 text-sm font-bold text-ink/70 ring-1 ring-white transition hover:bg-white";
 
 /**
- * 谱面页主体：按 ?id= 先在内置曲库里找，找不到再找本机导入的谱面，在浏览器里解析渲染。
- * 整站是静态导出，谱面不在构建时生成页面，以后接入玩家上传时只需换掉取数据的来源。
+ * 谱面页主体：按 ?id= 依次查找内置曲库 -> 本机导入 -> 玩家社区曲库，在浏览器里解析渲染。
  */
 export function SongDetail() {
   const id = useSearchParams().get("id");
   const router = useRouter();
+  const apiEnabled = isCommunityApiEnabled();
+
+  const builtinSong = songList.find((item) => item.id === id);
   /** 读取本机导入的谱面之前为 null。 */
   const [importedSongs, setImportedSongs] = useState<Song[] | null>(null);
+  const [communitySong, setCommunitySong] = useState<CommunitySong | null>(null);
+  const [communityChecked, setCommunityChecked] = useState(
+    builtinSong !== undefined || !apiEnabled || id === null,
+  );
+  const [canEditCommunity, setCanEditCommunity] = useState(false);
+
   const importedSong = importedSongs?.find((item) => item.id === id);
-  const song = songList.find((item) => item.id === id) ?? importedSong;
+  const song: Song | undefined = builtinSong ?? importedSong ?? communitySong ?? undefined;
 
   useEffect(() => {
-    setImportedSongs(loadImportedSongs());
-  }, []);
+    const local = loadImportedSongs();
+    setImportedSongs(local);
+
+    if (id === null || builtinSong !== undefined || local.some((item) => item.id === id)) {
+      setCommunitySong(null);
+      setCommunityChecked(true);
+      setCanEditCommunity(false);
+      return;
+    }
+
+    if (!apiEnabled) {
+      setCommunitySong(null);
+      setCommunityChecked(true);
+      setCanEditCommunity(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCommunityChecked(false);
+    setCanEditCommunity(findOwnerCredential(id) !== undefined);
+
+    void fetchCommunitySong(id)
+      .then((found) => {
+        if (!cancelled) {
+          setCommunitySong(found);
+          setCommunityChecked(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCommunitySong(null);
+          setCommunityChecked(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiEnabled, builtinSong, id]);
 
   useEffect(() => {
     if (song !== undefined) {
@@ -37,8 +85,8 @@ export function SongDetail() {
     }
   }, [song]);
 
-  // 本机导入还没读出来时不知道谱面在不在，先不渲染，避免闪一下「谱面不存在」。
-  if (song === undefined && importedSongs === null) {
+  // 本机导入或社区曲库还没查完前先不渲染，避免闪一下「谱面不存在」。
+  if (song === undefined && (importedSongs === null || !communityChecked)) {
     return null;
   }
 
@@ -55,6 +103,8 @@ export function SongDetail() {
   }
 
   const sheet = parseSheet(song.sheet);
+  const isCommunitySong =
+    builtinSong === undefined && importedSong === undefined && communitySong !== null;
 
   return (
     <main className="mx-auto max-w-5xl px-4">
@@ -75,7 +125,6 @@ export function SongDetail() {
       <header className="mb-5">
         <div className="flex items-start justify-between gap-3">
           <h1 className="text-3xl font-black sm:text-4xl">{song.title}</h1>
-          {/* 谱面已经不存在了，用 replace 避免后退回到这一页。 */}
           {importedSong !== undefined && (
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
               <Link
@@ -85,15 +134,36 @@ export function SongDetail() {
               >
                 ✎ 编辑
               </Link>
-              <a
-                href={buildSubmitSongIssueUrl(importedSong)}
-                target="_blank"
-                rel="noopener noreferrer"
+              {apiEnabled ? (
+                <Link
+                  href={`/create?id=${importedSong.id}`}
+                  prefetch={false}
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#d46f38] ring-1 ring-peach/60 transition hover:bg-peach hover:text-white"
+                >
+                  投稿到公共曲库 →
+                </Link>
+              ) : (
+                <a
+                  href={buildSubmitSongIssueUrl(importedSong)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#d46f38] ring-1 ring-peach/60 transition hover:bg-peach hover:text-white"
+                >
+                  投稿到曲库 ↗
+                </a>
+              )}
+              <DeleteImportedSongButton song={importedSong} onDeleted={() => router.replace("/")} />
+            </div>
+          )}
+          {isCommunitySong && canEditCommunity && (
+            <div className="flex shrink-0 items-center gap-2">
+              <Link
+                href={`/create?communityId=${song.id}`}
+                prefetch={false}
                 className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#d46f38] ring-1 ring-peach/60 transition hover:bg-peach hover:text-white"
               >
-                投稿到曲库 ↗
-              </a>
-              <DeleteImportedSongButton song={importedSong} onDeleted={() => router.replace("/")} />
+                ✎ 修订我的谱面
+              </Link>
             </div>
           )}
         </div>
@@ -112,6 +182,9 @@ export function SongDetail() {
             <span className="rounded-full bg-lilac/30 px-2.5 py-0.5 text-ink/70">
               本机谱面 · 仅存在本设备浏览器
             </span>
+          )}
+          {isCommunitySong && (
+            <span className="rounded-full bg-[#dff5e8] px-2.5 py-0.5 text-[#1f7a4c]">玩家投稿</span>
           )}
           {song.tags?.map((tag) => (
             <span key={tag} className="rounded-full bg-white/70 px-2.5 py-0.5 text-ink/70">

@@ -1,0 +1,13 @@
+name = "bugu-tunes-api"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+[vars]
+CORS_ORIGINS = "https://bugu-tunes.yixiaojiu.top,http://localhost:3000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bugu-tunes-db"
+# 首次部署前请执行 `wrangler d1 create bugu-tunes-db` 并将返回的 database_id 填到这里
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

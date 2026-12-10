@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { StarIcon } from "@/components/decorations";
+import { CommunitySongSection } from "@/features/community/community-song-section";
 import { DEFAULT_INSTRUMENT } from "@/features/guide/guides";
 import { GITHUB_REPO_URL } from "@/features/import/contribute";
 import { ImportedSongList } from "@/features/import/imported-song-list";
@@ -176,6 +177,7 @@ export default function HomePage() {
           </Link>
         </div>
       </section>
+      <CommunitySongSection builtinSongIds={songList.map((song) => song.id)} />
       <ImportedSongList />
     </main>
   );
