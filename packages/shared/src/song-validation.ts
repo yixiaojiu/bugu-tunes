@@ -5,12 +5,9 @@ import {
   normalizeSheetToLetters,
   parseSheet,
   type Song,
-} from "@/features/sheet/notation";
+} from "./notation";
 
-/** 玩家导入的谱面只保存在本机浏览器里，值为 Song[] 的 JSON，新导入的在前。 */
-const IMPORTED_SONGS_STORAGE_KEY = "bugu-tunes:imported-songs";
-
-const SONG_FIELDS = [
+export const SONG_FIELDS = [
   "instrument",
   "title",
   "subtitle",
@@ -21,7 +18,9 @@ const SONG_FIELDS = [
   "difficulty",
   "bpm",
   "sheet",
-];
+] as const;
+
+const ALLOWED_SONG_FIELDS = new Set<string>(SONG_FIELDS);
 
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -35,10 +34,10 @@ function isOmitted(value: unknown) {
   );
 }
 
-/** 校验已解析的谱面字段对象（不含 id），供 JSON 导入与手动写谱编辑器共用。 */
+/** 校验已解析的谱面字段对象（不含 id），供前端 JSON 导入、写谱编辑器与后端投稿接口共用。 */
 export function validateSongRecord(record: Record<string, unknown>): Omit<Song, "id"> {
   for (const field of Object.keys(record)) {
-    if (!SONG_FIELDS.includes(field)) {
+    if (!ALLOWED_SONG_FIELDS.has(field)) {
       throw new Error(`多出了字段「${field}」`);
     }
   }
@@ -139,7 +138,8 @@ export function parseSongJson(text: string): Omit<Song, "id"> {
   return validateSongRecord(data as Record<string, unknown>);
 }
 
-function generateSongId(existingIds: Set<string>): string {
+/** 生成 8 位小写字母与数字组成的随机谱面 ID，避开已有集合。 */
+export function generateSongId(existingIds: ReadonlySet<string> = new Set()): string {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const id = Array.from(
       crypto.getRandomValues(new Uint8Array(8)),
@@ -150,49 +150,4 @@ function generateSongId(existingIds: Set<string>): string {
     }
   }
   throw new Error("生成谱面 ID 失败，请重试");
-}
-
-export function loadImportedSongs(): Song[] {
-  return JSON.parse(localStorage.getItem(IMPORTED_SONGS_STORAGE_KEY) ?? "[]");
-}
-
-export function findImportedSong(id: string): Song | undefined {
-  return loadImportedSongs().find((song) => song.id === id);
-}
-
-/**
- * 保存一份本机谱面（新建或覆盖更新）：
- * 传入 existingId 且能在本机找到时保留原 ID 原地更新，否则生成新 ID 插入顶部。
- */
-export function saveLocalSong(record: Record<string, unknown>, existingId?: string): Song {
-  const validated = validateSongRecord(record);
-  const currentSongs = loadImportedSongs();
-
-  if (existingId !== undefined) {
-    const index = currentSongs.findIndex((item) => item.id === existingId);
-    if (index !== -1) {
-      const updated: Song = { id: existingId, ...validated };
-      const nextSongs = [...currentSongs];
-      nextSongs[index] = updated;
-      localStorage.setItem(IMPORTED_SONGS_STORAGE_KEY, JSON.stringify(nextSongs));
-      return updated;
-    }
-  }
-
-  const id = generateSongId(new Set(currentSongs.map((item) => item.id)));
-  const created: Song = { id, ...validated };
-  localStorage.setItem(IMPORTED_SONGS_STORAGE_KEY, JSON.stringify([created, ...currentSongs]));
-  return created;
-}
-
-/** 校验通过后生成 id 并写入本机，返回导入的谱面。 */
-export function importSong(text: string): Song {
-  return saveLocalSong(parseSongJson(text));
-}
-
-/** 从本机删除一份导入的谱面，返回删除后的列表。 */
-export function deleteImportedSong(id: string): Song[] {
-  const songs = loadImportedSongs().filter((song) => song.id !== id);
-  localStorage.setItem(IMPORTED_SONGS_STORAGE_KEY, JSON.stringify(songs));
-  return songs;
 }

@@ -11,7 +11,7 @@
 ## 方式二：通过 Pull Request 直接新增谱面（适合开发者）
 
 1. Fork 本仓库并克隆到本地，安装依赖：`pnpm install`。
-2. 在 `src/songs/` 下新建谱面文件，例如 `src/songs/my-song.ts`：
+2. 在 `apps/web/src/songs/` 下新建谱面文件，例如 `apps/web/src/songs/my-song.ts`：
 
 ```ts
 import type { Song } from "@/features/sheet/notation";
@@ -33,7 +33,7 @@ F F D D | S S A - |
 };
 ```
 
-3. 在 `src/songs/song-list.ts` 中导入并登记新谱面（同步在 `README.md` 曲库表格中补充一行）。
+3. 在 `apps/web/src/songs/song-list.ts` 中导入并登记新谱面（同步在 `README.md` 曲库表格中补充一行）。
 4. 运行校验，确保全部通过：
 
 ```bash

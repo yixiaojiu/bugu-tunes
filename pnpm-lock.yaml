@@ -7,7 +7,28 @@ settings:
 importers:
 
   .:
+    devDependencies:
+      '@biomejs/biome':
+        specifier: ^2.3.5
+        version: 2.6.10
+      '@tonejs/midi':
+        specifier: ^2.0.28
+        version: 2.0.28
+      '@types/node':
+        specifier: ^24
+        version: 24.19.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.13
+        version: 4.1.12(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0))
+
+  apps/web:
     dependencies:
+      '@bugu-tunes/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       next:
         specifier: 16.1.6
         version: 16.1.6(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -18,15 +39,9 @@ importers:
         specifier: 19.2.4
         version: 19.2.4(react@19.2.4)
     devDependencies:
-      '@biomejs/biome':
-        specifier: ^2.3.5
-        version: 2.6.10
       '@tailwindcss/postcss':
         specifier: 4.3.3
         version: 4.3.3
-      '@tonejs/midi':
-        specifier: ^2.0.28
-        version: 2.0.28
       '@types/node':
         specifier: ^24
         version: 24.19.4
@@ -42,6 +57,15 @@ importers:
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.13
+        version: 4.1.12(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0))
+
+  packages/shared:
+    devDependencies:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
