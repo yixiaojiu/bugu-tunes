@@ -1,12 +1,15 @@
 "use client";
 
-import type { CommunitySong } from "@bugu-tunes/shared";
+import type { AuthUser, CommunitySong } from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { StarIcon } from "@/components/decorations";
-import { fetchCommunitySong, isCommunityApiEnabled } from "@/features/community/api";
-import { findOwnerCredential } from "@/features/community/owner-store";
+import {
+  fetchCurrentUser,
+  findCommunitySongById,
+  isCommunityApiEnabled,
+} from "@/features/community/api";
 import { DEFAULT_INSTRUMENT, LAST_SONG_URL_STORAGE_KEY } from "@/features/guide/guides";
 import { buildSubmitSongIssueUrl } from "@/features/import/contribute";
 import { DeleteImportedSongButton } from "@/features/import/delete-imported-song-button";
@@ -19,7 +22,7 @@ const BACK_LINK_CLASS =
   "inline-flex items-center gap-1 rounded-full bg-white/60 px-3 py-1.5 text-sm font-bold text-ink/70 ring-1 ring-white transition hover:bg-white";
 
 /**
- * 谱面页主体：按 ?id= 依次查找内置曲库 -> 本机导入 -> 玩家社区曲库，在浏览器里解析渲染。
+ * 谱面页主体：按 ?id= 依次查找内置曲库 -> 本机导入 -> 缓存的全量社区曲库，在浏览器里解析渲染。
  */
 export function SongDetail() {
   const id = useSearchParams().get("id");
@@ -27,13 +30,12 @@ export function SongDetail() {
   const apiEnabled = isCommunityApiEnabled();
 
   const builtinSong = songList.find((item) => item.id === id);
-  /** 读取本机导入的谱面之前为 null。 */
   const [importedSongs, setImportedSongs] = useState<Song[] | null>(null);
   const [communitySong, setCommunitySong] = useState<CommunitySong | null>(null);
   const [communityChecked, setCommunityChecked] = useState(
     builtinSong !== undefined || !apiEnabled || id === null,
   );
-  const [canEditCommunity, setCanEditCommunity] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
   const importedSong = importedSongs?.find((item) => item.id === id);
   const song: Song | undefined = builtinSong ?? importedSong ?? communitySong ?? undefined;
@@ -45,34 +47,26 @@ export function SongDetail() {
     if (id === null || builtinSong !== undefined || local.some((item) => item.id === id)) {
       setCommunitySong(null);
       setCommunityChecked(true);
-      setCanEditCommunity(false);
       return;
     }
 
     if (!apiEnabled) {
       setCommunitySong(null);
       setCommunityChecked(true);
-      setCanEditCommunity(false);
       return;
     }
 
     let cancelled = false;
     setCommunityChecked(false);
-    setCanEditCommunity(findOwnerCredential(id) !== undefined);
 
-    void fetchCommunitySong(id)
-      .then((found) => {
-        if (!cancelled) {
-          setCommunitySong(found);
-          setCommunityChecked(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setCommunitySong(null);
-          setCommunityChecked(true);
-        }
-      });
+    void Promise.allSettled([findCommunitySongById(id), fetchCurrentUser()]).then(
+      ([songResult, userResult]) => {
+        if (cancelled) return;
+        setCommunitySong(songResult.status === "fulfilled" ? songResult.value : null);
+        setCurrentUser(userResult.status === "fulfilled" ? userResult.value : null);
+        setCommunityChecked(true);
+      },
+    );
 
     return () => {
       cancelled = true;
@@ -85,7 +79,6 @@ export function SongDetail() {
     }
   }, [song]);
 
-  // 本机导入或社区曲库还没查完前先不渲染，避免闪一下「谱面不存在」。
   if (song === undefined && (importedSongs === null || !communityChecked)) {
     return null;
   }
@@ -105,6 +98,8 @@ export function SongDetail() {
   const sheet = parseSheet(song.sheet);
   const isCommunitySong =
     builtinSong === undefined && importedSong === undefined && communitySong !== null;
+  const canEditCommunity =
+    isCommunitySong && currentUser !== null && communitySong.owner_user_id === currentUser.id;
 
   return (
     <main className="mx-auto max-w-5xl px-4">
@@ -155,7 +150,7 @@ export function SongDetail() {
               <DeleteImportedSongButton song={importedSong} onDeleted={() => router.replace("/")} />
             </div>
           )}
-          {isCommunitySong && canEditCommunity && (
+          {canEditCommunity && (
             <div className="flex shrink-0 items-center gap-2">
               <Link
                 href={`/create?communityId=${song.id}`}
@@ -218,7 +213,6 @@ export function SongDetail() {
           </p>
         )}
       </header>
-      {/* 以 id 作 key：在页面内切换到另一份谱面时，播放状态整体重置。 */}
       <SongPlayer key={song.id} song={song} sheet={sheet} />
     </main>
   );

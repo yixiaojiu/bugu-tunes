@@ -1,6 +1,15 @@
 import type { Song } from "./notation";
 import { validateSongRecord } from "./song-validation";
 
+export type UserRole = "user" | "admin";
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  role: UserRole;
+  created_at: string;
+}
+
 export type SubmissionAction = "create" | "update";
 
 export type SubmissionStatus = "pending" | "approved" | "rejected";
@@ -9,6 +18,8 @@ export type SongPayload = Omit<Song, "id">;
 
 /** 已审核发布到公共曲库的玩家谱面。 */
 export interface CommunitySong extends Song {
+  owner_user_id: string;
+  owner_username: string;
   published_at: string;
   updated_at: string;
 }
@@ -17,6 +28,7 @@ export interface CommunitySong extends Song {
 export interface SubmissionRecord {
   id: string;
   song_id: string;
+  owner_user_id: string;
   action: SubmissionAction;
   status: SubmissionStatus;
   payload: SongPayload;
@@ -25,38 +37,8 @@ export interface SubmissionRecord {
   reviewed_at: string | null;
 }
 
-/** 管理员审核队列展示项，修改修订时会附带当前线上版本以便对比。 */
-export interface AdminSubmissionItem extends SubmissionRecord {
-  current_song: CommunitySong | null;
-}
-
-export interface CreateSubmissionRequest {
-  song: Record<string, unknown>;
-  turnstile_token?: string;
-  author_email?: string;
-}
-
-export interface CreateSubmissionResponse {
-  submission: SubmissionRecord;
-  /** 仅在首次投稿创建成功时返回一次，前端保存到 localStorage 并提示玩家妥善备份。 */
-  edit_token: string;
-}
-
-export interface UpdateSongRequest {
-  song: Record<string, unknown>;
-  turnstile_token?: string;
-}
-
-export interface UpdateSongResponse {
-  submission: SubmissionRecord;
-}
-
-export interface OwnerCredential {
-  song_id: string;
-  edit_token: string;
-}
-
-export interface OwnerSongStatus {
+/** 创作者登录后在「我的投稿」看到的一首曲目的综合状态。 */
+export interface CreatorSongItem {
   song_id: string;
   /** 当前线上正在展示的已发布版本；未通过审核或已下架时为 null。 */
   song: CommunitySong | null;
@@ -65,8 +47,31 @@ export interface OwnerSongStatus {
   latest_submission: SubmissionRecord | null;
 }
 
-export interface OwnerLookupResponse {
-  items: OwnerSongStatus[];
+/** 管理员审核队列展示项，包含投稿人用户名与修改前的线上版本。 */
+export interface AdminSubmissionItem extends SubmissionRecord {
+  owner_username: string;
+  current_song: CommunitySong | null;
+}
+
+export interface RegisterRequest {
+  username: string;
+  password: string;
+  email?: string;
+  turnstile_token?: string;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+  turnstile_token?: string;
+}
+
+export interface AuthResponse {
+  user: AuthUser;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser | null;
 }
 
 export interface PublicSongsResponse {
@@ -74,8 +79,17 @@ export interface PublicSongsResponse {
   generated_at: string;
 }
 
-export interface PublicSongDetailResponse {
-  song: CommunitySong;
+export interface CreatorSongsResponse {
+  items: CreatorSongItem[];
+}
+
+export interface SubmitSongRequest {
+  song: Record<string, unknown>;
+  turnstile_token?: string;
+}
+
+export interface SubmitSongResponse {
+  submission: SubmissionRecord;
 }
 
 export interface AdminSubmissionsResponse {
@@ -90,6 +104,44 @@ export interface AdminReviewRequest {
 export interface AdminReviewResponse {
   submission: SubmissionRecord;
   song: CommunitySong | null;
+}
+
+export const AUTH_LIMITS = {
+  usernameMin: 2,
+  usernameMax: 24,
+  passwordMin: 6,
+  passwordMax: 128,
+} as const;
+
+/** 允许中文、英文、数字、下划线与连字符，避免首尾空白和特殊控制字符。 */
+const USERNAME_PATTERN = /^[\p{L}\p{N}_-]+$/u;
+
+export function validateUsername(raw: unknown): string {
+  if (typeof raw !== "string") {
+    throw new Error("用户名需要是字符串");
+  }
+  const username = raw.trim();
+  if (username.length < AUTH_LIMITS.usernameMin || username.length > AUTH_LIMITS.usernameMax) {
+    throw new Error(
+      `用户名长度需在 ${AUTH_LIMITS.usernameMin}–${AUTH_LIMITS.usernameMax} 个字符之间`,
+    );
+  }
+  if (!USERNAME_PATTERN.test(username)) {
+    throw new Error("用户名仅支持中文、字母、数字、下划线或连字符");
+  }
+  return username;
+}
+
+export function validatePassword(raw: unknown): string {
+  if (typeof raw !== "string") {
+    throw new Error("密码需要是字符串");
+  }
+  if (raw.length < AUTH_LIMITS.passwordMin || raw.length > AUTH_LIMITS.passwordMax) {
+    throw new Error(
+      `密码长度需在 ${AUTH_LIMITS.passwordMin}–${AUTH_LIMITS.passwordMax} 个字符之间`,
+    );
+  }
+  return raw;
 }
 
 export const SUBMISSION_LIMITS = {
@@ -154,7 +206,7 @@ export function normalizeOptionalEmail(value: unknown): string | null {
     return null;
   }
   if (typeof value !== "string") {
-    throw new Error("字段「author_email」需要是字符串");
+    throw new Error("字段「email」需要是字符串");
   }
   const trimmed = value.trim().toLowerCase();
   if (trimmed === "") {

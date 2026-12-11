@@ -3,17 +3,18 @@ import type {
   AdminReviewResponse,
   AdminSubmissionItem,
   AdminSubmissionsResponse,
+  AuthMeResponse,
+  AuthResponse,
+  AuthUser,
   CommunitySong,
-  CreateSubmissionRequest,
-  CreateSubmissionResponse,
-  OwnerCredential,
-  OwnerLookupResponse,
-  OwnerSongStatus,
-  PublicSongDetailResponse,
+  CreatorSongItem,
+  CreatorSongsResponse,
+  LoginRequest,
   PublicSongsResponse,
+  RegisterRequest,
   SubmissionStatus,
-  UpdateSongRequest,
-  UpdateSongResponse,
+  SubmitSongRequest,
+  SubmitSongResponse,
 } from "@bugu-tunes/shared";
 
 export interface ResolvedApiConfig {
@@ -49,9 +50,17 @@ export function isCommunityApiEnabled(): boolean {
   return API_CONFIG.enabled;
 }
 
+export const AUTH_CHANGED_EVENT = "bugu-tunes:auth-changed";
+
+export function notifyAuthChanged(user: AuthUser | null): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent<AuthUser | null>(AUTH_CHANGED_EVENT, { detail: user }));
+  }
+}
+
 // --- 前端社区曲库会话缓存（内存 + sessionStorage，TTL 5 分钟，切页 0 请求） ---
 
-const SONGS_CACHE_STORAGE_KEY = "bugu-tunes:community-songs-cache:v1";
+const SONGS_CACHE_STORAGE_KEY = "bugu-tunes:community-songs-cache:v2";
 const SONGS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface CachedSongsEntry {
@@ -100,7 +109,7 @@ function writeSongsCache(songs: CommunitySong[], nowMs: number): void {
     try {
       sessionStorage.setItem(SONGS_CACHE_STORAGE_KEY, JSON.stringify(entry));
     } catch {
-      // 隐私模式或存储空间满时仅保留内存缓存，不影响正常展示
+      // 隐私模式或存储空间满时仅保留内存缓存
     }
   }
 }
@@ -125,7 +134,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (!isCommunityApiEnabled()) {
     throw new Error("当前未配置社区投稿后端地址");
   }
-  const response = await fetch(buildApiUrl(path), init);
+  const response = await fetch(buildApiUrl(path), {
+    credentials: "include",
+    ...init,
+  });
   let data: unknown = null;
   try {
     data = await response.json();
@@ -144,6 +156,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return data as T;
 }
+
+// --- 公开曲库（全量单一接口 + 双层缓存） ---
 
 export async function fetchCommunitySongs(options?: { force?: boolean }): Promise<CommunitySong[]> {
   if (!isCommunityApiEnabled()) {
@@ -177,100 +191,97 @@ export async function fetchCommunitySongs(options?: { force?: boolean }): Promis
   return request;
 }
 
-export async function fetchCommunitySong(songId: string): Promise<CommunitySong | null> {
+/** 从缓存的全量社区曲库中按 ID 查找，不再额外请求单曲接口。 */
+export async function findCommunitySongById(songId: string): Promise<CommunitySong | null> {
   if (!isCommunityApiEnabled()) {
     return null;
   }
-
-  // 优先复用首页已缓存的社区曲库，玩家从首页点进曲谱时 0 网络请求
-  const cachedList = readSongsCache(Date.now());
-  if (cachedList !== null) {
-    const foundInCache = cachedList.find((item) => item.id === songId);
-    if (foundInCache !== undefined) {
-      return foundInCache;
-    }
-  }
-
-  const response = await fetch(buildApiUrl(`/api/v1/songs/${encodeURIComponent(songId)}`));
-  if (response.status === 404) {
-    return null;
-  }
-  if (!response.ok) {
-    throw new Error(`加载谱面失败（HTTP ${response.status}）`);
-  }
-  const data = (await response.json()) as PublicSongDetailResponse;
-  return data.song;
+  const songs = await fetchCommunitySongs();
+  return songs.find((item) => item.id === songId) ?? null;
 }
 
-export async function createCommunitySubmission(
-  payload: CreateSubmissionRequest,
-): Promise<CreateSubmissionResponse> {
-  return requestJson<CreateSubmissionResponse>("/api/v1/submissions", {
+// --- 账号认证 ---
+
+export async function fetchCurrentUser(): Promise<AuthUser | null> {
+  if (!isCommunityApiEnabled()) {
+    return null;
+  }
+  const data = await requestJson<AuthMeResponse>("/api/v1/auth/me");
+  return data.user;
+}
+
+export async function registerAccount(payload: RegisterRequest): Promise<AuthUser> {
+  const data = await requestJson<AuthResponse>("/api/v1/auth/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  notifyAuthChanged(data.user);
+  return data.user;
 }
 
-export async function fetchOwnerSongStatus(
-  songId: string,
-  editToken: string,
-): Promise<OwnerSongStatus> {
-  return requestJson<OwnerSongStatus>(`/api/v1/owner/songs/${encodeURIComponent(songId)}`, {
-    headers: { "X-Edit-Token": editToken },
-  });
-}
-
-export async function lookupOwnerSongs(credentials: OwnerCredential[]): Promise<OwnerSongStatus[]> {
-  if (!isCommunityApiEnabled() || credentials.length === 0) {
-    return [];
-  }
-  const data = await requestJson<OwnerLookupResponse>("/api/v1/owner/lookup", {
+export async function loginAccount(payload: LoginRequest): Promise<AuthUser> {
+  const data = await requestJson<AuthResponse>("/api/v1/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ credentials }),
+    body: JSON.stringify(payload),
   });
+  notifyAuthChanged(data.user);
+  return data.user;
+}
+
+export async function logoutAccount(): Promise<void> {
+  await requestJson<{ ok: boolean }>("/api/v1/auth/logout", {
+    method: "POST",
+  });
+  notifyAuthChanged(null);
+}
+
+// --- 创作者管理 ---
+
+export async function fetchMySongs(): Promise<CreatorSongItem[]> {
+  const data = await requestJson<CreatorSongsResponse>("/api/v1/my/songs");
   return data.items;
 }
 
-export async function submitCommunityRevision(
-  songId: string,
-  editToken: string,
-  payload: UpdateSongRequest,
-): Promise<UpdateSongResponse> {
-  return requestJson<UpdateSongResponse>(`/api/v1/songs/${encodeURIComponent(songId)}`, {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Edit-Token": editToken,
-    },
+export async function submitNewSong(payload: SubmitSongRequest): Promise<SubmitSongResponse> {
+  return requestJson<SubmitSongResponse>("/api/v1/my/songs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
 }
 
-export async function takedownCommunitySong(songId: string, editToken: string): Promise<void> {
-  await requestJson<{ deleted: boolean }>(`/api/v1/songs/${encodeURIComponent(songId)}`, {
+export async function submitSongRevision(
+  songId: string,
+  payload: SubmitSongRequest,
+): Promise<SubmitSongResponse> {
+  return requestJson<SubmitSongResponse>(`/api/v1/my/songs/${encodeURIComponent(songId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function takedownMySong(songId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/v1/my/songs/${encodeURIComponent(songId)}`, {
     method: "DELETE",
-    headers: { "X-Edit-Token": editToken },
   });
   invalidateCommunitySongsCache();
 }
 
+// --- 管理员审核 ---
+
 export async function adminListSubmissions(
-  adminSecret: string,
   status: SubmissionStatus | "all",
 ): Promise<AdminSubmissionItem[]> {
   const data = await requestJson<AdminSubmissionsResponse>(
     `/api/v1/admin/submissions?status=${encodeURIComponent(status)}`,
-    {
-      headers: { Authorization: `Bearer ${adminSecret}` },
-    },
   );
   return data.submissions;
 }
 
 export async function adminReviewSubmission(
-  adminSecret: string,
   submissionId: string,
   payload: AdminReviewRequest,
 ): Promise<AdminReviewResponse> {
@@ -278,10 +289,7 @@ export async function adminReviewSubmission(
     `/api/v1/admin/submissions/${encodeURIComponent(submissionId)}/review`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${adminSecret}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     },
   );
@@ -291,10 +299,9 @@ export async function adminReviewSubmission(
   return result;
 }
 
-export async function adminTakedownSong(adminSecret: string, songId: string): Promise<void> {
+export async function adminTakedownSong(songId: string): Promise<void> {
   await requestJson<{ deleted: boolean }>(`/api/v1/admin/songs/${encodeURIComponent(songId)}`, {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${adminSecret}` },
   });
   invalidateCommunitySongsCache();
 }

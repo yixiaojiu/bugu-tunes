@@ -1,4 +1,5 @@
 # 复制本文件为 .dev.vars（已加入 .gitignore）即可本地启动 wrangler dev
-ADMIN_SECRET=dev-admin-secret
-# 留空则在本地开发时跳过 Turnstile 校验；线上部署请通过 `wrangler secret put TURNSTILE_SECRET_KEY` 设置
+# 逗号分隔的管理员用户名（注册或登录该用户名后自动拥有管理员审核权限）
+ADMIN_USERNAMES=yixiaojiu
+# 留空则在本地开发时跳过 Turnstile 校验；线上部署按需设置
 TURNSTILE_SECRET_KEY=

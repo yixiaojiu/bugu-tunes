@@ -1,27 +1,20 @@
 "use client";
 
-import {
-  normalizeOptionalEmail,
-  type OwnerSongStatus,
-  validateSubmissionSong,
-} from "@bugu-tunes/shared";
+import { type AuthUser, type CreatorSongItem, validateSubmissionSong } from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StarIcon } from "@/components/decorations";
 import { Dialog } from "@/components/dialog";
 import {
-  createCommunitySubmission,
-  fetchOwnerSongStatus,
+  fetchCurrentUser,
+  fetchMySongs,
   isCommunityApiEnabled,
-  submitCommunityRevision,
+  submitNewSong,
+  submitSongRevision,
   TURNSTILE_SITE_KEY,
 } from "@/features/community/api";
-import {
-  findOwnerCredential,
-  formatRecoveryText,
-  saveOwnerCredential,
-} from "@/features/community/owner-store";
+import { AuthDialog } from "@/features/community/auth-dialog";
 import { TurnstileWidget } from "@/features/community/turnstile-widget";
 import {
   convertSheetDisplay,
@@ -90,8 +83,9 @@ export function SongEditor() {
   const [loadedEdit, setLoadedEdit] = useState(editId === null && communityId === null);
   const [missingEdit, setMissingEdit] = useState(false);
   const [missingReason, setMissingReason] = useState<string | null>(null);
-  const [communityStatus, setCommunityStatus] = useState<OwnerSongStatus | null>(null);
-  const [communityToken, setCommunityToken] = useState<string | null>(null);
+  const [needLoginForEdit, setNeedLoginForEdit] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [communityItem, setCommunityItem] = useState<CreatorSongItem | null>(null);
 
   const [title, setTitle] = useState("");
   const [bpmText, setBpmText] = useState("100");
@@ -99,7 +93,6 @@ export function SongEditor() {
   const [subtitle, setSubtitle] = useState("");
   const [author, setAuthor] = useState("");
   const [authorUrl, setAuthorUrl] = useState("");
-  const [authorEmail, setAuthorEmail] = useState("");
   const [notes, setNotes] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -117,34 +110,29 @@ export function SongEditor() {
   const [submittingCommunity, setSubmittingCommunity] = useState(false);
   const [submittedReceipt, setSubmittedReceipt] = useState<{
     mode: "create" | "update";
-    songId: string;
     title: string;
-    editToken?: string;
   } | null>(null);
-  const [copiedRecovery, setCopiedRecovery] = useState(false);
   const receiptDialogRef = useRef<HTMLDialogElement>(null);
+  const authDialogRef = useRef<HTMLDialogElement>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
 
-  useEffect(() => {
-    const savedKeyLabel = localStorage.getItem(KEY_LABEL_STORAGE_KEY) as KeyLabel | null;
-    const coarse = window.matchMedia("(pointer: coarse)").matches;
-    const resolvedKeyLabel = savedKeyLabel ?? (coarse ? "number" : "keyboard");
-    setIsTouchDevice(coarse);
-    setKeyLabel(resolvedKeyLabel);
-
-    function applyInitialSong(song: {
-      title: string;
-      bpm: number;
-      sheet: string;
-      difficulty?: 1 | 2 | 3;
-      subtitle?: string;
-      author?: string;
-      author_url?: string;
-      notes?: string;
-      tags?: string[];
-    }) {
+  const applyLoadedSong = useCallback(
+    (
+      song: {
+        title: string;
+        bpm: number;
+        sheet: string;
+        difficulty?: 1 | 2 | 3;
+        subtitle?: string;
+        author?: string;
+        author_url?: string;
+        notes?: string;
+        tags?: string[];
+      },
+      resolvedKeyLabel: KeyLabel,
+    ) => {
       const displaySheet = convertSheetDisplay(song.sheet.trim(), resolvedKeyLabel);
       setTitle(song.title);
       setBpmText(String(song.bpm));
@@ -162,6 +150,63 @@ export function SongEditor() {
       setMoreOpen(
         Boolean(song.subtitle || song.author || song.author_url || song.notes || song.tags?.length),
       );
+    },
+    [],
+  );
+
+  async function loadCommunityDraftForEdit(targetId: string, resolvedKeyLabel: KeyLabel) {
+    setMissingEdit(false);
+    setNeedLoginForEdit(false);
+    const items = await fetchMySongs();
+    const found = items.find((item) => item.song_id === targetId);
+    if (found === undefined) {
+      setMissingEdit(true);
+      setMissingReason("找不到这份投稿，或它不属于当前登录账号。");
+      setLoadedEdit(true);
+      return;
+    }
+    if (found.deleted) {
+      setMissingEdit(true);
+      setMissingReason("这份谱面已下架，如需重新发布请新建投稿。");
+      setLoadedEdit(true);
+      return;
+    }
+    const latest = found.latest_submission;
+    const draft =
+      latest !== null && (latest.status === "pending" || latest.status === "rejected")
+        ? latest.payload
+        : (found.song ?? latest?.payload ?? null);
+    if (draft === null) {
+      setMissingEdit(true);
+      setMissingReason("找不到可编辑的谱面内容。");
+      setLoadedEdit(true);
+      return;
+    }
+    setCommunityItem(found);
+    applyLoadedSong(draft, resolvedKeyLabel);
+    setLoadedEdit(true);
+  }
+
+  useEffect(() => {
+    const savedKeyLabel = localStorage.getItem(KEY_LABEL_STORAGE_KEY) as KeyLabel | null;
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    const resolvedKeyLabel = savedKeyLabel ?? (coarse ? "number" : "keyboard");
+    setIsTouchDevice(coarse);
+    setKeyLabel(resolvedKeyLabel);
+
+    let cancelled = false;
+    if (apiEnabled) {
+      void fetchCurrentUser()
+        .then((user) => {
+          if (!cancelled) {
+            setCurrentUser(user);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setCurrentUser(null);
+          }
+        });
     }
 
     if (communityId !== null) {
@@ -169,42 +214,50 @@ export function SongEditor() {
         setMissingEdit(true);
         setMissingReason("当前未配置社区投稿后端，暂无法编辑投稿谱面。");
         setLoadedEdit(true);
-        return;
-      }
-      const cred = findOwnerCredential(communityId);
-      if (cred === undefined) {
-        setMissingEdit(true);
-        setMissingReason(
-          "这台设备上没有这份投稿的编辑口令，请先在首页「找回我的投稿」导入管理口令。",
-        );
-        setLoadedEdit(true);
-        return;
+        return () => {
+          cancelled = true;
+        };
       }
 
-      let cancelled = false;
-      setCommunityToken(cred.edit_token);
-      void fetchOwnerSongStatus(communityId, cred.edit_token)
-        .then((status) => {
+      setMissingEdit(false);
+      setNeedLoginForEdit(false);
+      void fetchCurrentUser()
+        .then(async (user) => {
           if (cancelled) return;
-          if (status.deleted) {
+          setCurrentUser(user);
+          if (user === null) {
+            setNeedLoginForEdit(true);
+            setLoadedEdit(true);
+            return;
+          }
+          const items = await fetchMySongs();
+          if (cancelled) return;
+          const found = items.find((item) => item.song_id === communityId);
+          if (found === undefined) {
+            setMissingEdit(true);
+            setMissingReason("找不到这份投稿，或它不属于当前登录账号。");
+            setLoadedEdit(true);
+            return;
+          }
+          if (found.deleted) {
             setMissingEdit(true);
             setMissingReason("这份谱面已下架，如需重新发布请新建投稿。");
             setLoadedEdit(true);
             return;
           }
-          const latest = status.latest_submission;
+          const latest = found.latest_submission;
           const draft =
             latest !== null && (latest.status === "pending" || latest.status === "rejected")
               ? latest.payload
-              : (status.song ?? latest?.payload ?? null);
+              : (found.song ?? latest?.payload ?? null);
           if (draft === null) {
             setMissingEdit(true);
             setMissingReason("找不到可编辑的谱面内容。");
             setLoadedEdit(true);
             return;
           }
-          setCommunityStatus(status);
-          applyInitialSong(draft);
+          setCommunityItem(found);
+          applyLoadedSong(draft, resolvedKeyLabel);
           setLoadedEdit(true);
         })
         .catch((err) => {
@@ -222,18 +275,25 @@ export function SongEditor() {
     if (editId === null) {
       setLoadedEdit(true);
       setMissingEdit(false);
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     const existing = findImportedSong(editId);
     if (existing === undefined) {
       setMissingEdit(true);
       setMissingReason("它可能已被删除，或者保存在另一台设备的浏览器里。");
       setLoadedEdit(true);
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
-    applyInitialSong(existing);
+    applyLoadedSong(existing, resolvedKeyLabel);
     setLoadedEdit(true);
-  }, [apiEnabled, communityId, editId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [apiEnabled, applyLoadedSong, communityId, editId]);
 
   useEffect(() => {
     if ((editId !== null || communityId !== null) && title.trim() !== "") {
@@ -374,15 +434,21 @@ export function SongEditor() {
     }
   }
 
-  async function handleSubmitCommunity() {
+  async function handleSubmitCommunity(overrideUser?: AuthUser) {
     setSubmitError(null);
+    const activeUser = overrideUser ?? currentUser;
+    if (activeUser === null) {
+      authDialogRef.current?.showModal();
+      return;
+    }
+
     let validatedSong: ReturnType<typeof validateSubmissionSong>;
-    let validatedEmail: string | null = null;
     try {
-      validatedSong = validateSubmissionSong(buildRecord());
-      if (!isCommunityEdit) {
-        validatedEmail = normalizeOptionalEmail(authorEmail);
+      const record = buildRecord();
+      if (record.author === undefined) {
+        record.author = activeUser.username;
       }
+      validatedSong = validateSubmissionSong(record);
     } catch (validateError) {
       setSubmitError((validateError as Error).message);
       return;
@@ -395,40 +461,25 @@ export function SongEditor() {
 
     setSubmittingCommunity(true);
     try {
-      if (isCommunityEdit && communityId !== null && communityToken !== null) {
-        const result = await submitCommunityRevision(communityId, communityToken, {
+      if (isCommunityEdit && communityId !== null) {
+        const result = await submitSongRevision(communityId, {
           song: validatedSong,
           turnstile_token: turnstileToken,
-        });
-        saveOwnerCredential({
-          song_id: communityId,
-          edit_token: communityToken,
-          title: result.submission.payload.title,
         });
         setSubmittedReceipt({
           mode: "update",
-          songId: communityId,
           title: result.submission.payload.title,
         });
       } else {
-        const result = await createCommunitySubmission({
+        const result = await submitNewSong({
           song: validatedSong,
-          author_email: validatedEmail ?? undefined,
           turnstile_token: turnstileToken,
-        });
-        saveOwnerCredential({
-          song_id: result.submission.song_id,
-          edit_token: result.edit_token,
-          title: result.submission.payload.title,
         });
         setSubmittedReceipt({
           mode: "create",
-          songId: result.submission.song_id,
           title: result.submission.payload.title,
-          editToken: result.edit_token,
         });
       }
-      setCopiedRecovery(false);
       setTurnstileToken(undefined);
       setTurnstileResetKey((prev) => prev + 1);
       receiptDialogRef.current?.showModal();
@@ -443,6 +494,40 @@ export function SongEditor() {
 
   if (!loadedEdit) {
     return null;
+  }
+
+  if (needLoginForEdit) {
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-16 text-center">
+        <h1 className="text-2xl font-black">请先登录创作者账号</h1>
+        <p className="mt-2 font-semibold text-ink/55">登录后才能加载并修订你名下已投稿的谱面。</p>
+        <div className="mt-6 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => authDialogRef.current?.showModal()}
+            className={PRIMARY_BUTTON}
+          >
+            登录 / 注册
+          </button>
+          <Link href="/" className={BACK_LINK_CLASS}>
+            ← 回到曲库
+          </Link>
+        </div>
+        <AuthDialog
+          dialogRef={authDialogRef}
+          onAuthenticated={(user) => {
+            setCurrentUser(user);
+            if (communityId !== null) {
+              void loadCommunityDraftForEdit(communityId, keyLabel).catch((err) => {
+                setMissingEdit(true);
+                setMissingReason((err as Error).message);
+                setLoadedEdit(true);
+              });
+            }
+          }}
+        />
+      </main>
+    );
   }
 
   if (missingEdit) {
@@ -473,13 +558,13 @@ export function SongEditor() {
           href={
             editId !== null
               ? `/song?id=${editId}`
-              : communityId !== null && communityStatus?.song !== null
+              : communityId !== null && communityItem?.song !== null
                 ? `/song?id=${communityId}`
                 : "/"
           }
           className={BACK_LINK_CLASS}
         >
-          {editId !== null || (communityId !== null && communityStatus?.song !== null)
+          {editId !== null || (communityId !== null && communityItem?.song !== null)
             ? "← 返回谱面"
             : "← 曲库"}
         </Link>
@@ -495,13 +580,13 @@ export function SongEditor() {
         <p className="mt-1 font-semibold text-ink/55">
           {isCommunityEdit
             ? "修改提交后将重新进入审核队列；审核通过前，线上已发布的旧版本会继续正常展示"
-            : "点下方音符按钮可边听竖笛音边录入，也可以直接手敲字母；支持保存到本机或直接投稿到公共曲库"}
+            : "点下方音符按钮可边听竖笛音边录入，也可以直接手敲字母；支持保存到本机或登录账号投稿到公共曲库"}
         </p>
-        {isCommunityEdit && communityStatus?.latest_submission?.status === "rejected" && (
+        {isCommunityEdit && communityItem?.latest_submission?.status === "rejected" && (
           <p className="mt-2 rounded-2xl bg-[#ffe7ef] px-4 py-2 text-xs font-bold text-[#c0446b]">
             上次审核未通过
-            {communityStatus.latest_submission.review_note
-              ? `：${communityStatus.latest_submission.review_note}`
+            {communityItem.latest_submission.review_note
+              ? `：${communityItem.latest_submission.review_note}`
               : ""}
             ，修改后提交将重新进入审核。
           </p>
@@ -662,24 +747,6 @@ export function SongEditor() {
                 className={INPUT_CLASS}
               />
             </div>
-            {apiEnabled && !isCommunityEdit && (
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="song-author-email"
-                  className="mb-1 block text-xs font-bold text-ink/60"
-                >
-                  备用联系邮箱（可选，不会公开展示，用于后续找回投稿）
-                </label>
-                <input
-                  id="song-author-email"
-                  type="email"
-                  value={authorEmail}
-                  onChange={(event) => setAuthorEmail(event.target.value)}
-                  placeholder="例如：name@qq.com"
-                  className={INPUT_CLASS}
-                />
-              </div>
-            )}
           </div>
         </details>
       </section>
@@ -898,7 +965,11 @@ export function SongEditor() {
                 disabled={submittingCommunity || title.trim() === "" || sheetText.trim() === ""}
                 className="rounded-full bg-[#2f9e66] px-6 py-2.5 font-black text-white shadow-[0_4px_0_#22794d] transition active:translate-y-0.5 active:shadow-[0_2px_0_#22794d] disabled:opacity-50"
               >
-                {submittingCommunity ? "投稿中…" : "投稿到公共曲库"}
+                {submittingCommunity
+                  ? "投稿中…"
+                  : currentUser !== null
+                    ? "投稿到公共曲库"
+                    : "登录并投稿到公共曲库"}
               </button>
             )}
           </>
@@ -922,39 +993,22 @@ export function SongEditor() {
         )}
       </div>
 
+      <AuthDialog
+        dialogRef={authDialogRef}
+        description="登录后即可将当前写好的谱面投稿到公共曲库，并可在任意设备随时修订或下架（不会清空已填写内容）"
+        onAuthenticated={(user) => {
+          setCurrentUser(user);
+        }}
+      />
+
       <Dialog ref={receiptDialogRef}>
         <h3 className="text-xl font-black">
           {submittedReceipt?.mode === "update" ? "修订已提交审核" : "投稿已提交审核"}
         </h3>
         <p className="mt-2 text-sm font-semibold text-ink/65">
           「{submittedReceipt?.title}」已进入审核队列，通过后将展示在首页「玩家投稿曲库」。
+          你可以随时在首页「我的投稿」查看状态、提交修订或下架。
         </p>
-        {submittedReceipt?.editToken && (
-          <div className="mt-3 rounded-2xl bg-white p-3 text-left ring-1 ring-[#f0d9c8]">
-            <div className="text-xs font-black text-[#d46f38]">
-              请复制保存管理口令（仅展示这一次）：
-            </div>
-            <p className="mt-1 text-[11px] font-semibold text-ink/55">
-              本机已自动记住，换设备或清缓存后可用下方口令找回编辑/下架权限。
-            </p>
-            <code className="mt-2 block break-all rounded-xl bg-cream px-2.5 py-2 font-mono text-xs font-bold text-ink">
-              {formatRecoveryText(submittedReceipt.songId, submittedReceipt.editToken)}
-            </code>
-            <button
-              type="button"
-              onClick={async () => {
-                if (!submittedReceipt?.editToken) return;
-                await navigator.clipboard.writeText(
-                  formatRecoveryText(submittedReceipt.songId, submittedReceipt.editToken),
-                );
-                setCopiedRecovery(true);
-              }}
-              className="mt-2 w-full rounded-full bg-peach py-1.5 text-xs font-black text-white shadow-[0_2px_0_#e07f4a]"
-            >
-              {copiedRecovery ? "已复制管理口令 ✓" : "一键复制管理口令"}
-            </button>
-          </div>
-        )}
         <div className="mt-5 flex justify-center gap-2">
           <button
             type="button"
@@ -962,7 +1016,7 @@ export function SongEditor() {
               receiptDialogRef.current?.close();
               router.push("/");
             }}
-            className="rounded-full bg-white px-5 py-2 text-xs font-black text-ink ring-1 ring-[#e8d2c3]"
+            className="rounded-full bg-peach px-5 py-2 text-xs font-black text-white shadow-[0_3px_0_#e07f4a]"
           >
             回到首页查看「我的投稿」
           </button>

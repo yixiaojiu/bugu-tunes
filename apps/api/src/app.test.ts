@@ -1,20 +1,17 @@
 import type {
   AdminReviewResponse,
   AdminSubmissionsResponse,
-  CreateSubmissionResponse,
-  OwnerLookupResponse,
-  OwnerSongStatus,
-  PublicSongDetailResponse,
+  AuthMeResponse,
+  AuthResponse,
+  CreatorSongsResponse,
   PublicSongsResponse,
-  UpdateSongResponse,
+  SubmitSongResponse,
 } from "@bugu-tunes/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import type { EdgeCache } from "./cache";
 import type { Env } from "./env";
 import { createTestD1Database } from "./test-helpers/sqlite-d1";
-
-const ADMIN_SECRET = "test-admin-secret";
 
 const SAMPLE_SONG = {
   title: "测试曲目",
@@ -35,16 +32,24 @@ function setup(overrides: Partial<Env> = {}, fetchImpl?: typeof fetch, cache?: E
     cache,
     now: () => {
       tick += 1;
-      return `2026-12-10T16:00:${String(tick).padStart(2, "0")}.000Z`;
+      return `2026-12-12T00:00:${String(tick).padStart(2, "0")}.000Z`;
     },
   });
   const env: Env = {
     DB: createTestD1Database(),
-    ADMIN_SECRET,
+    ADMIN_USERNAMES: "yixiaojiu",
     CORS_ORIGINS: "https://bugu-tunes.yixiaojiu.top,http://localhost:3000",
     ...overrides,
   };
   return { app, env };
+}
+
+function extractCookieHeader(headers: Headers): string {
+  const setCookie = headers.get("set-cookie");
+  if (!setCookie) {
+    return "";
+  }
+  return setCookie.split(";")[0];
 }
 
 async function jsonRequest<T>(
@@ -52,72 +57,109 @@ async function jsonRequest<T>(
   env: Env,
   path: string,
   init: RequestInit = {},
-): Promise<{ status: number; data: T; headers: Headers }> {
-  const response = await app.request(path, init, env);
+  cookie = "",
+): Promise<{ status: number; data: T; headers: Headers; cookie: string }> {
+  const headers = new Headers(init.headers);
+  if (cookie !== "") {
+    headers.set("Cookie", cookie);
+  }
+  const response = await app.request(path, { ...init, headers }, env);
   const data = (await response.json()) as T;
-  return { status: response.status, data, headers: response.headers };
+  const nextCookie = extractCookieHeader(response.headers);
+  return { status: response.status, data, headers: response.headers, cookie: nextCookie || cookie };
 }
 
-describe("bugu-tunes community API", () => {
-  it("完整闭环：投稿 -> 审核上线 -> 修订再审（旧版保活） -> 过审覆盖 -> 作者即时下架", async () => {
+describe("bugu-tunes community API (账号登录版)", () => {
+  it("完整闭环：创作者注册投稿 -> 管理员登录过审 -> 权限隔离 -> 修订再审 -> 登出重登并即时下架", async () => {
     const { app, env } = setup();
 
-    // 1. 初始公开曲库为空
-    const emptyList = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
-    expect(emptyList.status).toBe(200);
-    expect(emptyList.data.songs).toEqual([]);
-    expect(emptyList.headers.get("cache-control")).toContain("s-maxage=1800");
+    // 1. 未登录访问 /auth/me 返回 null，访问 /my/songs 返回 401
+    const guestMe = await jsonRequest<AuthMeResponse>(app, env, "/api/v1/auth/me");
+    expect(guestMe.status).toBe(200);
+    expect(guestMe.data.user).toBeNull();
 
-    // 2. 玩家投稿（自动将 1-7 归一化为 A-L，返回 edit_token，但不泄露到公开曲库）
-    const created = await jsonRequest<CreateSubmissionResponse>(app, env, "/api/v1/submissions", {
+    const guestMy = await jsonRequest<{ error: string }>(app, env, "/api/v1/my/songs");
+    expect(guestMy.status).toBe(401);
+
+    // 2. 创作者注册并自动拿到 HttpOnly 会话 Cookie
+    const regCreator = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ song: SAMPLE_SONG, author_email: "Player@Example.com" }),
+      body: JSON.stringify({ username: "小布谷", password: "password123", email: "a@qq.com" }),
     });
-    expect(created.status).toBe(201);
-    expect(created.data.edit_token).toMatch(/^bg_/);
-    expect(created.data.submission.status).toBe("pending");
-    expect(created.data.submission.action).toBe("create");
-    expect(created.data.submission.payload.sheet).toBe("A S D F | J K L - |");
+    expect(regCreator.status).toBe(201);
+    expect(regCreator.data.user.role).toBe("user");
+    expect(regCreator.headers.get("set-cookie")).toContain("HttpOnly");
+    const creatorCookie = regCreator.cookie;
 
-    const songId = created.data.submission.song_id;
-    const editToken = created.data.edit_token;
+    // 重复用户名注册（忽略大小写）被拒绝
+    const dupReg = await jsonRequest<{ error: string }>(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "小布谷", password: "password123" }),
+    });
+    expect(dupReg.status).toBe(409);
 
-    // 未审核通过前，公开曲库查不到
-    const beforeApprove = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
-    expect(beforeApprove.data.songs).toHaveLength(0);
-
-    // 3. 作者凭 edit_token 可查到待审状态；错误口令被拒绝
-    const ownerBad = await jsonRequest<{ error: string }>(
+    // 普通创作者无权访问管理员审核接口
+    const forbiddenAdmin = await jsonRequest<{ error: string }>(
       app,
       env,
-      `/api/v1/owner/songs/${songId}`,
+      "/api/v1/admin/submissions",
+      {},
+      creatorCookie,
+    );
+    expect(forbiddenAdmin.status).toBe(403);
+
+    // 3. 创作者投稿（数字自动归一化为大写按键）
+    const created = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      "/api/v1/my/songs",
       {
-        headers: { "X-Edit-Token": "bg_wrong_token" },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ song: SAMPLE_SONG }),
       },
+      creatorCookie,
     );
-    expect(ownerBad.status).toBe(403);
+    expect(created.status).toBe(201);
+    expect(created.data.submission.status).toBe("pending");
+    expect(created.data.submission.payload.sheet).toBe("A S D F | J K L - |");
+    const songId = created.data.submission.song_id;
 
-    const ownerPending = await jsonRequest<OwnerSongStatus>(
+    // 未过审前公开曲库为空，但创作者「我的投稿」可见
+    const publicBefore = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(publicBefore.data.songs).toHaveLength(0);
+    const myPending = await jsonRequest<CreatorSongsResponse>(
       app,
       env,
-      `/api/v1/owner/songs/${songId}`,
-      { headers: { "X-Edit-Token": editToken } },
+      "/api/v1/my/songs",
+      {},
+      creatorCookie,
     );
-    expect(ownerPending.status).toBe(200);
-    expect(ownerPending.data.song).toBeNull();
-    expect(ownerPending.data.latest_submission?.status).toBe("pending");
+    expect(myPending.data.items).toHaveLength(1);
+    expect(myPending.data.items[0].latest_submission?.status).toBe("pending");
 
-    // 4. 管理员审核通过
-    const adminList = await jsonRequest<AdminSubmissionsResponse>(
+    // 4. 管理员注册（用户名在 ADMIN_USERNAMES 中，自动获得 admin 角色）并审核通过
+    const regAdmin = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "Yixiaojiu", password: "admin-password" }),
+    });
+    expect(regAdmin.status).toBe(201);
+    expect(regAdmin.data.user.role).toBe("admin");
+    const adminCookie = regAdmin.cookie;
+
+    const adminQueue = await jsonRequest<AdminSubmissionsResponse>(
       app,
       env,
       "/api/v1/admin/submissions?status=pending",
-      { headers: { Authorization: `Bearer ${ADMIN_SECRET}` } },
+      {},
+      adminCookie,
     );
-    expect(adminList.status).toBe(200);
-    expect(adminList.data.submissions).toHaveLength(1);
-    expect(adminList.data.submissions[0].current_song).toBeNull();
+    expect(adminQueue.status).toBe(200);
+    expect(adminQueue.data.submissions).toHaveLength(1);
+    expect(adminQueue.data.submissions[0].owner_username).toBe("小布谷");
 
     const approved = await jsonRequest<AdminReviewResponse>(
       app,
@@ -125,253 +167,121 @@ describe("bugu-tunes community API", () => {
       `/api/v1/admin/submissions/${created.data.submission.id}/review`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${ADMIN_SECRET}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision: "approve", review_note: "好听" }),
       },
+      adminCookie,
     );
     expect(approved.status).toBe(200);
-    expect(approved.data.submission.status).toBe("approved");
-    expect(approved.data.song?.id).toBe(songId);
-    // 确认公开结果不会泄露敏感字段
-    expect(approved.data.song).not.toHaveProperty("edit_token_hash");
-    expect(approved.data.song).not.toHaveProperty("author_email");
+    expect(approved.data.song?.owner_username).toBe("小布谷");
 
-    // 重复审核返回 409
-    const doubleReview = await jsonRequest<{ error: string }>(
-      app,
-      env,
-      `/api/v1/admin/submissions/${created.data.submission.id}/review`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${ADMIN_SECRET}`,
-        },
-        body: JSON.stringify({ decision: "approve" }),
-      },
-    );
-    expect(doubleReview.status).toBe(409);
+    // 公开全量曲库可见，不再提供单曲详情接口（404）
+    const publicAfter = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(publicAfter.data.songs).toHaveLength(1);
+    expect(publicAfter.data.songs[0].id).toBe(songId);
+    const noDetailRoute = await app.request(`/api/v1/songs/${songId}`, {}, env);
+    expect(noDetailRoute.status).toBe(404);
 
-    // 公开列表和详情均可查到
-    const publicDetail = await jsonRequest<PublicSongDetailResponse>(
-      app,
-      env,
-      `/api/v1/songs/${songId}`,
-    );
-    expect(publicDetail.status).toBe(200);
-    expect(publicDetail.data.song.title).toBe("测试曲目");
-
-    // 5. 作者提交编辑修订：旧版继续在线，新版进入 pending；再次修订原地覆盖待审草稿
-    const revision1 = await jsonRequest<UpdateSongResponse>(app, env, `/api/v1/songs/${songId}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", "X-Edit-Token": editToken },
-      body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "测试曲目 v2", bpm: 120 } }),
-    });
-    expect(revision1.status).toBe(200);
-    expect(revision1.data.submission.action).toBe("update");
-    expect(revision1.data.submission.status).toBe("pending");
-
-    const revision2 = await jsonRequest<UpdateSongResponse>(app, env, `/api/v1/songs/${songId}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", "X-Edit-Token": editToken },
-      body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "测试曲目 v2.1", bpm: 125 } }),
-    });
-    expect(revision2.status).toBe(200);
-    expect(revision2.data.submission.id).toBe(revision1.data.submission.id);
-
-    // 此时线上仍是 v1
-    const stillV1 = await jsonRequest<PublicSongDetailResponse>(
-      app,
-      env,
-      `/api/v1/songs/${songId}`,
-    );
-    expect(stillV1.data.song.title).toBe("测试曲目");
-
-    // 管理员队列中能看到 current_song 对比
-    const adminPendingUpdate = await jsonRequest<AdminSubmissionsResponse>(
-      app,
-      env,
-      "/api/v1/admin/submissions?status=pending",
-      { headers: { Authorization: `Bearer ${ADMIN_SECRET}` } },
-    );
-    expect(adminPendingUpdate.data.submissions).toHaveLength(1);
-    expect(adminPendingUpdate.data.submissions[0].current_song?.title).toBe("测试曲目");
-    expect(adminPendingUpdate.data.submissions[0].payload.title).toBe("测试曲目 v2.1");
-
-    // 管理员通过修订 -> 线上立即变成 v2.1
-    const approvedUpdate = await jsonRequest<AdminReviewResponse>(
-      app,
-      env,
-      `/api/v1/admin/submissions/${revision2.data.submission.id}/review`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${ADMIN_SECRET}`,
-        },
-        body: JSON.stringify({ decision: "approve" }),
-      },
-    );
-    expect(approvedUpdate.status).toBe(200);
-    expect(approvedUpdate.data.song?.title).toBe("测试曲目 v2.1");
-    expect(approvedUpdate.data.song?.bpm).toBe(125);
-
-    // 6. 批量查询我的投稿（忽略无效口令）
-    const lookup = await jsonRequest<OwnerLookupResponse>(app, env, "/api/v1/owner/lookup", {
+    // 5. 其他创作者无法编辑或下架别人的谱面（403）
+    const regOther = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        credentials: [
-          { song_id: songId, edit_token: editToken },
-          { song_id: songId, edit_token: "bg_invalid" },
-        ],
-      }),
+      body: JSON.stringify({ username: "路人甲", password: "password123" }),
     });
-    expect(lookup.status).toBe(200);
-    expect(lookup.data.items).toHaveLength(1);
-    expect(lookup.data.items[0].song?.title).toBe("测试曲目 v2.1");
-
-    // 7. 作者即时下架
-    const takedownBad = await jsonRequest<{ error: string }>(app, env, `/api/v1/songs/${songId}`, {
-      method: "DELETE",
-      headers: { "X-Edit-Token": "bg_wrong" },
-    });
-    expect(takedownBad.status).toBe(403);
-
-    const takedownOk = await jsonRequest<{ deleted: boolean }>(
+    const otherEdit = await jsonRequest<{ error: string }>(
       app,
       env,
-      `/api/v1/songs/${songId}`,
-      { method: "DELETE", headers: { "X-Edit-Token": editToken } },
-    );
-    expect(takedownOk.status).toBe(200);
-    expect(takedownOk.data.deleted).toBe(true);
-
-    // 下架后公开查询立刻 404，列表清空
-    const afterDelete = await jsonRequest<{ error: string }>(app, env, `/api/v1/songs/${songId}`);
-    expect(afterDelete.status).toBe(404);
-    const listAfterDelete = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
-    expect(listAfterDelete.data.songs).toHaveLength(0);
-  });
-
-  it("被驳回的投稿可由原作者凭口令修改后重新提交审核", async () => {
-    const { app, env } = setup();
-
-    const created = await jsonRequest<CreateSubmissionResponse>(app, env, "/api/v1/submissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ song: SAMPLE_SONG }),
-    });
-    const songId = created.data.submission.song_id;
-    const editToken = created.data.edit_token;
-
-    const rejected = await jsonRequest<AdminReviewResponse>(
-      app,
-      env,
-      `/api/v1/admin/submissions/${created.data.submission.id}/review`,
+      `/api/v1/my/songs/${songId}`,
       {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${ADMIN_SECRET}`,
-        },
-        body: JSON.stringify({ decision: "reject", review_note: "速度偏慢，请调整 BPM" }),
-      },
-    );
-    expect(rejected.status).toBe(200);
-    expect(rejected.data.submission.status).toBe("rejected");
-    expect(rejected.data.submission.review_note).toBe("速度偏慢，请调整 BPM");
-
-    const resubmitted = await jsonRequest<UpdateSongResponse>(app, env, `/api/v1/songs/${songId}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", "X-Edit-Token": editToken },
-      body: JSON.stringify({ song: { ...SAMPLE_SONG, bpm: 132 } }),
-    });
-    expect(resubmitted.status).toBe(200);
-    expect(resubmitted.data.submission.action).toBe("create");
-    expect(resubmitted.data.submission.status).toBe("pending");
-    expect(resubmitted.data.submission.payload.bpm).toBe(132);
-  });
-
-  it("校验非法字段、管理员鉴权与 Turnstile 开关", async () => {
-    const mockFetch: typeof fetch = async () =>
-      new Response(JSON.stringify({ success: false }), {
-        status: 200,
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
-      });
-
-    const { app, env } = setup({ TURNSTILE_SECRET_KEY: "secret-key" }, mockFetch);
-
-    // 开启 Turnstile 时缺少 token 或校验失败都会被拒
-    const missingToken = await jsonRequest<{ error: string }>(app, env, "/api/v1/submissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ song: SAMPLE_SONG }),
-    });
-    expect(missingToken.status).toBe(400);
-    expect(missingToken.data.error).toContain("人机验证");
-
-    const failedToken = await jsonRequest<{ error: string }>(app, env, "/api/v1/submissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ song: SAMPLE_SONG, turnstile_token: "bad-token" }),
-    });
-    expect(failedToken.status).toBe(400);
-    expect(failedToken.data.error).toContain("人机验证未通过");
-
-    // 关闭 Turnstile 后，非法谱面或超长标题会被拦截
-    const { app: app2, env: env2 } = setup({ ADMIN_SECRET: undefined });
-    const badSheet = await jsonRequest<{ error: string }>(app2, env2, "/api/v1/submissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ song: { ...SAMPLE_SONG, sheet: "A Q |" } }),
-    });
-    expect(badSheet.status).toBe(400);
-    expect(badSheet.data.error).toContain("Q");
-
-    // 未配置 ADMIN_SECRET 时审核接口 fail-closed 返回 503
-    const unconfiguredAdmin = await jsonRequest<{ error: string }>(
-      app2,
-      env2,
-      "/api/v1/admin/submissions",
-      { headers: { Authorization: "Bearer anything" } },
+        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "恶意篡改" } }),
+      },
+      regOther.cookie,
     );
-    expect(unconfiguredAdmin.status).toBe(503);
+    expect(otherEdit.status).toBe(403);
 
-    // 配置了 ADMIN_SECRET 但口令不对返回 401
-    const wrongAdmin = await jsonRequest<{ error: string }>(app, env, "/api/v1/admin/submissions", {
-      headers: { Authorization: "Bearer wrong" },
-    });
-    expect(wrongAdmin.status).toBe(401);
-  });
-
-  it("管理员可直接下架违规的已发布谱面", async () => {
-    const { app, env } = setup();
-    const created = await jsonRequest<CreateSubmissionResponse>(app, env, "/api/v1/submissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ song: SAMPLE_SONG }),
-    });
-    await jsonRequest(app, env, `/api/v1/admin/submissions/${created.data.submission.id}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ADMIN_SECRET}` },
-      body: JSON.stringify({ decision: "approve" }),
-    });
-
-    const del = await jsonRequest<{ deleted: boolean }>(
+    const otherDel = await jsonRequest<{ error: string }>(
       app,
       env,
-      `/api/v1/admin/songs/${created.data.submission.song_id}`,
-      { method: "DELETE", headers: { Authorization: `Bearer ${ADMIN_SECRET}` } },
+      `/api/v1/my/songs/${songId}`,
+      { method: "DELETE" },
+      regOther.cookie,
     );
-    expect(del.status).toBe(200);
-    expect(del.data.deleted).toBe(true);
+    expect(otherDel.status).toBe(403);
 
-    const check = await jsonRequest(app, env, `/api/v1/songs/${created.data.submission.song_id}`);
-    expect(check.status).toBe(404);
+    // 6. 原作者提交修订（旧版保活，重复修改原地覆盖 pending 草稿）-> 管理员过审覆盖
+    const rev1 = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      `/api/v1/my/songs/${songId}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "测试曲目 v2", bpm: 120 } }),
+      },
+      creatorCookie,
+    );
+    const rev2 = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      `/api/v1/my/songs/${songId}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "测试曲目 v2.1", bpm: 128 } }),
+      },
+      creatorCookie,
+    );
+    expect(rev2.data.submission.id).toBe(rev1.data.submission.id);
+
+    const stillV1 = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(stillV1.data.songs[0].title).toBe("测试曲目");
+
+    await jsonRequest(
+      app,
+      env,
+      `/api/v1/admin/submissions/${rev2.data.submission.id}/review`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "approve" }),
+      },
+      adminCookie,
+    );
+    const nowV2 = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(nowV2.data.songs[0].title).toBe("测试曲目 v2.1");
+
+    // 7. 创作者登出后旧 Cookie 失效，重新登录后即时下架
+    await jsonRequest(app, env, "/api/v1/auth/logout", { method: "POST" }, creatorCookie);
+    const afterLogout = await jsonRequest<AuthMeResponse>(
+      app,
+      env,
+      "/api/v1/auth/me",
+      {},
+      creatorCookie,
+    );
+    expect(afterLogout.data.user).toBeNull();
+
+    const relogin = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "小布谷", password: "password123" }),
+    });
+    expect(relogin.status).toBe(200);
+
+    const takedown = await jsonRequest<{ deleted: boolean }>(
+      app,
+      env,
+      `/api/v1/my/songs/${songId}`,
+      { method: "DELETE" },
+      relogin.cookie,
+    );
+    expect(takedown.status).toBe(200);
+    expect(takedown.data.deleted).toBe(true);
+
+    const emptyAgain = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(emptyAgain.data.songs).toHaveLength(0);
   });
 
   it("公开曲库命中边缘缓存时不查询 D1，审核通过与下架后主动失效缓存", async () => {
@@ -400,63 +310,86 @@ describe("bugu-tunes community API", () => {
 
     const { app, env } = setup({ DB: countedDb }, undefined, memoryCache);
 
-    // 1. 首次查询未命中缓存 -> 查 D1（MISS）
     const first = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(first.headers.get("x-cache")).toBe("MISS");
-    expect(first.data.songs).toEqual([]);
     const callsAfterFirst = prepareCalls;
     expect(callsAfterFirst).toBeGreaterThan(0);
 
-    // 2. 再次查询命中边缘缓存 -> 0 次 D1 查询（HIT）
     const second = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(second.headers.get("x-cache")).toBe("HIT");
     expect(prepareCalls).toBe(callsAfterFirst);
 
-    // 3. 玩家投稿并审核通过 -> 主动清掉列表缓存
-    const created = await jsonRequest<CreateSubmissionResponse>(app, env, "/api/v1/submissions", {
+    const admin = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ song: SAMPLE_SONG }),
+      body: JSON.stringify({ username: "yixiaojiu", password: "password123" }),
     });
-    const songId = created.data.submission.song_id;
-    await jsonRequest(app, env, `/api/v1/admin/submissions/${created.data.submission.id}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ADMIN_SECRET}` },
-      body: JSON.stringify({ decision: "approve" }),
-    });
+    const created = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      "/api/v1/my/songs",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ song: SAMPLE_SONG }),
+      },
+      admin.cookie,
+    );
+    await jsonRequest(
+      app,
+      env,
+      `/api/v1/admin/submissions/${created.data.submission.id}/review`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "approve" }),
+      },
+      admin.cookie,
+    );
 
     const afterApprove = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(afterApprove.headers.get("x-cache")).toBe("MISS");
     expect(afterApprove.data.songs).toHaveLength(1);
 
-    // 4. 单曲详情同样走边缘缓存（MISS -> HIT，不查 D1）
-    const detail1 = await jsonRequest<PublicSongDetailResponse>(
+    await jsonRequest(
       app,
       env,
-      `/api/v1/songs/${songId}`,
+      `/api/v1/admin/songs/${created.data.submission.song_id}`,
+      { method: "DELETE" },
+      admin.cookie,
     );
-    expect(detail1.headers.get("x-cache")).toBe("MISS");
-    const callsAfterDetail1 = prepareCalls;
+    const afterAdminDelete = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(afterAdminDelete.headers.get("x-cache")).toBe("MISS");
+    expect(afterAdminDelete.data.songs).toHaveLength(0);
+  });
 
-    const detail2 = await jsonRequest<PublicSongDetailResponse>(
-      app,
-      env,
-      `/api/v1/songs/${songId}`,
-    );
-    expect(detail2.headers.get("x-cache")).toBe("HIT");
-    expect(prepareCalls).toBe(callsAfterDetail1);
+  it("密码错误、非法用户名与 Turnstile 拦截生效", async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ success: false }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
 
-    // 5. 作者下架后，列表和单曲缓存同时被主动清除
-    await jsonRequest(app, env, `/api/v1/songs/${songId}`, {
-      method: "DELETE",
-      headers: { "X-Edit-Token": created.data.edit_token },
+    const { app, env } = setup({ TURNSTILE_SECRET_KEY: "secret" }, mockFetch);
+    const blocked = await jsonRequest<{ error: string }>(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "测试人", password: "password123" }),
     });
+    expect(blocked.status).toBe(400);
+    expect(blocked.data.error).toContain("人机验证");
 
-    const listAfterDelete = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
-    expect(listAfterDelete.headers.get("x-cache")).toBe("MISS");
-    expect(listAfterDelete.data.songs).toHaveLength(0);
-
-    const detailAfterDelete = await jsonRequest(app, env, `/api/v1/songs/${songId}`);
-    expect(detailAfterDelete.status).toBe(404);
+    const { app: app2, env: env2 } = setup();
+    await jsonRequest(app2, env2, "/api/v1/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "测试人", password: "password123" }),
+    });
+    const wrongPass = await jsonRequest<{ error: string }>(app2, env2, "/api/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "测试人", password: "wrong-password" }),
+    });
+    expect(wrongPass.status).toBe(401);
   });
 });

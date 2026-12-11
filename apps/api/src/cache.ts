@@ -19,7 +19,3 @@ export function getDefaultEdgeCache(): EdgeCache | null {
 export function buildSongsListCacheKey(origin: string): string {
   return `${origin}/api/v1/songs`;
 }
-
-export function buildSongDetailCacheKey(origin: string, songId: string): string {
-  return `${origin}/api/v1/songs/${encodeURIComponent(songId)}`;
-}

@@ -1,0 +1,179 @@
+"use client";
+
+import type { AuthUser } from "@bugu-tunes/shared";
+import { type RefObject, useState } from "react";
+import { Dialog } from "@/components/dialog";
+import { loginAccount, registerAccount, TURNSTILE_SITE_KEY } from "./api";
+import { TurnstileWidget } from "./turnstile-widget";
+
+type AuthMode = "login" | "register";
+
+const INPUT_CLASS =
+  "w-full rounded-2xl bg-white px-3.5 py-2.5 text-sm font-semibold text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach";
+
+/**
+ * 创作者 / 管理员通用登录与注册弹窗。
+ * 成功后通过 onAuthenticated 把登录后的用户信息回传给调用方。
+ */
+export function AuthDialog({
+  dialogRef,
+  initialMode = "login",
+  description,
+  onAuthenticated,
+}: {
+  dialogRef: RefObject<HTMLDialogElement | null>;
+  initialMode?: AuthMode;
+  description?: string;
+  onAuthenticated?: (user: AuthUser) => void;
+}) {
+  const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+
+    if (TURNSTILE_SITE_KEY !== "" && !turnstileToken) {
+      setError("请先完成下方人机验证");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const user =
+        mode === "register"
+          ? await registerAccount({
+              username,
+              password,
+              email: email.trim() === "" ? undefined : email,
+              turnstile_token: turnstileToken,
+            })
+          : await loginAccount({
+              username,
+              password,
+              turnstile_token: turnstileToken,
+            });
+      setPassword("");
+      setTurnstileToken(undefined);
+      setTurnstileResetKey((prev) => prev + 1);
+      dialogRef.current?.close();
+      onAuthenticated?.(user);
+    } catch (err) {
+      setError((err as Error).message);
+      setTurnstileToken(undefined);
+      setTurnstileResetKey((prev) => prev + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog ref={dialogRef}>
+      <div className="mb-3 flex justify-center gap-1 rounded-full bg-white/80 p-1">
+        <button
+          type="button"
+          onClick={() => {
+            setMode("login");
+            setError(null);
+          }}
+          className={`flex-1 rounded-full py-1.5 text-xs font-black transition ${
+            mode === "login" ? "bg-peach text-white" : "text-ink/60 hover:text-ink"
+          }`}
+        >
+          登录账号
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMode("register");
+            setError(null);
+          }}
+          className={`flex-1 rounded-full py-1.5 text-xs font-black transition ${
+            mode === "register" ? "bg-peach text-white" : "text-ink/60 hover:text-ink"
+          }`}
+        >
+          注册新账号
+        </button>
+      </div>
+
+      <h3 className="text-lg font-black">{mode === "login" ? "创作者登录" : "注册创作者账号"}</h3>
+      <p className="mt-1 text-xs font-semibold text-ink/60">
+        {description ?? "登录后可在任意设备管理你投稿的谱面（普通听谱练琴无需登录）"}
+      </p>
+
+      <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 space-y-2.5 text-left">
+        <div>
+          <label htmlFor="auth-username" className="mb-1 block text-xs font-bold text-ink/65">
+            用户名
+          </label>
+          <input
+            id="auth-username"
+            type="text"
+            autoComplete="username"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            placeholder="2–24 位中英文、数字或下划线"
+            className={INPUT_CLASS}
+          />
+        </div>
+        <div>
+          <label htmlFor="auth-password" className="mb-1 block text-xs font-bold text-ink/65">
+            密码
+          </label>
+          <input
+            id="auth-password"
+            type="password"
+            autoComplete={mode === "register" ? "new-password" : "current-password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="至少 6 位字符"
+            className={INPUT_CLASS}
+          />
+        </div>
+        {mode === "register" && (
+          <div>
+            <label htmlFor="auth-email" className="mb-1 block text-xs font-bold text-ink/65">
+              备用邮箱（可选，不会公开展示）
+            </label>
+            <input
+              id="auth-email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="例如：name@qq.com"
+              className={INPUT_CLASS}
+            />
+          </div>
+        )}
+
+        <TurnstileWidget key={turnstileResetKey} onTokenChange={setTurnstileToken} />
+
+        {error !== null && <p className="text-xs font-bold text-[#c0446b]">{error}</p>}
+
+        <div className="flex justify-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => dialogRef.current?.close()}
+            className="rounded-full bg-white px-4 py-2 text-xs font-black text-ink/70 ring-1 ring-[#e8d2c3]"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            disabled={busy || username.trim() === "" || password === ""}
+            className="rounded-full bg-peach px-6 py-2 text-xs font-black text-white shadow-[0_3px_0_#e07f4a] disabled:opacity-50"
+          >
+            {busy ? "处理中…" : mode === "login" ? "登录" : "注册并登录"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

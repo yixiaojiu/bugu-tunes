@@ -4,6 +4,7 @@ compatibility_date = "2026-03-01"
 
 [vars]
 CORS_ORIGINS = "https://bugu-tunes.yixiaojiu.top,http://localhost:3000"
+ADMIN_USERNAMES = "yixiaojiu"
 
 [[d1_databases]]
 binding = "DB"

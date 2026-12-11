@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeOptionalEmail, validateSubmissionSong } from "./community";
+import {
+  normalizeOptionalEmail,
+  validatePassword,
+  validateSubmissionSong,
+  validateUsername,
+} from "./community";
 
 describe("validateSubmissionSong", () => {
   it("拒绝超出长度或 BPM 范围的投稿字段", () => {
@@ -15,8 +20,20 @@ describe("validateSubmissionSong", () => {
   });
 });
 
-describe("normalizeOptionalEmail", () => {
-  it("空值返回 null，合法邮箱归一化为小写，非法格式报错", () => {
+describe("auth validation", () => {
+  it("校验用户名支持中英文数字下划线连字符，拒绝过短或非法字符", () => {
+    expect(validateUsername("  布谷_player-1 ")).toBe("布谷_player-1");
+    expect(() => validateUsername("a")).toThrow("用户名长度");
+    expect(() => validateUsername("bad name")).toThrow("用户名仅支持");
+    expect(() => validateUsername("bad@name")).toThrow("用户名仅支持");
+  });
+
+  it("校验密码长度", () => {
+    expect(validatePassword("123456")).toBe("123456");
+    expect(() => validatePassword("12345")).toThrow("密码长度");
+  });
+
+  it("空邮箱返回 null，合法邮箱归一化为小写，非法格式报错", () => {
     expect(normalizeOptionalEmail(undefined)).toBeNull();
     expect(normalizeOptionalEmail("  ")).toBeNull();
     expect(normalizeOptionalEmail(" Player@QQ.COM ")).toBe("player@qq.com");

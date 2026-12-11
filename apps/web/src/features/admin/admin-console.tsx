@@ -1,6 +1,6 @@
 "use client";
 
-import type { AdminSubmissionItem, SubmissionStatus } from "@bugu-tunes/shared";
+import type { AdminSubmissionItem, AuthUser, SubmissionStatus } from "@bugu-tunes/shared";
 import { isHttpUrl, parseSheet, sliceSheetByBars } from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -8,12 +8,15 @@ import {
   adminListSubmissions,
   adminReviewSubmission,
   adminTakedownSong,
+  fetchCurrentUser,
   isCommunityApiEnabled,
+  loginAccount,
+  logoutAccount,
+  TURNSTILE_SITE_KEY,
 } from "@/features/community/api";
+import { TurnstileWidget } from "@/features/community/turnstile-widget";
 import { SheetView } from "@/features/sheet/sheet-view";
 import { usePreview } from "@/features/sheet/use-preview";
-
-const ADMIN_SECRET_SESSION_KEY = "bugu-tunes:admin-secret";
 
 const FILTER_TABS: { value: SubmissionStatus | "all"; label: string }[] = [
   { value: "pending", label: "待审核" },
@@ -25,8 +28,14 @@ const FILTER_TABS: { value: SubmissionStatus | "all"; label: string }[] = [
 export function AdminConsole() {
   const apiEnabled = isCommunityApiEnabled();
 
-  const [secretInput, setSecretInput] = useState("");
-  const [adminSecret, setAdminSecret] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authLoaded, setAuthLoaded] = useState(!apiEnabled);
+  const [usernameInput, setUsernameInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [loginBusy, setLoginBusy] = useState(false);
+
   const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "all">("pending");
   const [submissions, setSubmissions] = useState<AdminSubmissionItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -34,20 +43,13 @@ export function AdminConsole() {
   const [noteById, setNoteById] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadList = useCallback(async (secret: string, status: SubmissionStatus | "all") => {
+  const loadList = useCallback(async (status: SubmissionStatus | "all") => {
     setLoading(true);
     setError(null);
     try {
-      const list = await adminListSubmissions(secret, status);
-      setSubmissions(list);
-      setAdminSecret(secret);
-      sessionStorage.setItem(ADMIN_SECRET_SESSION_KEY, secret);
+      setSubmissions(await adminListSubmissions(status));
     } catch (err) {
       setError((err as Error).message);
-      if ((err as Error).message.includes("口令")) {
-        setAdminSecret(null);
-        sessionStorage.removeItem(ADMIN_SECRET_SESSION_KEY);
-      }
     } finally {
       setLoading(false);
     }
@@ -57,11 +59,25 @@ export function AdminConsole() {
     if (!apiEnabled) {
       return;
     }
-    const saved = sessionStorage.getItem(ADMIN_SECRET_SESSION_KEY);
-    if (saved) {
-      setSecretInput(saved);
-      void loadList(saved, "pending");
-    }
+    let cancelled = false;
+    void fetchCurrentUser()
+      .then((found) => {
+        if (cancelled) return;
+        setUser(found);
+        setAuthLoaded(true);
+        if (found?.role === "admin") {
+          void loadList("pending");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setUser(null);
+          setAuthLoaded(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [apiEnabled, loadList]);
 
   if (!apiEnabled) {
@@ -83,38 +99,74 @@ export function AdminConsole() {
     );
   }
 
-  if (adminSecret === null) {
+  if (!authLoaded) {
+    return null;
+  }
+
+  async function handleLogin(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+    if (TURNSTILE_SITE_KEY !== "" && !turnstileToken) {
+      setError("请先完成人机验证");
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      const loggedIn = await loginAccount({
+        username: usernameInput,
+        password: passwordInput,
+        turnstile_token: turnstileToken,
+      });
+      setUser(loggedIn);
+      setPasswordInput("");
+      setTurnstileToken(undefined);
+      setTurnstileResetKey((prev) => prev + 1);
+      if (loggedIn.role === "admin") {
+        await loadList(statusFilter);
+      }
+    } catch (err) {
+      setError((err as Error).message);
+      setTurnstileToken(undefined);
+      setTurnstileResetKey((prev) => prev + 1);
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  if (user === null) {
     return (
       <main className="mx-auto max-w-md px-4 py-12">
         <div className="rounded-[2rem] bg-white/75 p-6 ring-1 ring-white">
           <h1 className="text-2xl font-black">曲谱审核后台</h1>
           <p className="mt-1 text-xs font-semibold text-ink/60">
-            输入服务端配置的 <code className="rounded bg-cream px-1">ADMIN_SECRET</code>{" "}
-            登录，仅保存在当前标签页会话中。
+            请使用具备管理员权限的账号登录（在环境变量{" "}
+            <code className="rounded bg-cream px-1">ADMIN_USERNAMES</code> 中配置的用户名）。
           </p>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (secretInput.trim() !== "") {
-                void loadList(secretInput.trim(), statusFilter);
-              }
-            }}
-            className="mt-4 space-y-3"
-          >
+          <form onSubmit={(event) => void handleLogin(event)} className="mt-4 space-y-3">
             <input
-              type="password"
-              value={secretInput}
-              onChange={(event) => setSecretInput(event.target.value)}
-              placeholder="输入管理员口令"
+              type="text"
+              autoComplete="username"
+              value={usernameInput}
+              onChange={(event) => setUsernameInput(event.target.value)}
+              placeholder="管理员用户名"
               className="w-full rounded-2xl bg-white px-3.5 py-2.5 text-sm font-semibold text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach"
             />
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={passwordInput}
+              onChange={(event) => setPasswordInput(event.target.value)}
+              placeholder="密码"
+              className="w-full rounded-2xl bg-white px-3.5 py-2.5 text-sm font-semibold text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach"
+            />
+            <TurnstileWidget key={turnstileResetKey} onTokenChange={setTurnstileToken} />
             {error !== null && <p className="text-xs font-bold text-[#c0446b]">{error}</p>}
             <button
               type="submit"
-              disabled={loading || secretInput.trim() === ""}
+              disabled={loginBusy || usernameInput.trim() === "" || passwordInput === ""}
               className="w-full rounded-full bg-peach py-2.5 text-sm font-black text-white shadow-[0_4px_0_#e07f4a] disabled:opacity-50"
             >
-              {loading ? "验证中…" : "进入审核后台"}
+              {loginBusy ? "登录中…" : "登录审核后台"}
             </button>
           </form>
         </div>
@@ -122,16 +174,46 @@ export function AdminConsole() {
     );
   }
 
+  if (user.role !== "admin") {
+    return (
+      <main className="mx-auto max-w-md px-4 py-12 text-center">
+        <div className="rounded-[2rem] bg-white/75 p-6 ring-1 ring-white">
+          <h1 className="text-2xl font-black">无管理员权限</h1>
+          <p className="mt-2 text-sm font-semibold text-ink/65">
+            当前登录账号「{user.username}」为普通创作者，无权访问审核台。
+          </p>
+          <div className="mt-5 flex justify-center gap-2">
+            <Link
+              href="/"
+              className="rounded-full bg-white px-4 py-2 text-xs font-black text-ink/75 ring-1 ring-[#e8d2c3]"
+            >
+              ← 返回曲库
+            </Link>
+            <button
+              type="button"
+              onClick={async () => {
+                await logoutAccount();
+                setUser(null);
+              }}
+              className="rounded-full bg-peach px-5 py-2 text-xs font-black text-white shadow-[0_3px_0_#e07f4a]"
+            >
+              切换管理员账号
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   async function handleReview(submissionId: string, decision: "approve" | "reject") {
-    if (adminSecret === null) return;
     setBusyId(submissionId);
     setError(null);
     try {
-      await adminReviewSubmission(adminSecret, submissionId, {
+      await adminReviewSubmission(submissionId, {
         decision,
         review_note: noteById[submissionId]?.trim() || undefined,
       });
-      await loadList(adminSecret, statusFilter);
+      await loadList(statusFilter);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -140,12 +222,11 @@ export function AdminConsole() {
   }
 
   async function handleTakedown(songId: string) {
-    if (adminSecret === null) return;
     setBusyId(songId);
     setError(null);
     try {
-      await adminTakedownSong(adminSecret, songId);
-      await loadList(adminSecret, statusFilter);
+      await adminTakedownSong(songId);
+      await loadList(statusFilter);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -163,23 +244,26 @@ export function AdminConsole() {
           ← 返回曲库
         </Link>
         <div className="flex items-center gap-2">
+          <span className="rounded-full bg-white/75 px-3 py-1.5 text-xs font-black text-ink ring-1 ring-white">
+            管理员：{user.username}
+          </span>
           <button
             type="button"
-            onClick={() => void loadList(adminSecret, statusFilter)}
+            onClick={() => void loadList(statusFilter)}
             className="rounded-full bg-white px-3 py-1.5 text-xs font-black text-ink/75 ring-1 ring-[#e8d2c3] hover:bg-cream"
           >
             刷新列表
           </button>
           <button
             type="button"
-            onClick={() => {
-              sessionStorage.removeItem(ADMIN_SECRET_SESSION_KEY);
-              setAdminSecret(null);
+            onClick={async () => {
+              await logoutAccount();
+              setUser(null);
               setSubmissions([]);
             }}
             className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ink/55 ring-1 ring-[#e8d2c3] hover:text-ink"
           >
-            退出
+            退出登录
           </button>
         </div>
       </div>
@@ -198,7 +282,7 @@ export function AdminConsole() {
             type="button"
             onClick={() => {
               setStatusFilter(tab.value);
-              void loadList(adminSecret, tab.value);
+              void loadList(tab.value);
             }}
             className={`rounded-full px-4 py-1.5 text-sm font-black transition ${
               statusFilter === tab.value
@@ -295,6 +379,8 @@ function AdminSubmissionCard({
             <p className="mt-0.5 text-sm font-semibold text-ink/60">{item.payload.subtitle}</p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold text-ink/55">
+            <span>投稿账号：{item.owner_username}</span>
+            <span>·</span>
             <span>曲目 ID: {item.song_id}</span>
             <span>·</span>
             <span>{item.payload.bpm} BPM</span>
@@ -308,7 +394,7 @@ function AdminSubmissionCard({
               <>
                 <span>·</span>
                 <span>
-                  整理：
+                  署名：
                   {item.payload.author_url && isHttpUrl(item.payload.author_url) ? (
                     <a
                       href={item.payload.author_url}
