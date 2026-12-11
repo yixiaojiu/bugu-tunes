@@ -7,11 +7,13 @@ import { daDongBei } from "@/songs/da-dong-bei";
 import { dangoDaikazoku } from "@/songs/dango-daikazoku";
 import { duskPath } from "@/songs/dusk-path";
 import { fairyTailTheme } from "@/songs/fairy-tail-theme";
+import { fengKuangGuoBao } from "@/songs/feng-kuang-guo-bao";
 import { floralLife } from "@/songs/floral-life";
 import { frogSong } from "@/songs/frog-song";
 import { genshinMainTheme } from "@/songs/genshin-main-theme";
 import { gouZhiQiShi } from "@/songs/gou-zhi-qi-shi";
 import { gurenNoYumiya } from "@/songs/guren-no-yumiya";
+import { happyBirthday } from "@/songs/happy-birthday";
 import { haruhikage } from "@/songs/haruhikage";
 import { huaHai } from "@/songs/hua-hai";
 import { jingleBells } from "@/songs/jingle-bells";
@@ -57,6 +59,7 @@ export const songList: Song[] = [
   senbonzakuraFull,
   gouZhiQiShi,
   badApple,
+  fengKuangGuoBao,
   summerKikujiro,
   jueBieShu,
   huaHai,
@@ -66,6 +69,7 @@ export const songList: Song[] = [
   pengYouDeJiu,
   woBuCengWangJi,
   daDongBei,
+  happyBirthday,
   odeToJoy,
   jingleBells,
   twoTigers,
