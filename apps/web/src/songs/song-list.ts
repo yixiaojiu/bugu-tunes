@@ -15,6 +15,7 @@ import { gurenNoYumiya } from "@/songs/guren-no-yumiya";
 import { haruhikage } from "@/songs/haruhikage";
 import { huaHai } from "@/songs/hua-hai";
 import { jingleBells } from "@/songs/jingle-bells";
+import { jueBieShu } from "@/songs/jue-bie-shu";
 import { kangdingLoveSong } from "@/songs/kangding-love-song";
 import { kawaikuteGomen } from "@/songs/kawaikute-gomen";
 import { maryLamb } from "@/songs/mary-lamb";
@@ -57,6 +58,7 @@ export const songList: Song[] = [
   gouZhiQiShi,
   badApple,
   summerKikujiro,
+  jueBieShu,
   huaHai,
   xiangYunDuan,
   buMianZhiYe,
