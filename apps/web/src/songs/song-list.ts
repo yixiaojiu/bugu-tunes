@@ -20,6 +20,7 @@ import { jingleBells } from "@/songs/jingle-bells";
 import { jueBieShu } from "@/songs/jue-bie-shu";
 import { kangdingLoveSong } from "@/songs/kangding-love-song";
 import { kawaikuteGomen } from "@/songs/kawaikute-gomen";
+import { lostWoods } from "@/songs/lost-woods";
 import { maryLamb } from "@/songs/mary-lamb";
 import { odeToJoy } from "@/songs/ode-to-joy";
 import { ohSusanna } from "@/songs/oh-susanna";
@@ -52,6 +53,7 @@ export const songList: Song[] = [
   xiangYangLu,
   floralLife,
   outerWildsTheme,
+  lostWoods,
   cruelAngelThesis,
   onlyMyRailgun,
   gurenNoYumiya,
