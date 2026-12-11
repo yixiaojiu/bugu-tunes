@@ -1,7 +1,7 @@
 name: PR Merged
 
 on:
-  pull_request_target:
+  pull_request:
     branches:
       - main
     types:
@@ -12,10 +12,10 @@ permissions:
 
 jobs:
   if_merged:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Offer a heart when a PR is merged
-        if: github.event.pull_request.merged == true
         uses: actions/github-script@v9
         with:
           script: |
