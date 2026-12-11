@@ -16,19 +16,116 @@ import type {
   UpdateSongResponse,
 } from "@bugu-tunes/shared";
 
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+export interface ResolvedApiConfig {
+  enabled: boolean;
+  /** 空字符串表示走同域相对路径（/api/v1/...），非空为不含尾部斜杠的源地址。 */
+  baseUrl: string;
+}
+
+/**
+ * 解析 NEXT_PUBLIC_API_BASE_URL：
+ * - 未设置或空字符串：关闭社区 API（降级为纯静态站）
+ * - "/"：开启同域模式（Cloudflare Pages 同域 _worker.js，走 /api/v1/...）
+ * - 完整 URL（如 http://localhost:8787 或 https://api.xxx）：走独立后端域名
+ */
+export function resolveApiConfig(raw: string | undefined): ResolvedApiConfig {
+  const trimmed = (raw ?? "").trim();
+  if (trimmed === "") {
+    return { enabled: false, baseUrl: "" };
+  }
+  if (trimmed === "/") {
+    return { enabled: true, baseUrl: "" };
+  }
+  return { enabled: true, baseUrl: trimmed.replace(/\/+$/, "") };
+}
+
+const API_CONFIG = resolveApiConfig(process.env.NEXT_PUBLIC_API_BASE_URL);
+
+export const API_BASE_URL = API_CONFIG.baseUrl;
 
 export const TURNSTILE_SITE_KEY = (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "").trim();
 
 export function isCommunityApiEnabled(): boolean {
-  return API_BASE_URL !== "";
+  return API_CONFIG.enabled;
+}
+
+// --- 前端社区曲库会话缓存（内存 + sessionStorage，TTL 5 分钟，切页 0 请求） ---
+
+const SONGS_CACHE_STORAGE_KEY = "bugu-tunes:community-songs-cache:v1";
+const SONGS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CachedSongsEntry {
+  songs: CommunitySong[];
+  expiresAt: number;
+}
+
+let memorySongsCache: CachedSongsEntry | null = null;
+let inFlightSongsRequest: Promise<CommunitySong[]> | null = null;
+
+function readSongsCache(nowMs: number): CommunitySong[] | null {
+  if (memorySongsCache !== null && memorySongsCache.expiresAt > nowMs) {
+    return memorySongsCache.songs;
+  }
+  if (typeof sessionStorage === "undefined") {
+    return null;
+  }
+  try {
+    const raw = sessionStorage.getItem(SONGS_CACHE_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<CachedSongsEntry>;
+    if (
+      Array.isArray(parsed.songs) &&
+      typeof parsed.expiresAt === "number" &&
+      parsed.expiresAt > nowMs
+    ) {
+      memorySongsCache = { songs: parsed.songs, expiresAt: parsed.expiresAt };
+      return parsed.songs;
+    }
+    sessionStorage.removeItem(SONGS_CACHE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function writeSongsCache(songs: CommunitySong[], nowMs: number): void {
+  const entry: CachedSongsEntry = {
+    songs,
+    expiresAt: nowMs + SONGS_CACHE_TTL_MS,
+  };
+  memorySongsCache = entry;
+  if (typeof sessionStorage !== "undefined") {
+    try {
+      sessionStorage.setItem(SONGS_CACHE_STORAGE_KEY, JSON.stringify(entry));
+    } catch {
+      // 隐私模式或存储空间满时仅保留内存缓存，不影响正常展示
+    }
+  }
+}
+
+export function invalidateCommunitySongsCache(): void {
+  memorySongsCache = null;
+  inFlightSongsRequest = null;
+  if (typeof sessionStorage !== "undefined") {
+    try {
+      sessionStorage.removeItem(SONGS_CACHE_STORAGE_KEY);
+    } catch {
+      // 忽略存储异常
+    }
+  }
+}
+
+function buildApiUrl(path: string): string {
+  return `${API_CONFIG.baseUrl}${path}`;
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (!isCommunityApiEnabled()) {
     throw new Error("当前未配置社区投稿后端地址");
   }
-  const response = await fetch(`${API_BASE_URL}${path}`, init);
+  const response = await fetch(buildApiUrl(path), init);
   let data: unknown = null;
   try {
     data = await response.json();
@@ -48,19 +145,53 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export async function fetchCommunitySongs(): Promise<CommunitySong[]> {
+export async function fetchCommunitySongs(options?: { force?: boolean }): Promise<CommunitySong[]> {
   if (!isCommunityApiEnabled()) {
     return [];
   }
-  const data = await requestJson<PublicSongsResponse>("/api/v1/songs");
-  return data.songs;
+  const force = options?.force === true;
+  const nowMs = Date.now();
+
+  if (!force) {
+    const cached = readSongsCache(nowMs);
+    if (cached !== null) {
+      return cached;
+    }
+    if (inFlightSongsRequest !== null) {
+      return inFlightSongsRequest;
+    }
+  }
+
+  const request = requestJson<PublicSongsResponse>("/api/v1/songs")
+    .then((data) => {
+      writeSongsCache(data.songs, Date.now());
+      return data.songs;
+    })
+    .finally(() => {
+      if (inFlightSongsRequest === request) {
+        inFlightSongsRequest = null;
+      }
+    });
+
+  inFlightSongsRequest = request;
+  return request;
 }
 
 export async function fetchCommunitySong(songId: string): Promise<CommunitySong | null> {
   if (!isCommunityApiEnabled()) {
     return null;
   }
-  const response = await fetch(`${API_BASE_URL}/api/v1/songs/${encodeURIComponent(songId)}`);
+
+  // 优先复用首页已缓存的社区曲库，玩家从首页点进曲谱时 0 网络请求
+  const cachedList = readSongsCache(Date.now());
+  if (cachedList !== null) {
+    const foundInCache = cachedList.find((item) => item.id === songId);
+    if (foundInCache !== undefined) {
+      return foundInCache;
+    }
+  }
+
+  const response = await fetch(buildApiUrl(`/api/v1/songs/${encodeURIComponent(songId)}`));
   if (response.status === 404) {
     return null;
   }
@@ -122,6 +253,7 @@ export async function takedownCommunitySong(songId: string, editToken: string): 
     method: "DELETE",
     headers: { "X-Edit-Token": editToken },
   });
+  invalidateCommunitySongsCache();
 }
 
 export async function adminListSubmissions(
@@ -142,7 +274,7 @@ export async function adminReviewSubmission(
   submissionId: string,
   payload: AdminReviewRequest,
 ): Promise<AdminReviewResponse> {
-  return requestJson<AdminReviewResponse>(
+  const result = await requestJson<AdminReviewResponse>(
     `/api/v1/admin/submissions/${encodeURIComponent(submissionId)}/review`,
     {
       method: "POST",
@@ -153,6 +285,10 @@ export async function adminReviewSubmission(
       body: JSON.stringify(payload),
     },
   );
+  if (payload.decision === "approve") {
+    invalidateCommunitySongsCache();
+  }
+  return result;
 }
 
 export async function adminTakedownSong(adminSecret: string, songId: string): Promise<void> {
@@ -160,4 +296,5 @@ export async function adminTakedownSong(adminSecret: string, songId: string): Pr
     method: "DELETE",
     headers: { Authorization: `Bearer ${adminSecret}` },
   });
+  invalidateCommunitySongsCache();
 }

@@ -10,6 +10,7 @@ import type {
 } from "@bugu-tunes/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./app";
+import type { EdgeCache } from "./cache";
 import type { Env } from "./env";
 import { createTestD1Database } from "./test-helpers/sqlite-d1";
 
@@ -27,10 +28,11 @@ const SAMPLE_SONG = {
   sheet: "1 2 3 4 | 5 6 7 - |",
 };
 
-function setup(overrides: Partial<Env> = {}, fetchImpl?: typeof fetch) {
+function setup(overrides: Partial<Env> = {}, fetchImpl?: typeof fetch, cache?: EdgeCache | null) {
   let tick = 0;
   const app = createApp({
     fetchImpl,
+    cache,
     now: () => {
       tick += 1;
       return `2026-12-10T16:00:${String(tick).padStart(2, "0")}.000Z`;
@@ -64,7 +66,7 @@ describe("bugu-tunes community API", () => {
     const emptyList = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(emptyList.status).toBe(200);
     expect(emptyList.data.songs).toEqual([]);
-    expect(emptyList.headers.get("cache-control")).toContain("s-maxage=300");
+    expect(emptyList.headers.get("cache-control")).toContain("s-maxage=1800");
 
     // 2. 玩家投稿（自动将 1-7 归一化为 A-L，返回 edit_token，但不泄露到公开曲库）
     const created = await jsonRequest<CreateSubmissionResponse>(app, env, "/api/v1/submissions", {
@@ -370,5 +372,91 @@ describe("bugu-tunes community API", () => {
 
     const check = await jsonRequest(app, env, `/api/v1/songs/${created.data.submission.song_id}`);
     expect(check.status).toBe(404);
+  });
+
+  it("公开曲库命中边缘缓存时不查询 D1，审核通过与下架后主动失效缓存", async () => {
+    const store = new Map<string, Response>();
+    const memoryCache: EdgeCache = {
+      async match(key) {
+        const found = store.get(typeof key === "string" ? key : key.url);
+        return found ? found.clone() : undefined;
+      },
+      async put(key, response) {
+        store.set(typeof key === "string" ? key : key.url, response.clone());
+      },
+      async delete(key) {
+        return store.delete(typeof key === "string" ? key : key.url);
+      },
+    };
+
+    const rawDb = createTestD1Database();
+    let prepareCalls = 0;
+    const countedDb = {
+      prepare(query: string) {
+        prepareCalls += 1;
+        return rawDb.prepare(query);
+      },
+    } as unknown as D1Database;
+
+    const { app, env } = setup({ DB: countedDb }, undefined, memoryCache);
+
+    // 1. 首次查询未命中缓存 -> 查 D1（MISS）
+    const first = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(first.headers.get("x-cache")).toBe("MISS");
+    expect(first.data.songs).toEqual([]);
+    const callsAfterFirst = prepareCalls;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    // 2. 再次查询命中边缘缓存 -> 0 次 D1 查询（HIT）
+    const second = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(second.headers.get("x-cache")).toBe("HIT");
+    expect(prepareCalls).toBe(callsAfterFirst);
+
+    // 3. 玩家投稿并审核通过 -> 主动清掉列表缓存
+    const created = await jsonRequest<CreateSubmissionResponse>(app, env, "/api/v1/submissions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ song: SAMPLE_SONG }),
+    });
+    const songId = created.data.submission.song_id;
+    await jsonRequest(app, env, `/api/v1/admin/submissions/${created.data.submission.id}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ADMIN_SECRET}` },
+      body: JSON.stringify({ decision: "approve" }),
+    });
+
+    const afterApprove = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(afterApprove.headers.get("x-cache")).toBe("MISS");
+    expect(afterApprove.data.songs).toHaveLength(1);
+
+    // 4. 单曲详情同样走边缘缓存（MISS -> HIT，不查 D1）
+    const detail1 = await jsonRequest<PublicSongDetailResponse>(
+      app,
+      env,
+      `/api/v1/songs/${songId}`,
+    );
+    expect(detail1.headers.get("x-cache")).toBe("MISS");
+    const callsAfterDetail1 = prepareCalls;
+
+    const detail2 = await jsonRequest<PublicSongDetailResponse>(
+      app,
+      env,
+      `/api/v1/songs/${songId}`,
+    );
+    expect(detail2.headers.get("x-cache")).toBe("HIT");
+    expect(prepareCalls).toBe(callsAfterDetail1);
+
+    // 5. 作者下架后，列表和单曲缓存同时被主动清除
+    await jsonRequest(app, env, `/api/v1/songs/${songId}`, {
+      method: "DELETE",
+      headers: { "X-Edit-Token": created.data.edit_token },
+    });
+
+    const listAfterDelete = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    expect(listAfterDelete.headers.get("x-cache")).toBe("MISS");
+    expect(listAfterDelete.data.songs).toHaveLength(0);
+
+    const detailAfterDelete = await jsonRequest(app, env, `/api/v1/songs/${songId}`);
+    expect(detailAfterDelete.status).toBe(404);
   });
 });

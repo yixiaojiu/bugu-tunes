@@ -9,12 +9,19 @@ import {
 } from "@bugu-tunes/shared";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
+import {
+  buildSongDetailCacheKey,
+  buildSongsListCacheKey,
+  type EdgeCache,
+  getDefaultEdgeCache,
+} from "./cache";
 import { generateEditToken, sha256Hex, timingSafeEqual } from "./crypto";
 import type { Env } from "./env";
 import { CommunityRepository } from "./repository";
 import { verifyTurnstileToken } from "./turnstile";
 
-const PUBLIC_CACHE_CONTROL = "public, max-age=60, s-maxage=300, stale-while-revalidate=600";
+/** 公开曲库响应缓存：浏览器 2 分钟，Cloudflare 边缘节点 30 分钟，支持写操作主动失效。 */
+const PUBLIC_CACHE_CONTROL = "public, max-age=120, s-maxage=1800, stale-while-revalidate=3600";
 const MAX_LOOKUP_BATCH = 50;
 
 function parseAllowedOrigins(raw: string | undefined): string[] {
@@ -52,15 +59,56 @@ async function parseJsonBody<T>(c: Context<{ Bindings: Env }>): Promise<T | null
   }
 }
 
+function runBackground(c: Context<{ Bindings: Env }>, task: Promise<unknown>): Promise<void> {
+  try {
+    c.executionCtx.waitUntil(task);
+    return Promise.resolve();
+  } catch {
+    // 非 Workers 运行时（如本地 Vitest）没有 executionCtx，直接等待完成以便单测确定性断言。
+    return task.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+}
+
+function toMutableHitResponse(cached: Response): Response {
+  const headers = new Headers(cached.headers);
+  headers.set("X-Cache", "HIT");
+  return new Response(cached.body, {
+    status: cached.status,
+    statusText: cached.statusText,
+    headers,
+  });
+}
+
 export interface AppOptions {
   fetchImpl?: typeof fetch;
   now?: () => string;
+  /** 注入边缘缓存实现；默认在 Workers/Pages 运行时自动使用 caches.default。 */
+  cache?: EdgeCache | null;
 }
 
 export function createApp(options: AppOptions = {}) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? (() => new Date().toISOString());
+  const resolveCache = () => (options.cache !== undefined ? options.cache : getDefaultEdgeCache());
   const app = new Hono<{ Bindings: Env }>();
+
+  async function purgeSongCaches(c: Context<{ Bindings: Env }>, songId: string): Promise<void> {
+    const cache = resolveCache();
+    if (cache === null) {
+      return;
+    }
+    const origin = new URL(c.req.url).origin;
+    await runBackground(
+      c,
+      Promise.allSettled([
+        cache.delete(buildSongsListCacheKey(origin)),
+        cache.delete(buildSongDetailCacheKey(origin, songId)),
+      ]),
+    );
+  }
 
   app.use(
     "/api/*",
@@ -80,24 +128,69 @@ export function createApp(options: AppOptions = {}) {
 
   app.get("/api/v1/health", (c) => c.json({ ok: true }));
 
-  // --- 公开曲库读取（走 CDN 缓存，不因高 PV 消耗数据库） ---
+  // --- 公开曲库读取（边缘缓存优先，未命中才查 D1，写操作主动失效） ---
 
   app.get("/api/v1/songs", async (c) => {
+    const cache = resolveCache();
+    const cacheKey = buildSongsListCacheKey(new URL(c.req.url).origin);
+
+    if (cache !== null) {
+      const cached = await cache.match(cacheKey);
+      if (cached !== undefined) {
+        return toMutableHitResponse(cached);
+      }
+    }
+
     const repo = new CommunityRepository(c.env.DB);
     const songs = await repo.listPublishedSongs();
-    c.header("Cache-Control", PUBLIC_CACHE_CONTROL);
-    return c.json({ songs, generated_at: now() });
+    const body = JSON.stringify({ songs, generated_at: now() });
+    const response = new Response(body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": PUBLIC_CACHE_CONTROL,
+        "X-Cache": "MISS",
+      },
+    });
+
+    if (cache !== null) {
+      await runBackground(c, cache.put(cacheKey, response.clone()));
+    }
+    return response;
   });
 
   app.get("/api/v1/songs/:id", async (c) => {
     const songId = c.req.param("id");
+    const cache = resolveCache();
+    const cacheKey = buildSongDetailCacheKey(new URL(c.req.url).origin, songId);
+
+    if (cache !== null) {
+      const cached = await cache.match(cacheKey);
+      if (cached !== undefined) {
+        return toMutableHitResponse(cached);
+      }
+    }
+
     const repo = new CommunityRepository(c.env.DB);
     const song = await repo.findPublishedSong(songId);
     if (song === null) {
       return c.json({ error: "谱面不存在或已下架" }, 404);
     }
-    c.header("Cache-Control", PUBLIC_CACHE_CONTROL);
-    return c.json({ song });
+
+    const body = JSON.stringify({ song });
+    const response = new Response(body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": PUBLIC_CACHE_CONTROL,
+        "X-Cache": "MISS",
+      },
+    });
+
+    if (cache !== null) {
+      await runBackground(c, cache.put(cacheKey, response.clone()));
+    }
+    return response;
   });
 
   // --- 玩家自助投稿、状态查询、修订与下架 ---
@@ -250,6 +343,7 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: result.error }, result.status as 403 | 404);
     }
 
+    await purgeSongCaches(c, songId);
     return c.json({ deleted: true, song_id: songId });
   });
 
@@ -306,6 +400,9 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: result.error }, result.status as 404 | 409);
     }
 
+    if (body.decision === "approve") {
+      await purgeSongCaches(c, result.submission.song_id);
+    }
     return c.json({ submission: result.submission, song: result.song });
   });
 
@@ -321,6 +418,8 @@ export function createApp(options: AppOptions = {}) {
     if (!deleted) {
       return c.json({ error: "谱面不存在或已下架" }, 404);
     }
+
+    await purgeSongCaches(c, songId);
     return c.json({ deleted: true, song_id: songId });
   });
 
