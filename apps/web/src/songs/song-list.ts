@@ -17,12 +17,14 @@ import { gurenNoYumiya } from "@/songs/guren-no-yumiya";
 import { happyBirthday } from "@/songs/happy-birthday";
 import { haruhikage } from "@/songs/haruhikage";
 import { huaHai } from "@/songs/hua-hai";
+import { interstellarJourney } from "@/songs/interstellar-journey";
 import { jingleBells } from "@/songs/jingle-bells";
 import { jueBieShu } from "@/songs/jue-bie-shu";
 import { kangdingLoveSong } from "@/songs/kangding-love-song";
 import { kawaikuteGomen } from "@/songs/kawaikute-gomen";
 import { lostWoods } from "@/songs/lost-woods";
 import { maryLamb } from "@/songs/mary-lamb";
+import { mixueTheme } from "@/songs/mixue-theme";
 import { odeToJoy } from "@/songs/ode-to-joy";
 import { ohSusanna } from "@/songs/oh-susanna";
 import { onlyMyRailgun } from "@/songs/only-my-railgun";
@@ -48,6 +50,8 @@ export type SongSource = "bugu" | "player";
 
 /** 来源只用于展示和筛选。首页合并站内投稿后按 published_at 排序。 */
 export const songList: (PublishedSong & { source: SongSource })[] = [
+  { ...mixueTheme, source: "player" },
+  { ...interstellarJourney, source: "player" },
   { ...clearSkyOverLiyue, source: "player" },
   { ...travelersEncore, source: "player" },
   { ...tianTian, source: "player" },
