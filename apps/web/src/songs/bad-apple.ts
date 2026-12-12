@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 25641587sly-ai 通过 GitHub Issue #22 投稿。 */
-export const badApple: Song = {
+export const badApple: PublishedSong = {
   id: "b4d7a2p9",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "坏苹果",
   subtitle: "Bad Apple!! · 《东方Project》· nomico / Alstroemeria Records",
   author: "25641587sly-ai",

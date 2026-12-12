@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 Jol3r 通过 GitHub Issue #8 投稿。 */
-export const swayToMyBeat: Song = {
+export const swayToMyBeat: PublishedSong = {
   id: "j3r8s9w2",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "在银河中孤独摇摆",
   subtitle: "Sway to My Beat in Cosmos · 《崩坏：星穹铁道》· 作曲 王可鑫 Eli.W (HOYO-MiX)",
   author: "Jol3r",

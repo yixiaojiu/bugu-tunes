@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 WCsuozhang 通过 GitHub Issue #7 投稿。 */
-export const woBuCengWangJi: Song = {
+export const woBuCengWangJi: PublishedSong = {
   id: "w8c2f4n7",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "我不曾忘记",
   author: "WCsuozhang",
   author_url: "https://github.com/WCsuozhang",

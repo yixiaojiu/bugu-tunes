@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 完整主歌与副歌，C 大调仅用 6 个音（do–la）；第 1 小节末尾弱起进入，确保强拍对齐。 */
-export const ohSusanna: Song = {
+export const ohSusanna: PublishedSong = {
   id: "0h4s7n2c",
+  published_at: "2026-12-09T14:56:37.000Z",
+  updated_at: "2026-12-09T14:56:37.000Z",
   title: "噢！苏珊娜",
   subtitle: "Oh! Susanna · 美国民谣",
   author: "布谷琴谱",

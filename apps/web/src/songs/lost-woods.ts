@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 hymn 通过 GitHub Issue #39 投稿。 */
-export const lostWoods: Song = {
+export const lostWoods: PublishedSong = {
   id: "l7w4s9d2",
+  published_at: "2026-12-11T17:01:01.000Z",
+  updated_at: "2026-12-11T17:01:01.000Z",
   title: "迷失森林 (Saria's Song)",
   subtitle: "Lost Woods / Saria's Song · 《塞尔达传说：时之笛》 · 近藤浩治",
   author: "hymn",

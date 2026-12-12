@@ -1,0 +1,607 @@
+import {
+  type AdminSubmissionItem,
+  type AuthUser,
+  type CommunitySong,
+  type CreatorSongItem,
+  DEFAULT_INSTRUMENT,
+  generateSongId,
+  type InstrumentId,
+  type SongPayload,
+  type SubmissionAction,
+  type SubmissionRecord,
+  type SubmissionStatus,
+  type UserRole,
+} from "@bugu-tunes/shared";
+import { generateSubmissionId, generateUserId } from "./crypto";
+
+interface UserRow {
+  id: string;
+  username: string;
+  username_lower: string;
+  password_hash: string;
+  role: UserRole;
+  email: string | null;
+  failed_login_count: number;
+  locked_until: string | null;
+  created_at: string;
+}
+
+interface CommunitySongRow {
+  id: string;
+  owner_user_id: string;
+  owner_username?: string;
+  instrument: string;
+  title: string;
+  subtitle: string | null;
+  author: string | null;
+  author_url: string | null;
+  notes: string | null;
+  tags_json: string | null;
+  difficulty: number | null;
+  bpm: number;
+  sheet: string;
+  published_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface SubmissionRow {
+  id: string;
+  song_id: string;
+  owner_user_id: string;
+  owner_username?: string;
+  action: SubmissionAction;
+  status: SubmissionStatus;
+  instrument: string;
+  title: string;
+  subtitle: string | null;
+  author: string | null;
+  author_url: string | null;
+  notes: string | null;
+  tags_json: string | null;
+  difficulty: number | null;
+  bpm: number;
+  sheet: string;
+  review_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+function rowToAuthUser(row: UserRow): AuthUser {
+  return {
+    id: row.id,
+    username: row.username,
+    role: row.role,
+    created_at: row.created_at,
+  };
+}
+
+function parseTags(tagsJson: string | null): string[] | undefined {
+  if (tagsJson === null || tagsJson === "") {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(tagsJson);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.filter((item): item is string => typeof item === "string");
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function rowToPayload(row: {
+  instrument: string;
+  title: string;
+  subtitle: string | null;
+  author: string | null;
+  author_url: string | null;
+  notes: string | null;
+  tags_json: string | null;
+  difficulty: number | null;
+  bpm: number;
+  sheet: string;
+}): SongPayload {
+  const payload: SongPayload = {
+    title: row.title,
+    bpm: row.bpm,
+    sheet: row.sheet,
+  };
+  if (row.instrument && row.instrument !== DEFAULT_INSTRUMENT) {
+    payload.instrument = row.instrument as InstrumentId;
+  } else if (row.instrument === DEFAULT_INSTRUMENT) {
+    payload.instrument = DEFAULT_INSTRUMENT;
+  }
+  if (row.subtitle !== null) payload.subtitle = row.subtitle;
+  if (row.author !== null) payload.author = row.author;
+  if (row.author_url !== null) payload.author_url = row.author_url;
+  if (row.notes !== null) payload.notes = row.notes;
+  const tags = parseTags(row.tags_json);
+  if (tags !== undefined) payload.tags = tags;
+  if (row.difficulty === 1 || row.difficulty === 2 || row.difficulty === 3) {
+    payload.difficulty = row.difficulty;
+  }
+  return payload;
+}
+
+function rowToCommunitySong(row: CommunitySongRow): CommunitySong {
+  return {
+    id: row.id,
+    owner_user_id: row.owner_user_id,
+    owner_username: row.owner_username ?? "",
+    ...rowToPayload(row),
+    published_at: row.published_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function rowToSubmission(row: SubmissionRow): SubmissionRecord {
+  return {
+    id: row.id,
+    song_id: row.song_id,
+    owner_user_id: row.owner_user_id,
+    action: row.action,
+    status: row.status,
+    payload: rowToPayload(row),
+    review_note: row.review_note,
+    created_at: row.created_at,
+    reviewed_at: row.reviewed_at,
+  };
+}
+
+export class CommunityRepository {
+  constructor(private readonly db: D1Database) {}
+
+  // --- 用户与会话 ---
+
+  async findUserByUsername(username: string): Promise<UserRow | null> {
+    return this.db
+      .prepare(`SELECT * FROM users WHERE username_lower = ?`)
+      .bind(username.trim().toLowerCase())
+      .first<UserRow>();
+  }
+
+  async findUserByEmail(email: string): Promise<UserRow | null> {
+    return this.db
+      .prepare(`SELECT * FROM users WHERE email = ?`)
+      .bind(email.trim().toLowerCase())
+      .first<UserRow>();
+  }
+
+  /** 支持用户名或邮箱登录。 */
+  async findUserByLoginIdentifier(identifier: string): Promise<UserRow | null> {
+    const normalized = identifier.trim().toLowerCase();
+    return this.db
+      .prepare(`SELECT * FROM users WHERE username_lower = ? OR email = ? LIMIT 1`)
+      .bind(normalized, normalized)
+      .first<UserRow>();
+  }
+
+  async createUser(params: {
+    username: string;
+    passwordHash: string;
+    email: string | null;
+    now: string;
+  }): Promise<AuthUser> {
+    const row = await this.db
+      .prepare(
+        `INSERT INTO users (id, username, username_lower, password_hash, email, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         RETURNING id, username, role, created_at`,
+      )
+      .bind(
+        generateUserId(),
+        params.username,
+        params.username.toLowerCase(),
+        params.passwordHash,
+        params.email,
+        params.now,
+      )
+      .first<AuthUser>();
+    return row!;
+  }
+
+  async createSession(params: {
+    tokenHash: string;
+    userId: string;
+    expiresAt: string;
+    now: string;
+  }): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO sessions (token_hash, user_id, expires_at, created_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .bind(params.tokenHash, params.userId, params.expiresAt, params.now)
+      .run();
+  }
+
+  async findUserBySessionTokenHash(tokenHash: string, now: string): Promise<AuthUser | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT u.*
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ?`,
+      )
+      .bind(tokenHash, now)
+      .first<UserRow>();
+    return row ? rowToAuthUser(row) : null;
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    await this.db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(tokenHash).run();
+  }
+
+  async deleteExpiredSessions(now: string): Promise<void> {
+    await this.db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`).bind(now).run();
+  }
+
+  async recordFailedLogin(params: {
+    userId: string;
+    now: string;
+    maxFailures: number;
+    lockUntil: string;
+  }): Promise<boolean> {
+    // 已过锁定期时从第一次错误重新计数。锁定期间的并发请求不能延长锁定时间。
+    const row = await this.db
+      .prepare(
+        `UPDATE users
+         SET failed_login_count = CASE WHEN locked_until IS NULL THEN failed_login_count + 1 ELSE 1 END,
+             locked_until = CASE WHEN locked_until IS NULL AND failed_login_count + 1 >= ? THEN ? END
+         WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)
+         RETURNING locked_until`,
+      )
+      .bind(params.maxFailures, params.lockUntil, params.userId, params.now)
+      .first<{ locked_until: string | null }>();
+    return row === null || row.locked_until !== null;
+  }
+
+  async resetLoginFailures(userId: string, now: string): Promise<AuthUser | null> {
+    return this.db
+      .prepare(
+        `UPDATE users SET failed_login_count = 0, locked_until = NULL
+         WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)
+         RETURNING id, username, role, created_at`,
+      )
+      .bind(userId, now)
+      .first<AuthUser>();
+  }
+
+  // --- 公开曲库 ---
+
+  async listPublishedSongs(): Promise<CommunitySong[]> {
+    const result = await this.db
+      .prepare(
+        `SELECT s.*, u.username AS owner_username
+         FROM community_songs s
+         JOIN users u ON u.id = s.owner_user_id
+         WHERE s.deleted_at IS NULL
+         ORDER BY s.published_at DESC, s.id ASC`,
+      )
+      .all<CommunitySongRow>();
+    return result.results.map(rowToCommunitySong);
+  }
+
+  async findPublishedSong(songId: string): Promise<CommunitySong | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT s.*, u.username AS owner_username
+         FROM community_songs s
+         JOIN users u ON u.id = s.owner_user_id
+         WHERE s.id = ? AND s.deleted_at IS NULL`,
+      )
+      .bind(songId)
+      .first<CommunitySongRow>();
+    return row ? rowToCommunitySong(row) : null;
+  }
+
+  private async findSongOwner(songId: string): Promise<string | null> {
+    return this.db
+      .prepare(`SELECT owner_user_id FROM song_submissions WHERE song_id = ? LIMIT 1`)
+      .bind(songId)
+      .first<string>("owner_user_id");
+  }
+
+  private async allocateUniqueSongId(): Promise<string> {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const candidate = generateSongId();
+      const [existingSong, existingSubmission] = await Promise.all([
+        this.db.prepare(`SELECT id FROM community_songs WHERE id = ?`).bind(candidate).first(),
+        this.db
+          .prepare(`SELECT id FROM song_submissions WHERE song_id = ? LIMIT 1`)
+          .bind(candidate)
+          .first(),
+      ]);
+      if (existingSong === null && existingSubmission === null) {
+        return candidate;
+      }
+    }
+    throw new Error("分配谱面 ID 失败，请重试");
+  }
+
+  // --- 创作者名下曲目与投稿 ---
+
+  async listCreatorSongs(userId: string): Promise<CreatorSongItem[]> {
+    const [songRowsResult, subRowsResult] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT s.*, u.username AS owner_username
+           FROM community_songs s
+           JOIN users u ON u.id = s.owner_user_id
+           WHERE s.owner_user_id = ?`,
+        )
+        .bind(userId)
+        .all<CommunitySongRow>(),
+      this.db
+        .prepare(
+          `SELECT * FROM song_submissions
+           WHERE owner_user_id = ?
+           ORDER BY created_at DESC, rowid DESC`,
+        )
+        .bind(userId)
+        .all<SubmissionRow>(),
+    ]);
+
+    const songById = new Map<string, CommunitySongRow>();
+    for (const row of songRowsResult.results) {
+      songById.set(row.id, row);
+    }
+
+    const latestSubBySongId = new Map<string, SubmissionRow>();
+    for (const row of subRowsResult.results) {
+      if (!latestSubBySongId.has(row.song_id)) {
+        latestSubBySongId.set(row.song_id, row);
+      }
+    }
+
+    const allSongIds = new Set<string>([...songById.keys(), ...latestSubBySongId.keys()]);
+    const items: (CreatorSongItem & { sortAt: string })[] = [];
+
+    for (const songId of allSongIds) {
+      const songRow = songById.get(songId) ?? null;
+      const latestSub = latestSubBySongId.get(songId) ?? null;
+      const deleted = songRow !== null && songRow.deleted_at !== null;
+      const sortAt = latestSub?.created_at ?? songRow?.updated_at ?? "";
+      items.push({
+        song_id: songId,
+        song: songRow !== null && !deleted ? rowToCommunitySong(songRow) : null,
+        deleted,
+        latest_submission: latestSub !== null ? rowToSubmission(latestSub) : null,
+        sortAt,
+      });
+    }
+
+    items.sort((a, b) => b.sortAt.localeCompare(a.sortAt));
+    return items.map(({ sortAt: _sortAt, ...rest }) => rest);
+  }
+
+  async submitSong(params: {
+    songId: string | null;
+    ownerUserId: string;
+    payload: SongPayload;
+    now: string;
+    maxPending: number | null;
+  }): Promise<
+    | { ok: true; submission: SubmissionRecord; enteredPending: boolean }
+    | { ok: false; status: 403 | 404 | 409 | 429; error: string }
+  > {
+    const { ownerUserId, payload, now, maxPending } = params;
+    if (params.songId !== null) {
+      const owner = await this.findSongOwner(params.songId);
+      if (owner === null) {
+        return { ok: false, status: 404, error: "找不到对应的投稿谱面" };
+      }
+      if (owner !== ownerUserId) {
+        return { ok: false, status: 403, error: "你只能修改自己投稿的谱面" };
+      }
+    }
+
+    const songId = params.songId ?? (await this.allocateUniqueSongId());
+    // 新入队和覆盖待审稿分别绑定不同的审核 ID。根据 RETURNING 判断实际写入分支，
+    // 并发改稿时只有插入者需要发通知，旧页面也无法批准新内容。
+    const insertId = generateSubmissionId();
+    const replacementId = generateSubmissionId();
+    const row = await this.db
+      .prepare(
+        `INSERT INTO song_submissions (
+           id, song_id, owner_user_id, action, instrument, title, subtitle, author,
+           author_url, notes, tags_json, difficulty, bpm, sheet, created_at
+         )
+         SELECT ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM community_songs WHERE id = ?)
+           THEN 'update' ELSE 'create' END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL)
+           AND (? IS NULL OR (SELECT COUNT(*) FROM song_submissions
+             WHERE owner_user_id = ? AND status = 'pending' AND song_id <> ?) < ?)
+         ON CONFLICT(song_id) WHERE status = 'pending' DO UPDATE SET
+           id = ?, instrument = excluded.instrument, title = excluded.title,
+           subtitle = excluded.subtitle, author = excluded.author, author_url = excluded.author_url,
+           notes = excluded.notes, tags_json = excluded.tags_json, difficulty = excluded.difficulty,
+           bpm = excluded.bpm, sheet = excluded.sheet, created_at = excluded.created_at
+         WHERE song_submissions.owner_user_id = excluded.owner_user_id
+         RETURNING *`,
+      )
+      .bind(
+        insertId,
+        songId,
+        ownerUserId,
+        songId,
+        payload.instrument ?? DEFAULT_INSTRUMENT,
+        payload.title,
+        payload.subtitle ?? null,
+        payload.author ?? null,
+        payload.author_url ?? null,
+        payload.notes ?? null,
+        payload.tags ? JSON.stringify(payload.tags) : null,
+        payload.difficulty ?? null,
+        payload.bpm,
+        payload.sheet,
+        now,
+        songId,
+        maxPending,
+        ownerUserId,
+        songId,
+        maxPending,
+        replacementId,
+      )
+      .first<SubmissionRow>();
+
+    if (row !== null) {
+      return { ok: true, submission: rowToSubmission(row), enteredPending: row.id === insertId };
+    }
+    if (
+      params.songId !== null &&
+      (await this.db
+        .prepare("SELECT id FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL")
+        .bind(songId)
+        .first())
+    ) {
+      return { ok: false, status: 409, error: "这份谱面已下架，如需重新发布请新建投稿" };
+    }
+    return {
+      ok: false,
+      status: 429,
+      error: `待审核投稿已达上限（最多同时 ${maxPending} 条），请等待审核完成或撤回旧投稿后再提交`,
+    };
+  }
+
+  async takedownByOwner(params: {
+    songId: string;
+    ownerUserId: string;
+    now: string;
+  }): Promise<{ ok: true; unpublished: boolean } | { ok: false; status: 403 | 404; error: string }> {
+    const { songId, ownerUserId, now } = params;
+    const owner = await this.findSongOwner(songId);
+    if (owner === null) {
+      return { ok: false, status: 404, error: "找不到对应的投稿谱面" };
+    }
+    if (owner !== ownerUserId) {
+      return { ok: false, status: 403, error: "你只能下架自己投稿的谱面" };
+    }
+
+    const [unpublished] = await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE community_songs SET deleted_at = ?, updated_at = ?
+         WHERE id = ? AND owner_user_id = ? AND deleted_at IS NULL`,
+        )
+        .bind(now, now, songId, ownerUserId),
+      this.db
+        .prepare(
+          `UPDATE song_submissions
+         SET status = 'rejected', reviewed_at = ?,
+             review_note = CASE WHEN EXISTS (SELECT 1 FROM community_songs WHERE id = ?)
+               THEN '作者已主动下架' ELSE '作者已撤回投稿' END
+         WHERE song_id = ? AND owner_user_id = ? AND status = 'pending'`,
+        )
+        .bind(now, songId, songId, ownerUserId),
+    ]);
+    return { ok: true, unpublished: unpublished.meta.changes === 1 };
+  }
+
+  // --- 管理员审核 ---
+
+  async listSubmissionsForAdmin(status: SubmissionStatus | "all"): Promise<AdminSubmissionItem[]> {
+    const query = this.db.prepare(
+      `SELECT sub.*, u.username AS owner_username,
+         CASE WHEN s.id IS NOT NULL THEN json_object(
+           'id', s.id, 'owner_user_id', s.owner_user_id, 'owner_username', u.username,
+           'instrument', s.instrument, 'title', s.title, 'subtitle', s.subtitle,
+           'author', s.author, 'author_url', s.author_url, 'notes', s.notes,
+           'tags_json', s.tags_json, 'difficulty', s.difficulty, 'bpm', s.bpm,
+           'sheet', s.sheet, 'published_at', s.published_at, 'updated_at', s.updated_at
+         ) END AS current_song
+       FROM song_submissions sub
+       JOIN users u ON u.id = sub.owner_user_id
+       LEFT JOIN community_songs s ON s.id = sub.song_id AND s.deleted_at IS NULL
+       ${status === "all" ? "" : "WHERE sub.status = ?"}
+       ORDER BY sub.created_at DESC, sub.rowid DESC
+       LIMIT 100`,
+    );
+    const rows = await (status === "all" ? query : query.bind(status)).all<
+      SubmissionRow & { owner_username: string; current_song: string | null }
+    >();
+    return rows.results.map((row) => ({
+      ...rowToSubmission(row),
+      owner_username: row.owner_username,
+      current_song:
+        row.current_song === null ? null : rowToCommunitySong(JSON.parse(row.current_song)),
+    }));
+  }
+
+  async reviewSubmission(params: {
+    submissionId: string;
+    decision: "approve" | "reject";
+    reviewNote: string | null;
+    now: string;
+  }): Promise<
+    | { ok: true; submission: SubmissionRecord; song: CommunitySong | null }
+    | { ok: false; status: 409; error: string }
+  > {
+    const { submissionId, decision, reviewNote, now } = params;
+    let row: SubmissionRow | undefined | null;
+    if (decision === "reject") {
+      row = await this.db
+        .prepare(
+          `UPDATE song_submissions SET status = 'rejected', review_note = ?, reviewed_at = ?
+           WHERE id = ? AND status = 'pending' RETURNING *`,
+        )
+        .bind(reviewNote, now, submissionId)
+        .first<SubmissionRow>();
+    } else {
+      // 只发布当前仍在审核中的版本。发布和标记通过在同一笔 D1 事务中完成。
+      const [, reviewed] = await this.db.batch<SubmissionRow>([
+        this.db
+          .prepare(
+            `INSERT INTO community_songs (
+             id, owner_user_id, instrument, title, subtitle, author, author_url, notes, tags_json,
+             difficulty, bpm, sheet, published_at, updated_at
+           )
+           SELECT song_id, owner_user_id, instrument, title, subtitle, author, author_url, notes,
+                  tags_json, difficulty, bpm, sheet, ?, ?
+           FROM song_submissions
+           WHERE id = ? AND status = 'pending'
+           ON CONFLICT(id) DO UPDATE SET
+             instrument = excluded.instrument, title = excluded.title, subtitle = excluded.subtitle,
+             author = excluded.author, author_url = excluded.author_url, notes = excluded.notes,
+             tags_json = excluded.tags_json, difficulty = excluded.difficulty, bpm = excluded.bpm,
+             sheet = excluded.sheet, updated_at = excluded.updated_at
+           WHERE community_songs.deleted_at IS NULL AND community_songs.owner_user_id = excluded.owner_user_id`,
+          )
+          .bind(now, now, submissionId),
+        this.db
+          .prepare(
+            `UPDATE song_submissions SET status = 'approved', review_note = ?, reviewed_at = ?
+           WHERE id = ? AND status = 'pending' AND changes() = 1 RETURNING *`,
+          )
+          .bind(reviewNote, now, submissionId),
+      ]);
+      row = reviewed.results[0];
+    }
+    if (!row) {
+      return { ok: false, status: 409, error: "投稿已修改、撤回或处理，请刷新列表后重新审核" };
+    }
+    const song = await this.findPublishedSong(row.song_id);
+    return { ok: true, submission: rowToSubmission(row), song };
+  }
+
+  async takedownByAdmin(songId: string, now: string): Promise<boolean> {
+    const [deleted] = await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE community_songs SET deleted_at = ?, updated_at = ?
+         WHERE id = ? AND deleted_at IS NULL`,
+        )
+        .bind(now, now, songId),
+      this.db
+        .prepare(
+          `UPDATE song_submissions
+         SET status = 'rejected', review_note = '管理员已下架该谱面', reviewed_at = ?
+         WHERE song_id = ? AND status = 'pending' AND changes() = 1`,
+        )
+        .bind(now, songId),
+    ]);
+    return deleted.meta.changes === 1;
+  }
+}

@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 原创：只用 do mi fa la ti 五个音（日本「都节」音阶），以 mi 收尾，偏温柔怀旧。 */
-export const duskPath: Song = {
+export const duskPath: PublishedSong = {
   id: "cayy6cr9",
+  published_at: "2026-12-06T12:26:08.000Z",
+  updated_at: "2026-12-06T12:26:08.000Z",
   title: "黄昏田埂",
   subtitle: "原创 · 日式都节音阶",
   author: "布谷琴谱",

@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家犽珂Yili-Kish（@Yili-Kish）通过 GitHub Issue #14 投稿。 */
-export const haruhikage: Song = {
+export const haruhikage: PublishedSong = {
   id: "h7r4k2g8",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "春日影 (MyGO!!!!! ver.)",
   subtitle: "《BanG Dream! It's MyGO!!!!!》",
   author: "犽珂Yili-Kish",

@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 888866669999 通过 GitHub Issue #16 投稿。 */
-export const senbonzakura: Song = {
+export const senbonzakura: PublishedSong = {
   id: "q8b3y6s4",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "千本樱",
   subtitle: "千本桜 · 副歌节选",
   author: "888866669999",

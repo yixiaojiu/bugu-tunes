@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 liweidong052-commits 通过 GitHub Issue #23 投稿。 */
-export const daDongBei: Song = {
+export const daDongBei: PublishedSong = {
   id: "d5b8j3x7",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "大东北我的家乡",
   author: "liweidong052-commits",
   author_url: "https://github.com/liweidong052-commits",

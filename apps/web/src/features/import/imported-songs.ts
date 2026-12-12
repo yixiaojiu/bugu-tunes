@@ -1,4 +1,5 @@
 import { generateSongId, parseSongJson, type Song, validateSongRecord } from "@bugu-tunes/shared";
+import { removeSavedSong } from "@/features/library/saved-songs";
 
 export { parseSongJson, validateSongRecord };
 
@@ -47,5 +48,6 @@ export function importSong(text: string): Song {
 export function deleteImportedSong(id: string): Song[] {
   const songs = loadImportedSongs().filter((song) => song.id !== id);
   localStorage.setItem(IMPORTED_SONGS_STORAGE_KEY, JSON.stringify(songs));
+  removeSavedSong(id);
   return songs;
 }

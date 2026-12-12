@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 Eirserss 通过 GitHub Issue #21 投稿。 */
-export const summerKikujiro: Song = {
+export const summerKikujiro: PublishedSong = {
   id: "s4m8e2r6",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "菊次郎的夏天",
   subtitle: "Summer · 《菊次郎的夏天》主题曲 · 久石让",
   author: "Eirserss",

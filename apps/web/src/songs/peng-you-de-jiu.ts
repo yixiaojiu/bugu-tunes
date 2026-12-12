@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家星野苍岚（@canglan233）通过 GitHub Issue #9 / #10 投稿。 */
-export const pengYouDeJiu: Song = {
+export const pengYouDeJiu: PublishedSong = {
   id: "c9p3y7j5",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "朋友的酒",
   subtitle: "朋友的酒 · 星布谷地改编",
   author: "星野苍岚",

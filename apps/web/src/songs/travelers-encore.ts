@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 zhaoxiangji233 通过 GitHub Issue #50 投稿。 */
-export const travelersEncore: Song = {
+export const travelersEncore: PublishedSong = {
   id: "e6c4r8w3",
+  published_at: "2026-12-12T11:16:50.000Z",
+  updated_at: "2026-12-12T11:16:50.000Z",
   title: "Travelers' Encore（星际拓荒）",
   subtitle: "Outer Wilds: Echoes of the Eye · 《星际拓荒》",
   author: "zhaoxiangji233",

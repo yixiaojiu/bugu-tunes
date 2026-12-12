@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家铃柒_QwycIas 通过 GitHub Issue #48 投稿。 */
-export const tianTian: Song = {
+export const tianTian: PublishedSong = {
   id: "t4n8m2l6",
+  published_at: "2026-12-12T08:25:04.000Z",
+  updated_at: "2026-12-12T08:25:04.000Z",
   title: "TIAN TIAN",
   subtitle: "《边狱巴士》第八章插曲",
   author: "铃柒_QwycIas",

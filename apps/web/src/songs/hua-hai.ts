@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 78摸金校尉（@lieyukong）通过 GitHub Issue #20 投稿。 */
-export const huaHai: Song = {
+export const huaHai: PublishedSong = {
   id: "h2h9z6c4",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "花海",
   subtitle: "《花海》· 周杰伦",
   author: "78摸金校尉",

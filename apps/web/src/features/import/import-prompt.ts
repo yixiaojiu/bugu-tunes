@@ -1,12 +1,12 @@
 import type { Song } from "@/features/sheet/notation";
 import { dangoDaikazoku } from "@/songs/dango-daikazoku";
 
-const { id: _id, ...dangoWithoutId } = dangoDaikazoku;
+const { id: _id, published_at: _publishedAt, updated_at: _updatedAt, ...example } = dangoDaikazoku;
 
 /** 提示词里给 AI 看的示例，直接取曲库里的《团子大家族》；测试会检查它能通过导入校验。 */
 export const PROMPT_EXAMPLE: Omit<Song, "id"> = {
-  ...dangoWithoutId,
-  sheet: dangoDaikazoku.sheet.trim(),
+  ...example,
+  sheet: example.sheet.trim(),
 };
 
 /** 玩家复制给其他 AI 的提示词，让 AI 输出符合导入协议的谱面 JSON。 */

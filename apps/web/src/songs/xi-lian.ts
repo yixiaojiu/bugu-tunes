@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 -素衣莫起-（@3424987134-lgtm）通过 GitHub Issue #18 投稿。 */
-export const xiLian: Song = {
+export const xiLian: PublishedSong = {
   id: "x5l7m2c9",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "昔涟",
   subtitle: "张韶涵/HOYO-MiX",
   author: "-素衣莫起-",

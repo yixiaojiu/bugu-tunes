@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家星野苍岚（@canglan233）通过 GitHub Issue #19 投稿。 */
-export const kawaikuteGomen: Song = {
+export const kawaikuteGomen: PublishedSong = {
   id: "k3v8g4m6",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "这么可爱真是抱歉",
   subtitle: "可愛くてごめん · 星布谷地改编",
   author: "星野苍岚",

@@ -1,0 +1,533 @@
+import {
+  type AdminReviewRequest,
+  type AuthUser,
+  type LoginRequest,
+  normalizeOptionalEmail,
+  type RegisterRequest,
+  type SubmissionStatus,
+  type SubmitSongRequest,
+  validatePassword,
+  validateSubmissionSong,
+  validateUsername,
+} from "@bugu-tunes/shared";
+import { type Context, Hono } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { cors } from "hono/cors";
+import { buildSongsListCacheKey, type EdgeCache, getDefaultEdgeCache } from "./cache";
+import { generateSessionToken, hashPassword, sha256Hex, verifyPassword } from "./crypto";
+import type { Env } from "./env";
+import { notifySubmission } from "./feishu";
+import { CommunityRepository } from "./repository";
+import { verifyTurnstileToken } from "./turnstile";
+
+// 边缘、浏览器和页面内存共用同一个 Expires，命中缓存时不重新计时。
+const PUBLIC_CACHE_TTL_MS = 15 * 60 * 1000;
+const SESSION_COOKIE_NAME = "bugu_session";
+/** 非敏感登录标记 Cookie（非 HttpOnly），让前端跳过对未登录游客的 /auth/me 请求以省 Worker 额度。 */
+const SESSION_HINT_COOKIE_NAME = "bugu_logged_in";
+const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+const MAX_PENDING_SUBMISSIONS_PER_USER = 10;
+const MAX_LOGIN_FAILURES = 5;
+const LOGIN_LOCK_SECONDS = 15 * 60;
+
+async function parseJsonBody<T>(c: Context<{ Bindings: Env }>): Promise<T | null> {
+  try {
+    const body = await c.req.json();
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return null;
+    }
+    return body as T;
+  } catch {
+    return null;
+  }
+}
+
+function runBackground(c: Context<{ Bindings: Env }>, task: Promise<unknown>): Promise<void> {
+  try {
+    c.executionCtx.waitUntil(task);
+    return Promise.resolve();
+  } catch {
+    return task.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+}
+
+function matchesIfNoneMatch(headerValue: string | undefined, etag: string | null): boolean {
+  if (!headerValue || !etag) {
+    return false;
+  }
+  const normalizedTarget = etag.replace(/^W\//, "").trim();
+  return headerValue.split(",").some((part) => {
+    const token = part.trim();
+    return token === "*" || token.replace(/^W\//, "") === normalizedTarget;
+  });
+}
+
+function isHttpsRequest(c: Context<{ Bindings: Env }>): boolean {
+  return new URL(c.req.url).protocol === "https:";
+}
+
+export interface AppOptions {
+  fetchImpl?: typeof fetch;
+  now?: () => string;
+  /** 注入边缘缓存实现；默认在 Workers/Pages 运行时自动使用 caches.default。 */
+  cache?: EdgeCache | null;
+}
+
+export function createApp(options: AppOptions = {}) {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? (() => new Date().toISOString());
+  const resolveCache = () => (options.cache !== undefined ? options.cache : getDefaultEdgeCache());
+  const app = new Hono<{ Bindings: Env }>();
+
+  async function purgeSongsListCache(c: Context<{ Bindings: Env }>): Promise<void> {
+    const cache = resolveCache();
+    if (cache === null) {
+      return;
+    }
+    const origin = new URL(c.req.url).origin;
+    await cache.delete(buildSongsListCacheKey(origin));
+  }
+
+  async function issueSessionCookie(
+    c: Context<{ Bindings: Env }>,
+    repo: CommunityRepository,
+    userId: string,
+  ): Promise<void> {
+    const token = generateSessionToken();
+    const tokenHash = await sha256Hex(token);
+    const currentIso = now();
+    const expiresAt = new Date(
+      Date.parse(currentIso) + SESSION_MAX_AGE_SECONDS * 1000,
+    ).toISOString();
+
+    await repo.createSession({ tokenHash, userId, expiresAt, now: currentIso });
+    await runBackground(c, repo.deleteExpiredSessions(currentIso));
+    const secure = isHttpsRequest(c);
+    setCookie(c, SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "Lax",
+      secure,
+      path: "/",
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    });
+    setCookie(c, SESSION_HINT_COOKIE_NAME, "1", {
+      httpOnly: false,
+      sameSite: "Lax",
+      secure,
+      path: "/",
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    });
+  }
+
+  async function resolveCurrentUser(c: Context<{ Bindings: Env }>): Promise<AuthUser | null> {
+    const token = getCookie(c, SESSION_COOKIE_NAME)?.trim();
+    const user = token
+      ? await new CommunityRepository(c.env.DB).findUserBySessionTokenHash(
+          await sha256Hex(token),
+          now(),
+        )
+      : null;
+    if (user === null && getCookie(c, SESSION_HINT_COOKIE_NAME)) {
+      deleteCookie(c, SESSION_HINT_COOKIE_NAME, {
+        path: "/",
+        sameSite: "Lax",
+        secure: isHttpsRequest(c),
+      });
+    }
+    return user;
+  }
+
+  async function requireAuth(
+    c: Context<{ Bindings: Env }>,
+  ): Promise<{ user: AuthUser } | { response: Response }> {
+    const user = await resolveCurrentUser(c);
+    if (user === null) {
+      return { response: c.json({ error: "请先登录账号" }, 401) };
+    }
+    return { user };
+  }
+
+  async function requireAdmin(
+    c: Context<{ Bindings: Env }>,
+  ): Promise<{ user: AuthUser } | { response: Response }> {
+    const auth = await requireAuth(c);
+    if ("response" in auth) {
+      return auth;
+    }
+    if (auth.user.role !== "admin") {
+      return { response: c.json({ error: "当前账号没有管理员审核权限" }, 403) };
+    }
+    return auth;
+  }
+
+  app.use("/api/*", async (c, next) => {
+    const origin = c.req.header("Origin");
+    if (
+      origin &&
+      origin !== new URL(c.req.url).origin &&
+      !c.env.CORS_ORIGINS?.split(",").some((entry) => entry.trim() === origin)
+    ) {
+      return c.json({ error: "不允许该来源访问" }, 403);
+    }
+    await next();
+  });
+  app.use(
+    "/api/*",
+    cors({
+      origin: (origin) => origin,
+      allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+      allowHeaders: ["Content-Type", "If-None-Match"],
+      exposeHeaders: ["ETag", "X-Cache"],
+      credentials: true,
+      maxAge: 86_400,
+    }),
+  );
+
+  app.get("/api/v1/health", (c) => c.json({ ok: true }));
+
+  // --- 唯一公开读接口：返回全部已上架社区曲目（边缘缓存优先，写操作主动失效） ---
+
+  app.get("/api/v1/songs", async (c) => {
+    const cache = resolveCache();
+    const cacheKey = buildSongsListCacheKey(new URL(c.req.url).origin);
+    const ifNoneMatch = c.req.header("If-None-Match");
+
+    const cached = await cache?.match(cacheKey);
+    let response: Response;
+    if (cached) {
+      response = new Response(cached.body, cached);
+      response.headers.set("X-Cache", "HIT");
+    } else {
+      const songs = await new CommunityRepository(c.env.DB).listPublishedSongs();
+      const generatedAt = now();
+      // 仅对曲库内容算哈希，生成时间变化时仍可复用 ETag。
+      const etag = `"${(await sha256Hex(JSON.stringify(songs))).slice(0, 16)}"`;
+      response = Response.json(
+        { songs, generated_at: generatedAt },
+        {
+          headers: {
+            "Cache-Control": "public, must-revalidate",
+            Expires: new Date(Date.parse(generatedAt) + PUBLIC_CACHE_TTL_MS).toUTCString(),
+            ETag: etag,
+            "X-Cache": "MISS",
+          },
+        },
+      );
+      if (cache !== null) await runBackground(c, cache.put(cacheKey, response.clone()));
+    }
+    if (matchesIfNoneMatch(ifNoneMatch, response.headers.get("ETag"))) {
+      const headers = new Headers(response.headers);
+      headers.delete("Content-Length");
+      return new Response(null, { status: 304, headers });
+    }
+    return response;
+  });
+
+  // --- 创作者与管理员统一登录认证 ---
+
+  app.post("/api/v1/auth/register", async (c) => {
+    const body = await parseJsonBody<RegisterRequest>(c);
+    if (body === null) {
+      return c.json({ error: "请求体格式不正确" }, 400);
+    }
+
+    const turnstile = await verifyTurnstileToken(
+      c.env.TURNSTILE_SECRET_KEY,
+      body.turnstile_token,
+      c.req.header("CF-Connecting-IP") ?? null,
+      fetchImpl,
+    );
+    if (!turnstile.ok) {
+      return c.json({ error: turnstile.error }, 400);
+    }
+
+    let username: string;
+    let password: string;
+    let email: string | null;
+    try {
+      username = validateUsername(body.username);
+      password = validatePassword(body.password);
+      email = normalizeOptionalEmail(body.email);
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 400);
+    }
+
+    const repo = new CommunityRepository(c.env.DB);
+    const [existingByName, existingByEmail] = await Promise.all([
+      repo.findUserByUsername(username),
+      email === null ? null : repo.findUserByEmail(email),
+    ]);
+    if (existingByName !== null) {
+      return c.json({ error: "该用户名已被注册，请换一个或直接登录" }, 409);
+    }
+    if (existingByEmail !== null) {
+      return c.json({ error: "该邮箱已被注册，请直接登录" }, 409);
+    }
+
+    const passwordHash = await hashPassword(password);
+    const user = await repo.createUser({
+      username,
+      passwordHash,
+      email,
+      now: now(),
+    });
+    await issueSessionCookie(c, repo, user.id);
+
+    c.header("Cache-Control", "no-store");
+    return c.json({ user }, 201);
+  });
+
+  app.post("/api/v1/auth/login", async (c) => {
+    const body = await parseJsonBody<LoginRequest>(c);
+    if (body === null) {
+      return c.json({ error: "请求体格式不正确" }, 400);
+    }
+
+    const turnstile = await verifyTurnstileToken(
+      c.env.TURNSTILE_SECRET_KEY,
+      body.turnstile_token,
+      c.req.header("CF-Connecting-IP") ?? null,
+      fetchImpl,
+    );
+    if (!turnstile.ok) {
+      return c.json({ error: turnstile.error }, 400);
+    }
+
+    const identifier = typeof body.username === "string" ? body.username.trim() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (identifier === "" || password === "") {
+      return c.json({ error: "请输入用户名或邮箱和密码" }, 400);
+    }
+
+    const repo = new CommunityRepository(c.env.DB);
+    const userRow = await repo.findUserByLoginIdentifier(identifier);
+    const currentIso = now();
+    if (userRow === null) {
+      return c.json({ error: "用户名/邮箱或密码不正确" }, 401);
+    }
+    if (userRow.locked_until !== null && userRow.locked_until > currentIso) {
+      return c.json({ error: "密码错误次数过多，请 15 分钟后再试" }, 429);
+    }
+    if (!(await verifyPassword(password, userRow.password_hash))) {
+      const locked = await repo.recordFailedLogin({
+        userId: userRow.id,
+        now: currentIso,
+        maxFailures: MAX_LOGIN_FAILURES,
+        lockUntil: new Date(Date.parse(currentIso) + LOGIN_LOCK_SECONDS * 1000).toISOString(),
+      });
+      if (locked) {
+        return c.json({ error: "密码错误次数过多，请 15 分钟后再试" }, 429);
+      }
+      return c.json({ error: "用户名/邮箱或密码不正确" }, 401);
+    }
+
+    const user = await repo.resetLoginFailures(userRow.id, currentIso);
+    if (user === null) {
+      return c.json({ error: "密码错误次数过多，请 15 分钟后再试" }, 429);
+    }
+    await issueSessionCookie(c, repo, user.id);
+    c.header("Cache-Control", "no-store");
+    return c.json({ user });
+  });
+
+  app.post("/api/v1/auth/logout", async (c) => {
+    const token = getCookie(c, SESSION_COOKIE_NAME)?.trim();
+    if (token) {
+      const repo = new CommunityRepository(c.env.DB);
+      await repo.deleteSession(await sha256Hex(token));
+    }
+    const secure = isHttpsRequest(c);
+    deleteCookie(c, SESSION_COOKIE_NAME, {
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+      secure,
+    });
+    deleteCookie(c, SESSION_HINT_COOKIE_NAME, {
+      path: "/",
+      httpOnly: false,
+      sameSite: "Lax",
+      secure,
+    });
+    return c.json({ ok: true });
+  });
+
+  app.get("/api/v1/auth/me", async (c) => {
+    const user = await resolveCurrentUser(c);
+    c.header("Cache-Control", "no-store");
+    return c.json({ user });
+  });
+
+  // --- 创作者管理（需登录） ---
+
+  app.get("/api/v1/my/songs", async (c) => {
+    const auth = await requireAuth(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+    const repo = new CommunityRepository(c.env.DB);
+    const items = await repo.listCreatorSongs(auth.user.id);
+    c.header("Cache-Control", "no-store");
+    return c.json({ items });
+  });
+
+  async function submitSong(c: Context<{ Bindings: Env }>, songId: string | null) {
+    const auth = await requireAuth(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+
+    const body = await parseJsonBody<SubmitSongRequest>(c);
+    if (body === null || typeof body.song !== "object" || body.song === null) {
+      return c.json({ error: "请求体格式不正确，需要包含 song 对象" }, 400);
+    }
+
+    const turnstile = await verifyTurnstileToken(
+      c.env.TURNSTILE_SECRET_KEY,
+      body.turnstile_token,
+      c.req.header("CF-Connecting-IP") ?? null,
+      fetchImpl,
+    );
+    if (!turnstile.ok) {
+      return c.json({ error: turnstile.error }, 400);
+    }
+
+    let payload: ReturnType<typeof validateSubmissionSong>;
+    try {
+      payload = validateSubmissionSong(body.song);
+    } catch (error) {
+      return c.json({ error: (error as Error).message }, 400);
+    }
+
+    const repo = new CommunityRepository(c.env.DB);
+    const result = await repo.submitSong({
+      songId,
+      ownerUserId: auth.user.id,
+      payload,
+      now: now(),
+      maxPending: auth.user.role === "admin" ? null : MAX_PENDING_SUBMISSIONS_PER_USER,
+    });
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
+    const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
+    if (result.enteredPending && appId && appSecret && chatId) {
+      // 跨域开发时使用已通过上方来源校验的前端地址，同域请求直接使用站点地址。
+      const siteUrl = c.req.header("Origin") ?? c.req.url;
+      await runBackground(
+        c,
+        notifySubmission({ appId, appSecret, chatId }, result.submission, siteUrl, fetchImpl).catch(
+          () => console.error("飞书投稿通知请求失败", result.submission.id),
+        ),
+      );
+    }
+    return c.json({ submission: result.submission }, songId === null ? 201 : 200);
+  }
+
+  app.post("/api/v1/my/songs", (c) => submitSong(c, null));
+  app.put("/api/v1/my/songs/:id", (c) => submitSong(c, c.req.param("id")));
+
+  app.delete("/api/v1/my/songs/:id", async (c) => {
+    const auth = await requireAuth(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+
+    const songId = c.req.param("id");
+    const repo = new CommunityRepository(c.env.DB);
+    const result = await repo.takedownByOwner({
+      songId,
+      ownerUserId: auth.user.id,
+      now: now(),
+    });
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
+
+    if (result.unpublished) {
+      await purgeSongsListCache(c);
+    }
+    return c.json({ deleted: true, song_id: songId, unpublished: result.unpublished });
+  });
+
+  // --- 管理员审核与应急下架（需登录且 role=admin） ---
+
+  app.get("/api/v1/admin/submissions", async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+
+    const rawStatus = c.req.query("status") ?? "pending";
+    if (!["pending", "approved", "rejected", "all"].includes(rawStatus)) {
+      return c.json({ error: "status 参数仅支持 pending / approved / rejected / all" }, 400);
+    }
+
+    const repo = new CommunityRepository(c.env.DB);
+    const submissions = await repo.listSubmissionsForAdmin(rawStatus as SubmissionStatus | "all");
+    c.header("Cache-Control", "no-store");
+    return c.json({ submissions });
+  });
+
+  app.post("/api/v1/admin/submissions/:id/review", async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+
+    const body = await parseJsonBody<AdminReviewRequest>(c);
+    if (body === null || (body.decision !== "approve" && body.decision !== "reject")) {
+      return c.json({ error: "decision 必填，仅支持 approve 或 reject" }, 400);
+    }
+
+    let reviewNote: string | null = null;
+    if (body.review_note !== undefined) {
+      if (typeof body.review_note !== "string") {
+        return c.json({ error: "review_note 需要是字符串" }, 400);
+      }
+      const trimmed = body.review_note.trim();
+      if (trimmed.length > 200) {
+        return c.json({ error: "review_note 不能超过 200 个字符" }, 400);
+      }
+      reviewNote = trimmed === "" ? null : trimmed;
+    }
+
+    const repo = new CommunityRepository(c.env.DB);
+    const result = await repo.reviewSubmission({
+      submissionId: c.req.param("id"),
+      decision: body.decision,
+      reviewNote,
+      now: now(),
+    });
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
+
+    if (body.decision === "approve") {
+      await purgeSongsListCache(c);
+    }
+    return c.json({ submission: result.submission, song: result.song });
+  });
+
+  app.delete("/api/v1/admin/songs/:id", async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+
+    const songId = c.req.param("id");
+    const repo = new CommunityRepository(c.env.DB);
+    const deleted = await repo.takedownByAdmin(songId, now());
+    if (!deleted) {
+      return c.json({ error: "谱面不存在或已下架" }, 404);
+    }
+
+    await purgeSongsListCache(c);
+    return c.json({ deleted: true, song_id: songId });
+  });
+
+  return app;
+}

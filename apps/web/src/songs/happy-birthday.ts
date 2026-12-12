@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 Eirserss 通过 GitHub Issue #37 投稿。 */
-export const happyBirthday: Song = {
+export const happyBirthday: PublishedSong = {
   id: "h4p9b2d7",
+  published_at: "2026-12-11T15:19:16.000Z",
+  updated_at: "2026-12-11T15:19:16.000Z",
   title: "生日快乐歌",
   subtitle: "Happy Birthday to You · 作曲 Mildred J. Hill",
   author: "Eirserss",

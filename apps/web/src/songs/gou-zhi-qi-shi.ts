@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 only烟雨_ 投稿（Issue #27）。 */
-export const gouZhiQiShi: Song = {
+export const gouZhiQiShi: PublishedSong = {
   id: "g7z4q2s9",
+  published_at: "2026-12-10T17:02:46.000Z",
+  updated_at: "2026-12-10T17:02:46.000Z",
   title: "勾指起誓",
   subtitle: "ilem 原创曲 勾指起誓",
   author: "only烟雨_",

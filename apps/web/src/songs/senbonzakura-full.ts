@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家米糕MGGGG 投稿的完整版（前奏 + 主歌 + 副歌 + 间奏，以 278 BPM 单拍展开八分音符）。 */
-export const senbonzakuraFull: Song = {
+export const senbonzakuraFull: PublishedSong = {
   id: "m4g9s2k7",
+  published_at: "2026-12-10T15:12:32.000Z",
+  updated_at: "2026-12-10T15:12:32.000Z",
   title: "千本樱（完整版）",
   subtitle: "千本桜 · 初音未来 · 作曲 黒うさP",
   author: "米糕MGGGG",

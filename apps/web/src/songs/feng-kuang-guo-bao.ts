@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家星野苍岚通过 GitHub Issue #36 投稿。 */
-export const fengKuangGuoBao: Song = {
+export const fengKuangGuoBao: PublishedSong = {
   id: "f3k8g2b6",
+  published_at: "2026-12-11T15:19:16.000Z",
+  updated_at: "2026-12-11T15:19:16.000Z",
   title: "疯狂果宝·果宝特攻op（星布谷地）",
   subtitle: "来自原曲和网络整理",
   author: "星野苍岚",
