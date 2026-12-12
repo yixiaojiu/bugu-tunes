@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 NCHINO 通过 GitHub Issue #11 投稿。 */
-export const xiangYunDuan: Song = {
+export const xiangYunDuan: PublishedSong = {
   id: "n4x7y2d6",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "向云端",
   subtitle: "词曲：小霞 / 海洋Bo",
   author: "NCHINO",

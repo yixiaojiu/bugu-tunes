@@ -12,6 +12,69 @@ import {
 } from "@/features/community/api";
 import { removeSavedSong } from "@/features/library/saved-songs";
 
+const contacts = [
+  {
+    name: "在 GitHub 新建公开 Issue",
+    href: "https://github.com/yixiaojiu/bugu-tunes/issues/new",
+    icon: (
+      <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-current">
+        <path d="M12 1.5C6.2 1.5 1.5 6.2 1.5 12c0 4.64 3.01 8.58 7.18 9.97.53.1.72-.23.72-.51 0-.25-.01-.92-.01-1.8-2.92.63-3.54-1.41-3.54-1.41-.48-1.21-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.07 1.61 1.08 1.61 1.08.94 1.61 2.46 1.14 3.06.87.09-.68.37-1.14.67-1.41-2.33-.26-4.78-1.17-4.78-5.19 0-1.15.41-2.09 1.08-2.82-.11-.27-.47-1.33.1-2.78 0 0 .88-.28 2.89 1.08a10.03 10.03 0 0 1 5.26 0c2-1.36 2.88-1.08 2.88-1.08.57 1.45.21 2.51.1 2.78.67.73 1.08 1.67 1.08 2.82 0 4.03-2.46 4.92-4.8 5.18.38.33.71.97.71 1.95 0 1.41-.01 2.55-.01 2.89 0 .28.19.61.73.51A10.51 10.51 0 0 0 22.5 12C22.5 6.2 17.8 1.5 12 1.5Z" />
+      </svg>
+    ),
+  },
+  {
+    name: "B 站",
+    href: "https://space.bilibili.com/412686493",
+    icon: (
+      <svg
+        aria-hidden
+        viewBox="0 0 24 24"
+        className="size-5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      >
+        <rect x="3" y="6.5" width="18" height="14.5" rx="4" />
+        <path d="m7.5 2.5 3.5 4m5.5-4-3.5 4M9 12v2.5m6-2.5v2.5" />
+      </svg>
+    ),
+  },
+  {
+    name: "小红书",
+    href: "https://www.xiaohongshu.com/user/profile/64570d3d0000000010027733",
+    icon: (
+      <svg aria-hidden viewBox="0 0 32 32" className="size-5">
+        <rect width="32" height="32" rx="8" fill="#ff2442" />
+        <g
+          fill="none"
+          stroke="white"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M6.1 11.8v7q0 1.4-1.5 1.4M3.5 14l-1 4.3M8.8 14l1 4.3" />
+          <path d="m13.7 11.7-2 3h2.5l-2.6 3h2.7m-2.8 2.6 2.8-.6M16 12.8h4m-2 0v7m-2.6 0h5.2" />
+          <path d="M22.6 13h4.1q1 0 1 1v2.1m-6 0h7q1 0 1 1v2q0 1-1 1h-1.4M24.6 11.6v8.9" />
+        </g>
+        <circle cx="29.7" cy="12.5" r="1" fill="white" />
+      </svg>
+    ),
+  },
+  {
+    name: "X",
+    href: "https://x.com/yi_xiao_jiu",
+    icon: (
+      <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-current">
+        <path
+          fillRule="evenodd"
+          d="M18.9 2H22l-7.6 8.7L23.3 22h-7l-5.5-7.1L4.5 22H1.4l8-9.1L.9 2h7.2l5 6.5L18.9 2ZM17.5 20h1.8L7.1 3.9H5.2Z"
+        />
+      </svg>
+    ),
+  },
+];
+
 function getCreatorStatusBadge(item: CreatorSongItem): {
   label: string;
   className: string;
@@ -53,6 +116,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
   const [mineError, setMineError] = useState<string | null>(null);
   const mineRequest = useRef(0);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedSongId, setCopiedSongId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [pendingDelete, setPendingDelete] = useState<{
@@ -66,6 +130,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
     async (force = false) => {
       const request = ++mineRequest.current;
       setMySongs(null);
+      setCopiedSongId(null);
       setMineError(null);
       try {
         const items = await fetchMySongs(user.id, { force });
@@ -174,7 +239,27 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                       {badge.label}
                     </span>
                   </div>
-                  <p className="mt-1 font-mono text-xs text-ink/45">ID: {item.song_id}</p>
+                  {item.latest_submission?.status === "pending" ? (
+                    <button
+                      type="button"
+                      title="复制曲名和谱面 ID"
+                      aria-label={`复制《${displayTitle}》和谱面 ID ${item.song_id}`}
+                      className="mt-1 flex items-center gap-1.5 font-mono text-xs text-ink/60 hover:text-ink"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(
+                          `《${displayTitle}》\n谱面 ID ${item.song_id}`,
+                        );
+                        setCopiedSongId(item.song_id);
+                      }}
+                    >
+                      ID: {item.song_id}
+                      <span className="font-sans" aria-live="polite">
+                        {copiedSongId === item.song_id ? "已复制" : "复制"}
+                      </span>
+                    </button>
+                  ) : (
+                    <p className="mt-1 font-mono text-xs text-ink/45">ID: {item.song_id}</p>
+                  )}
 
                   {reviewNote !== null && (
                     <p className="mt-2 rounded-xl bg-cream/80 px-3 py-1.5 text-xs font-bold text-ink/70">
@@ -215,6 +300,24 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                 </div>
               );
             })}
+          </div>
+        )}
+        {mySongs?.some((item) => item.latest_submission?.status === "pending") && (
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2 min-[360px]:gap-2.5">
+            <span className="mr-1 text-sm font-bold text-ink/75">催站长审核</span>
+            {contacts.map(({ name, href, icon }) => (
+              <a
+                key={href}
+                href={href}
+                aria-label={name}
+                title={name}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="grid h-9 w-11 place-items-center rounded-full bg-white/65 text-[#29252e] ring-1 ring-white/80 transition hover:-translate-y-0.5 hover:bg-white active:translate-y-0 sm:h-8 sm:w-10"
+              >
+                {icon}
+              </a>
+            ))}
           </div>
         )}
       </section>

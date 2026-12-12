@@ -1,3 +1,8 @@
 # 复制本文件为 .dev.vars（已加入 .gitignore）即可本地启动 wrangler dev
 # 留空则在本地开发时跳过 Turnstile 校验；线上部署按需设置
 TURNSTILE_SECRET_KEY=
+
+# 飞书自建应用的投稿通知，三项一起填写后会向指定群发送消息
+FEISHU_APP_ID=
+FEISHU_APP_SECRET=
+FEISHU_CHAT_ID=

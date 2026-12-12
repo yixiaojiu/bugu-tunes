@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -13,18 +13,25 @@ import { fetchCommunitySongs, isCommunityApiEnabled } from "@/features/community
 import { INSTRUMENT_GUIDE_LIST, type InstrumentId } from "@/features/guide/guides";
 import { SongCard } from "@/features/sheet/song-card";
 import { RecentSongs } from "./recent-songs";
-import { songSummary, type SongSummary } from "./saved-songs";
-import { DIFFICULTIES, searchSongs } from "./song-search";
+import { type PublishedSongSummary, songSummary, type SongSummary } from "./saved-songs";
+import {
+  DIFFICULTIES,
+  dailySongOrder,
+  LATEST_COUNT,
+  mergeSongs,
+  PREVIEW_SIZE,
+  searchSongs,
+} from "./song-search";
 
 const SOURCES: Record<string, string> = {
   all: "全部来源",
-  builtin: "内置曲库",
-  community: "玩家投稿",
+  bugu: "布谷整理",
+  player: "玩家投稿",
 };
 const FILTER_CLASS =
   "max-w-26 bg-white/70 ring-1 ring-white hover:bg-white data-[state=open]:bg-white min-[390px]:max-w-32";
 
-export function SongLibrary({ builtins }: { builtins: SongSummary[] }) {
+export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary[] }) {
   const apiEnabled = isCommunityApiEnabled();
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("all");
@@ -32,78 +39,51 @@ export function SongLibrary({ builtins }: { builtins: SongSummary[] }) {
   const [tag, setTag] = useState("");
   const [instrument, setInstrument] = useState<InstrumentId>();
   const [expanded, setExpanded] = useState(false);
-  const [community, setCommunity] = useState<SongSummary[] | null>(null);
+  const [community, setCommunity] = useState<PublishedSongSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const latest = useRef<HTMLElement>(null);
+  const [day, setDay] = useState(0);
+
+  // 静态导出的页面在浏览器中按北京时间确定当天的展示顺序，浏览期间不重排。
+  useLayoutEffect(() => {
+    setDay(Math.floor((Date.now() + 8 * 60 * 60 * 1000) / 86_400_000));
+  }, []);
 
   const searching = Boolean(query.trim() || difficulty || tag || instrument || source !== "all");
-  const includeCommunity = apiEnabled && source !== "builtin";
+  const includeCommunity = apiEnabled && source !== "bugu";
 
-  const loadCommunity = useCallback(async () => {
-    setError(null);
-    try {
-      const songs = await fetchCommunitySongs();
-      const ids = new Set(builtins.map((song) => song.id));
-      setCommunity(songs.filter((song) => !ids.has(song.id)).map(songSummary));
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }, [builtins]);
-
-  // 浏览首页时等「最新投稿」进入视口。搜索只在首次需要投稿时加载，后续按键全部在本地处理。
+  // 首页混排需要站内投稿，后台标签页等到可见再加载。搜索和轮换只读已加载的数据。
   useEffect(() => {
     if (!includeCommunity || community !== null || error !== null) return;
-    if (searching) {
+    async function loadCommunity() {
+      try {
+        const songs = await fetchCommunitySongs();
+        setCommunity(songs.map((song) => songSummary({ ...song, source: "player" })));
+      } catch (err) {
+        setError((err as Error).message);
+      }
+    }
+    if (!document.hidden) {
       void loadCommunity();
       return;
     }
+    document.addEventListener("visibilitychange", loadCommunity, { once: true });
+    return () => document.removeEventListener("visibilitychange", loadCommunity);
+  }, [includeCommunity, community, error]);
 
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !document.hidden) {
-        stop();
-        void loadCommunity();
-      }
-    });
-    function observeVisibleTab() {
-      if (document.hidden) observer.disconnect();
-      else observer.observe(latest.current!);
-    }
-    function stop() {
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", observeVisibleTab);
-    }
-    observeVisibleTab();
-    document.addEventListener("visibilitychange", observeVisibleTab);
-    return stop;
-  }, [includeCommunity, community, error, searching, loadCommunity]);
-
-  const songs = useMemo(() => builtins.concat(community ?? []), [builtins, community]);
+  const songs = useMemo(() => mergeSongs(staticSongs, community), [staticSongs, community]);
   const tags = useMemo(
     () => Array.from(new Set(songs.flatMap((song) => song.tags ?? []))),
     [songs],
   );
   const results = searching
-    ? searchSongs(
-        source === "builtin" ? builtins : source === "community" ? (community ?? []) : songs,
-        query,
-        { difficulty, tag, instrument },
-      )
-    : builtins;
+    ? searchSongs(songs, query, {
+        source: source === "all" ? undefined : source,
+        difficulty,
+        tag,
+        instrument,
+      })
+    : dailySongOrder(songs, day);
   const waiting = includeCommunity && community === null;
-  const status =
-    waiting &&
-    (error === null ? (
-      <p role="status" className="py-4 text-center text-sm font-bold text-ink/65">
-        正在加载玩家投稿…
-      </p>
-    ) : (
-      <p role="alert" className="py-4 text-center text-sm font-bold text-[#aa2852]">
-        玩家投稿加载失败，{error}
-        <button className="ml-3 underline" onClick={() => setError(null)}>
-          重试
-        </button>
-      </p>
-    ));
 
   return (
     <>
@@ -130,24 +110,22 @@ export function SongLibrary({ builtins }: { builtins: SongSummary[] }) {
             title="搜索曲名、作者、出处或标签"
             className="min-w-0 flex-1 bg-transparent px-3 py-2 text-base font-bold placeholder:text-ink/55 max-sm:placeholder:text-sm focus-visible:outline-none!"
           />
-          {apiEnabled && (
-            <Select value={source} onValueChange={setSource}>
-              <span aria-hidden className="h-6 w-px shrink-0 bg-ink/15 sm:mr-1" />
-              <SelectTrigger
-                aria-label="曲谱来源"
-                className="-mr-2 hover:bg-cream data-[state=open]:bg-cream"
-              >
-                <SelectValue>{SOURCES[source]}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {Object.entries(SOURCES).map(([value, label]) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
+          <Select value={source} onValueChange={setSource}>
+            <span aria-hidden className="h-6 w-px shrink-0 bg-ink/15 sm:mr-1" />
+            <SelectTrigger
+              aria-label="曲谱来源"
+              className="-mr-2 hover:bg-cream data-[state=open]:bg-cream"
+            >
+              <SelectValue>{SOURCES[source]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(SOURCES).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
           <div className="flex rounded-full bg-white/60 p-1 text-sm font-black ring-1 ring-white">
@@ -202,13 +180,13 @@ export function SongLibrary({ builtins }: { builtins: SongSummary[] }) {
       <section>
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-xl font-black">
-            {searching ? "搜索结果" : "内置曲库"}
-            {(!searching || !waiting) && (
+            {searching ? "搜索结果" : "曲库"}
+            {(!waiting || error === null) && (
               <span
                 aria-live="polite"
                 className="rounded-full bg-white/60 px-2.5 py-1 text-xs text-ink/70"
               >
-                {results.length} 首
+                {waiting ? "加载站内投稿…" : `${results.length} 首`}
               </span>
             )}
           </h2>
@@ -226,25 +204,34 @@ export function SongLibrary({ builtins }: { builtins: SongSummary[] }) {
               清空筛选
             </button>
           ) : (
-            <Link
-              href={apiEnabled ? "/create" : "/import#contribute"}
-              className="text-sm font-bold text-ink/70 hover:text-ink"
-            >
-              投稿谱面 →
-            </Link>
+            apiEnabled && (
+              <Link href="/create" className="text-sm font-bold text-ink/70 hover:text-ink">
+                投稿谱面 →
+              </Link>
+            )
           )}
         </div>
-        {searching && status}
+        {waiting && error !== null && (
+          <p role="alert" className="mb-4 text-center text-sm font-bold text-[#aa2852]">
+            站内投稿加载失败，{error}
+            <button className="ml-3 underline" onClick={() => setError(null)}>
+              重试
+            </button>
+          </p>
+        )}
         {results.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {(searching || expanded ? results : results.slice(0, 12)).map((song, index) => (
-              <SongCard
-                key={song.id}
-                song={song}
-                index={index}
-                prefetch={!searching && index === 0}
-              />
-            ))}
+            {(searching || expanded ? results : results.slice(0, PREVIEW_SIZE)).map(
+              (song, index) => (
+                <SongCard
+                  key={song.id}
+                  song={song}
+                  index={index}
+                  latest={!searching && !waiting && index < LATEST_COUNT}
+                  prefetch={!searching && !waiting && index === 0}
+                />
+              ),
+            )}
           </div>
         )}
         {searching && !waiting && !results.length && (
@@ -252,50 +239,18 @@ export function SongLibrary({ builtins }: { builtins: SongSummary[] }) {
             没有找到匹配的曲谱，试试其他关键词或放宽筛选条件。
           </p>
         )}
-        {!searching && builtins.length > 12 && (
+        {!searching && results.length > PREVIEW_SIZE && (
           <button
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
             className="mx-auto mt-5 block rounded-full bg-white/75 px-5 py-2 text-sm font-black text-ink/80 transition hover:bg-white"
           >
-            {expanded ? "收起曲库 ↑" : `展开全部 ${builtins.length} 首 ↓`}
+            {expanded ? "收起曲库 ↑" : waiting ? "展开曲库 ↓" : `展开全部 ${results.length} 首 ↓`}
           </button>
         )}
       </section>
 
-      {!searching && apiEnabled && (
-        <section ref={latest} className="mt-10">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="text-xl font-black">最新投稿</h2>
-            {community !== null && community.length > 6 && (
-              <button
-                className="text-sm font-bold text-ink/70 hover:text-ink"
-                onClick={() => {
-                  setSource("community");
-                  window.scrollTo(0, 0);
-                }}
-              >
-                全部投稿 · {community.length} 首 →
-              </button>
-            )}
-          </div>
-          {status}
-          {community?.length === 0 && (
-            <div className="rounded-3xl bg-white/60 p-6 text-center text-sm font-bold text-ink/65">
-              还没有公开的玩家投稿。
-              <Link href="/create" className="text-[#ac5124]">
-                来写第一首 →
-              </Link>
-            </div>
-          )}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {community?.slice(0, 6).map((song, index) => (
-              <SongCard key={song.id} song={song} index={index + 2} />
-            ))}
-          </div>
-        </section>
-      )}
       {!searching && <RecentSongs />}
     </>
   );

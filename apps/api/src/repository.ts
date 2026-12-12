@@ -384,7 +384,7 @@ export class CommunityRepository {
     now: string;
     maxPending: number | null;
   }): Promise<
-    | { ok: true; submission: SubmissionRecord }
+    | { ok: true; submission: SubmissionRecord; enteredPending: boolean }
     | { ok: false; status: 403 | 404 | 409 | 429; error: string }
   > {
     const { ownerUserId, payload, now, maxPending } = params;
@@ -399,7 +399,10 @@ export class CommunityRepository {
     }
 
     const songId = params.songId ?? (await this.allocateUniqueSongId());
-    // 同一条 SQL 中检查下架状态和其他待审曲数。每次改稿更换审核 ID，旧页面无法批准新内容。
+    // 新入队和覆盖待审稿分别绑定不同的审核 ID。根据 RETURNING 判断实际写入分支，
+    // 并发改稿时只有插入者需要发通知，旧页面也无法批准新内容。
+    const insertId = generateSubmissionId();
+    const replacementId = generateSubmissionId();
     const row = await this.db
       .prepare(
         `INSERT INTO song_submissions (
@@ -412,7 +415,7 @@ export class CommunityRepository {
            AND (? IS NULL OR (SELECT COUNT(*) FROM song_submissions
              WHERE owner_user_id = ? AND status = 'pending' AND song_id <> ?) < ?)
          ON CONFLICT(song_id) WHERE status = 'pending' DO UPDATE SET
-           id = excluded.id, instrument = excluded.instrument, title = excluded.title,
+           id = ?, instrument = excluded.instrument, title = excluded.title,
            subtitle = excluded.subtitle, author = excluded.author, author_url = excluded.author_url,
            notes = excluded.notes, tags_json = excluded.tags_json, difficulty = excluded.difficulty,
            bpm = excluded.bpm, sheet = excluded.sheet, created_at = excluded.created_at
@@ -420,7 +423,7 @@ export class CommunityRepository {
          RETURNING *`,
       )
       .bind(
-        generateSubmissionId(),
+        insertId,
         songId,
         ownerUserId,
         songId,
@@ -440,11 +443,12 @@ export class CommunityRepository {
         ownerUserId,
         songId,
         maxPending,
+        replacementId,
       )
       .first<SubmissionRow>();
 
     if (row !== null) {
-      return { ok: true, submission: rowToSubmission(row) };
+      return { ok: true, submission: rowToSubmission(row), enteredPending: row.id === insertId };
     }
     if (
       params.songId !== null &&

@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 024773 通过 GitHub Issue #15 投稿。 */
-export const twoTigers: Song = {
+export const twoTigers: PublishedSong = {
   id: "l2z9h5t3",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "两只老虎",
   subtitle: "Frère Jacques · 法国童谣",
   author: "024773",

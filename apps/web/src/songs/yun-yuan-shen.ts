@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 JADEIIIlll 通过 GitHub Issue #44 投稿，Issue #46 更新为完整精修版。 */
-export const yunYuanShen: Song = {
+export const yunYuanShen: PublishedSong = {
   id: "y4u8s2n6",
+  published_at: "2026-12-12T03:37:14.000Z",
+  updated_at: "2026-12-12T06:02:07.000Z",
   title: "云·原神",
   subtitle: "《云·原神》动画短片 · HOYO-MIX",
   author: "JADEIIIlll",

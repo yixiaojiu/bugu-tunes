@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 zhaoxiangji233 通过 GitHub Issue #24 投稿。 */
-export const outerWildsTheme: Song = {
+export const outerWildsTheme: PublishedSong = {
   id: "w7d4o9m2",
+  published_at: "2026-12-10T15:03:28.000Z",
+  updated_at: "2026-12-10T15:03:28.000Z",
   title: "星际拓荒主题曲",
   subtitle: "Outer Wilds Main Theme · 《星际拓荒》",
   author: "zhaoxiangji233",

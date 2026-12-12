@@ -7,7 +7,6 @@ import { useEffect, useState } from 'react';
 import { StarIcon } from '@/components/decorations';
 import { findCommunitySongById, isCommunityApiEnabled, useCurrentUser } from '@/features/community/api';
 import { DEFAULT_INSTRUMENT, INSTRUMENT_GUIDES, LAST_SONG_URL_STORAGE_KEY } from '@/features/guide/guides';
-import { buildSubmitSongIssueUrl } from '@/features/import/contribute';
 import { DeleteImportedSongButton } from '@/features/import/delete-imported-song-button';
 import { loadImportedSongs } from '@/features/import/imported-songs';
 import { FavoriteButton } from '@/features/library/favorite-button';
@@ -133,7 +132,7 @@ export function SongDetail() {
               >
                 ✎ 编辑
               </Link>
-              {apiEnabled ? (
+              {apiEnabled && (
                 <Link
                   href={`/create?id=${importedSong.id}`}
                   prefetch={false}
@@ -141,15 +140,6 @@ export function SongDetail() {
                 >
                   投稿到公共曲库 →
                 </Link>
-              ) : (
-                <a
-                  href={buildSubmitSongIssueUrl(importedSong)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#d46f38] ring-1 ring-peach/60 transition hover:bg-peach hover:text-white"
-                >
-                  投稿到曲库 ↗
-                </a>
               )}
               <DeleteImportedSongButton song={importedSong} onDeleted={() => router.replace('/my?tab=local')} />
             </div>
@@ -178,7 +168,9 @@ export function SongDetail() {
           {importedSong !== undefined && (
             <span className="rounded-full bg-lilac/30 px-2.5 py-0.5 text-ink/70">本机谱面 · 仅存在本设备浏览器</span>
           )}
-          {isCommunitySong && <span className="rounded-full bg-[#dff5e8] px-2.5 py-0.5 text-[#1f7a4c]">玩家投稿</span>}
+          {(isCommunitySong || builtinSong?.source === 'player') && (
+            <span className="rounded-full bg-[#dff5e8] px-2.5 py-0.5 text-[#1f7a4c]">玩家投稿</span>
+          )}
           {song.tags?.map(tag => (
             <span key={tag} className="rounded-full bg-white/70 px-2.5 py-0.5 text-ink/70">
               {tag}
@@ -188,7 +180,7 @@ export function SongDetail() {
             {song.bpm} BPM · {sheet.bars.length} 小节 · {sheet.notes.length} 个音
             {song.author !== undefined && (
               <>
-                {' · 整理：'}
+                {builtinSong?.source === 'player' ? ' · 投稿：' : ' · 整理：'}
                 {song.author_url !== undefined && isHttpUrl(song.author_url) ? (
                   <a
                     href={song.author_url}

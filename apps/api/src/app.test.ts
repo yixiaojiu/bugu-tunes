@@ -545,6 +545,133 @@ describe('bugu-tunes community API (账号登录版)', () => {
     expect(lockedGoodPass.status).toBe(429);
   });
 
+  it('仅新入队时发飞书卡片，改稿不重复通知，驳回重投和过审后修订会再次通知', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ code: 0, access_token: 'test-token', expires_in: 7200 }))
+      .mockImplementation(async () => Response.json({ code: 0 }));
+    const { app, env } = setup({
+      FEISHU_APP_ID: 'cli_test',
+      FEISHU_APP_SECRET: 'test-secret',
+      FEISHU_CHAT_ID: 'oc_test',
+    }, fetchImpl);
+    const { cookie } = await jsonRequest<AuthResponse>(app, env, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username: '提醒测试', password: 'password123' }),
+    });
+    const path = '/api/v1/my/songs';
+    const body = JSON.stringify({ song: SAMPLE_SONG });
+    await jsonRequest(app, env, '/api/v1/songs');
+    await jsonRequest(app, env, path, { method: 'POST', body: '{}' }, cookie);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    const created = await jsonRequest<SubmitSongResponse>(app, env, path, {
+      method: 'POST',
+      headers: { Origin: 'http://localhost:3721' },
+      body,
+    }, cookie);
+    expect(created.status).toBe(201);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const [tokenRequest, messageRequest] = fetchImpl.mock.calls;
+    expect(tokenRequest[0]).toBe('https://accounts.feishu.cn/oauth/v3/token');
+    expect(Object.fromEntries(tokenRequest[1]?.body as URLSearchParams)).toEqual({
+      client_id: 'cli_test',
+      client_secret: 'test-secret',
+      grant_type: 'client_credentials',
+      scope: 'im:message:send_as_bot',
+    });
+    expect(messageRequest[0]).toBe('https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id');
+    expect(messageRequest[1]?.headers).toMatchObject({ Authorization: 'Bearer test-token' });
+    const message = JSON.parse(messageRequest[1]?.body as string);
+    expect(message).toMatchObject({
+      receive_id: 'oc_test',
+      msg_type: 'interactive',
+      uuid: created.data.submission.id,
+    });
+    const card = JSON.parse(message.content);
+    expect(card.header.title.content).toContain('新投稿');
+    expect(card.body.elements[0].text.tag).toBe('plain_text');
+    expect(card.body.elements[0].text.content).toContain(SAMPLE_SONG.title);
+    expect(card.body.elements[0].text.content).toContain('进阶');
+    expect(card.body.elements[1].behaviors[0].default_url).toBe('http://localhost:3721/admin');
+    expect(message.content).not.toContain('提醒测试');
+    expect(message.content).not.toContain(created.data.submission.payload.sheet);
+    expect(message.content).not.toContain('test-secret');
+
+    const repo = new CommunityRepository(env.DB);
+    const edit = () => jsonRequest<SubmitSongResponse>(
+      app, env, `${path}/${created.data.submission.song_id}`, { method: 'PUT', body }, cookie,
+    );
+    const edited = await edit();
+    expect(edited.data.submission.id).not.toBe(created.data.submission.id);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    await repo.reviewSubmission({
+      submissionId: edited.data.submission.id, decision: 'reject', reviewNote: null, now: new Date().toISOString(),
+    });
+    const resubmitted = await edit();
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetchImpl.mock.calls[2][1]?.body as string).uuid).toBe(resubmitted.data.submission.id);
+    await repo.reviewSubmission({
+      submissionId: resubmitted.data.submission.id, decision: 'approve', reviewNote: null, now: new Date().toISOString(),
+    });
+    const revisions = await Promise.all([edit(), edit()]);
+    expect(revisions.map(r => r.status)).toEqual([200, 200]);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(fetchImpl.mock.calls[3][1]?.body).toContain('修订待审核');
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 7_200_000);
+    try {
+      fetchImpl.mockResolvedValueOnce(Response.json({ code: 0, access_token: 'renewed', expires_in: 7200 }));
+      const origin = 'https://bugu-tunes.yixiaojiu.top';
+      await jsonRequest(app, env, origin + path, { method: 'POST', body }, cookie);
+      expect(fetchImpl).toHaveBeenCalledTimes(6);
+      expect(fetchImpl.mock.calls[4][0]).toBe(tokenRequest[0]);
+      const refreshed = fetchImpl.mock.calls[5][1];
+      expect(refreshed?.headers).toMatchObject({ Authorization: 'Bearer renewed' });
+      expect(refreshed?.body).toContain(origin + '/admin');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('不配置飞书时没有外部请求，令牌或消息失败也不会影响投稿', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ code: 20063 }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ code: 0, access_token: 'fake-token', expires_in: 7200 }))
+      .mockResolvedValueOnce(Response.json({ code: 230002 }))
+      .mockRejectedValueOnce(new Error('模拟网络错误'));
+    const { app, env } = setup({}, fetchImpl);
+    const { cookie } = await jsonRequest<AuthResponse>(app, env, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username: '失败测试', password: 'password123' }),
+    });
+    const waitUntil = vi.fn<(task: Promise<unknown>) => void>();
+    const submit = () => app.request('/api/v1/my/songs', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: JSON.stringify({ song: SAMPLE_SONG }),
+    }, env, { waitUntil, passThroughOnException: vi.fn(), props: {} });
+    expect((await submit()).status).toBe(201);
+    expect(waitUntil).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    env.FEISHU_APP_ID = 'cli_failure';
+    env.FEISHU_APP_SECRET = 'fake-secret';
+    env.FEISHU_CHAT_ID = 'oc_failure';
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 3; i++) {
+        expect((await submit()).status).toBe(201);
+        await waitUntil.mock.calls[i][0];
+      }
+      expect(waitUntil).toHaveBeenCalledTimes(3);
+      expect(fetchImpl).toHaveBeenCalledTimes(4);
+      expect(log).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/fake-secret|fake-token/);
+      expect(await new CommunityRepository(env.DB).listSubmissionsForAdmin('pending')).toHaveLength(4);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('普通账号最多同时保留 10 条待审核投稿，原地修改草稿不重复计数', async () => {
     const { app, env } = setup();
     const user = await jsonRequest<AuthResponse>(app, env, '/api/v1/auth/register', {

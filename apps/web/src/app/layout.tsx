@@ -57,11 +57,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" className={nunito.variable}>
-      <body className="font-sans antialiased">
+      <body className="flex flex-col font-sans antialiased">
         <Sparkles />
         <Bunting />
-        {children}
-        <footer className="px-4 pt-6 pb-10 text-center text-xs text-ink/50">
+        <div className="grow">{children}</div>
+        <footer className="px-3 pt-8 pb-6 text-center text-xs text-balance text-ink/50">
           玩家自制的非官方琴谱站，与星布谷地及米哈游无关。
           <br />
           曲谱为简化改编的旋律，原曲版权归原作者所有，仅供交流学习。

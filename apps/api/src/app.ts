@@ -16,6 +16,7 @@ import { cors } from "hono/cors";
 import { buildSongsListCacheKey, type EdgeCache, getDefaultEdgeCache } from "./cache";
 import { generateSessionToken, hashPassword, sha256Hex, verifyPassword } from "./crypto";
 import type { Env } from "./env";
+import { notifySubmission } from "./feishu";
 import { CommunityRepository } from "./repository";
 import { verifyTurnstileToken } from "./turnstile";
 
@@ -411,6 +412,17 @@ export function createApp(options: AppOptions = {}) {
     });
     if (!result.ok) {
       return c.json({ error: result.error }, result.status);
+    }
+    const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
+    if (result.enteredPending && appId && appSecret && chatId) {
+      // 跨域开发时使用已通过上方来源校验的前端地址，同域请求直接使用站点地址。
+      const siteUrl = c.req.header("Origin") ?? c.req.url;
+      await runBackground(
+        c,
+        notifySubmission({ appId, appSecret, chatId }, result.submission, siteUrl, fetchImpl).catch(
+          () => console.error("飞书投稿通知请求失败", result.submission.id),
+        ),
+      );
     }
     return c.json({ submission: result.submission }, songId === null ? 201 : 200);
   }

@@ -1,7 +1,9 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
-export const maryLamb: Song = {
+export const maryLamb: PublishedSong = {
   id: "34pufv2h",
+  published_at: "2026-12-06T12:26:08.000Z",
+  updated_at: "2026-12-06T12:26:08.000Z",
   title: "玛丽的小羊",
   subtitle: "メリーさんのひつじ · 美国童谣",
   author: "布谷琴谱",

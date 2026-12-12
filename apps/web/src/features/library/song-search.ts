@@ -1,18 +1,52 @@
 import { DEFAULT_INSTRUMENT, INSTRUMENT_GUIDES, type InstrumentId } from "@/features/guide/guides";
-import type { SongSummary } from "./saved-songs";
+import type { PublishedSongSummary, SongSummary } from "./saved-songs";
 
 export const DIFFICULTIES = { 1: "入门", 2: "进阶", 3: "挑战" } as const;
+
+export const LATEST_COUNT = 3;
+export const PREVIEW_SIZE = LATEST_COUNT + 9;
+
+/** 同 ID 时与谱面页一样保留静态版本。按首次上架时间倒序，同一批上架的按 ID 升序。 */
+export function mergeSongs(
+  staticSongs: PublishedSongSummary[],
+  community: PublishedSongSummary[] | null,
+): PublishedSongSummary[] {
+  const songs = [...staticSongs];
+  if (community !== null) {
+    const ids = new Set(staticSongs.map((song) => song.id));
+    for (const song of community) {
+      if (!ids.has(song.id)) songs.push(song);
+    }
+  }
+  return songs.sort(
+    (a, b) => b.published_at.localeCompare(a.published_at) || a.id.localeCompare(b.id),
+  );
+}
+
+/** 保留最新上架的三首。其余按曲目 ID 打散收录批次，每天轮换九首。 */
+export function dailySongOrder(songs: SongSummary[], day: number): SongSummary[] {
+  if (songs.length <= PREVIEW_SIZE) return songs;
+  const pool = songs.slice(LATEST_COUNT).sort((a, b) => a.id.localeCompare(b.id));
+  const start = (day * (PREVIEW_SIZE - LATEST_COUNT)) % pool.length;
+  return songs.slice(0, LATEST_COUNT).concat(pool.slice(start), pool.slice(0, start));
+}
 
 export function searchSongs(
   songs: SongSummary[],
   query: string,
-  filters: { difficulty?: SongSummary["difficulty"]; tag?: string; instrument?: InstrumentId },
+  filters: {
+    source?: string;
+    difficulty?: SongSummary["difficulty"];
+    tag?: string;
+    instrument?: InstrumentId;
+  },
 ): SongSummary[] {
   const text = query.trim().toLowerCase();
   const keywords = text.split(/\s+/);
   const matches: { song: SongSummary; rank: number }[] = [];
 
   for (const song of songs) {
+    if (filters.source && song.source !== filters.source) continue;
     const instrument = song.instrument ?? DEFAULT_INSTRUMENT;
     if (filters.instrument && instrument !== filters.instrument) continue;
     if (filters.difficulty && song.difficulty !== filters.difficulty) continue;

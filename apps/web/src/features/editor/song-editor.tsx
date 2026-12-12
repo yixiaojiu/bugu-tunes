@@ -504,7 +504,7 @@ export function SongEditor() {
                   setBpmText(event.target.value);
                   setSubmitError(null);
                 }}
-                className={`${INPUT_CLASS} w-24 shrink-0 tabular-nums`}
+                className={`${INPUT_CLASS} max-w-24 shrink-0 tabular-nums`}
               />
               <div className="flex flex-wrap gap-1">
                 {BPM_PRESETS.map((preset) => (
@@ -893,10 +893,9 @@ export function SongEditor() {
         <h3 className="text-xl font-black">
           {submittedReceipt?.mode === "update" ? "修订已提交审核" : "投稿已提交审核"}
         </h3>
-        <p className="mt-2 text-sm font-semibold text-ink/65">
-          「{submittedReceipt?.title}」已进入审核队列。通过后，首页「最新投稿」可能需要{" "}
-          {PUBLIC_CACHE_MINUTES}
-          分钟才会更新。你可以在「我的投稿」刷新审核状态、提交修订或下架。
+        <p className="mt-2 text-sm font-semibold text-ink/65 wrap-anywhere">
+          《{submittedReceipt?.title}》已进入审核队列。你可以在「我的投稿」查看进度。
+          审核通过后，曲库更新可能需要 {PUBLIC_CACHE_MINUTES} 分钟。
         </p>
         <div className="mt-5 flex justify-center gap-2">
           <button

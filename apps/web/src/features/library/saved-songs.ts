@@ -1,14 +1,22 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong, Song } from "@/features/sheet/notation";
+import type { SongSource } from "@/songs/song-list";
 
 export type SongSummary = Pick<
   Song,
   "id" | "title" | "subtitle" | "author" | "instrument" | "difficulty" | "tags" | "bpm"
-> & { owner_username?: string };
+> & { owner_username?: string; source?: SongSource };
 
-// 只保留卡片和搜索需要的字段。打开谱面时仍按 id 查找，已下架的投稿不会从收藏中播放。
-export function songSummary(song: SongSummary): SongSummary {
-  const { id, title, subtitle, author, instrument, difficulty, tags, bpm, owner_username } = song;
-  return { id, title, subtitle, author, instrument, difficulty, tags, bpm, owner_username };
+export type PublishedSongSummary = SongSummary & Pick<PublishedSong, "published_at" | "updated_at">;
+
+export function songSummary(song: PublishedSongSummary): PublishedSongSummary {
+  return { ...cardSummary(song), published_at: song.published_at, updated_at: song.updated_at };
+}
+
+// 收藏和最近练习只存卡片字段，打开谱面时仍按 id 查找。
+function cardSummary(song: SongSummary): SongSummary {
+  const { id, title, subtitle, author, instrument, difficulty, tags, bpm, owner_username, source } =
+    song;
+  return { id, title, subtitle, author, instrument, difficulty, tags, bpm, owner_username, source };
 }
 
 const FAVORITES_KEY = "bugu-tunes:favorites";
@@ -44,7 +52,7 @@ function writeFavorites(songs: SongSummary[]) {
 export function toggleFavorite(song: SongSummary) {
   const saved = readFavorites();
   const others = saved.filter((item) => item.id !== song.id);
-  writeFavorites(others.length === saved.length ? [songSummary(song), ...saved] : others);
+  writeFavorites(others.length === saved.length ? [cardSummary(song), ...saved] : others);
 }
 
 export function readRecentSongs(): SongSummary[] {
@@ -52,7 +60,7 @@ export function readRecentSongs(): SongSummary[] {
 }
 
 export function recordRecentSong(song: SongSummary) {
-  const summary = songSummary(song);
+  const summary = cardSummary(song);
   const others = readRecentSongs().filter((item) => item.id !== song.id);
   localStorage.setItem(RECENT_KEY, JSON.stringify([summary, ...others.slice(0, 5)]));
 

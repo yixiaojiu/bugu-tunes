@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家星野苍岚投稿（Issue #30）。 */
-export const buMianZhiYe: Song = {
+export const buMianZhiYe: PublishedSong = {
   id: "b6m3z8y5",
+  published_at: "2026-12-10T17:02:46.000Z",
+  updated_at: "2026-12-10T17:02:46.000Z",
   title: "不眠之夜（星布谷地改编）",
   subtitle: "不眠之夜原曲",
   author: "星野苍岚",

@@ -1,8 +1,10 @@
-import type { Song } from "@/features/sheet/notation";
+import type { PublishedSong } from "@/features/sheet/notation";
 
 /** 玩家 FurHarpy 通过 GitHub Issue #34 投稿（完整版）。 */
-export const jueBieShu: Song = {
+export const jueBieShu: PublishedSong = {
   id: "j5b8s3r6",
+  published_at: "2026-12-11T01:38:06.000Z",
+  updated_at: "2026-12-11T01:38:06.000Z",
   title: "诀别书",
   subtitle: "邓垚 · 竖笛换气版",
   author: "FurHarpy",

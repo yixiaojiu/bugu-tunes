@@ -18,13 +18,20 @@ export function SongCard({
   song,
   index,
   action,
+  latest = false,
   prefetch = false,
 }: {
   song: SongSummary;
   index: number;
   action?: ReactNode;
+  latest?: boolean;
   prefetch?: boolean;
 }) {
+  // 历史投稿只有原署名，站内投稿的整理者和投稿账号可能不同。
+  const submitter =
+    song.source === "player" && song.owner_username === undefined
+      ? song.author
+      : song.owner_username;
   return (
     <div
       className={`relative flex flex-col rounded-[1.5rem] ring-1 ring-white shadow-[0_3px_0_#624f6810] transition hover:-translate-y-1 hover:shadow-[0_6px_0_#624f6815] ${CARD_TINTS[index % CARD_TINTS.length]}`}
@@ -46,6 +53,9 @@ export function SongCard({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+          {latest && (
+            <span className="rounded-full bg-[#ffddc7] px-2 py-0.5 text-[#963c15]">最新</span>
+          )}
           {song.difficulty !== undefined && (
             <span className="mr-1 flex">
               <span className="sr-only">难度 {song.difficulty} 星</span>
@@ -65,11 +75,11 @@ export function SongCard({
         </div>
         <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs font-bold text-ink/65">
           <span>{song.bpm} BPM</span>
-          {song.author !== undefined && song.author !== song.owner_username && (
+          {song.author !== undefined && song.author !== submitter && (
             <span className="wrap-anywhere">整理 · {song.author}</span>
           )}
-          {song.owner_username !== undefined && (
-            <span className="text-[#267155] wrap-anywhere">投稿 · {song.owner_username}</span>
+          {submitter !== undefined && (
+            <span className="text-[#267155] wrap-anywhere">投稿 · {submitter}</span>
           )}
         </div>
       </Link>

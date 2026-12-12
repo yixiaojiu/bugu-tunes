@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { buildSubmitSongIssueUrl, CONTRIBUTING_GUIDE_URL } from "@/features/import/contribute";
+import { isCommunityApiEnabled } from "@/features/community/api";
 import { IMPORT_PROMPT } from "@/features/import/import-prompt";
 import { importSong } from "@/features/import/imported-songs";
 
@@ -104,34 +104,18 @@ export function ImportForm() {
         </button>
       </section>
 
-      <section id="contribute" className={`${STEP_CARD} scroll-mt-6`}>
-        <div className="mb-3 flex items-center gap-2">
-          <span className={STEP_BADGE}>3</span>
-          <h2 className="font-black">把谱面分享进官方曲库（可选）</h2>
-        </div>
-        <p className="mb-4 text-sm font-semibold text-ink/60">
-          导入试听没问题后，欢迎把好听的谱面投稿给所有玩家！你可以在已导入的谱面页右上角点「投稿到曲库」一键带上
-          JSON 提交，或直接前往 GitHub 填写投稿表单；熟悉 Git 的开发者也可以直接提 PR。
-        </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <a
-            href={buildSubmitSongIssueUrl()}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={PRIMARY_BUTTON}
-          >
-            去 GitHub 投稿谱面 ↗
-          </a>
-          <a
-            href={CONTRIBUTING_GUIDE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={SECONDARY_BUTTON}
-          >
-            开发者 PR 贡献指南 ↗
-          </a>
-        </div>
-      </section>
+      {isCommunityApiEnabled() && (
+        <section className={STEP_CARD}>
+          <div className="mb-3 flex items-center gap-2">
+            <span className={STEP_BADGE}>3</span>
+            <h2 className="font-black">分享给其他玩家（可选）</h2>
+          </div>
+          <p className="text-sm font-semibold text-ink/65">
+            试听满意后，在谱面页点「投稿到公共曲库」，确认内容并登录提交。
+            审核进度可以在「我的曲谱」里的「我的投稿」查看。
+          </p>
+        </section>
+      )}
     </main>
   );
 }
