@@ -90,6 +90,86 @@ describe("社区 API", () => {
     expect(fetch).toHaveBeenNthCalledWith(3, "/api/v1/songs", { cache: "reload" });
   });
 
+  it("刷新投稿后，原标签页能直接打开新上架的谱面，修订只展示已过审版本", async () => {
+    const { fetchCommunitySongs, fetchMySongs, findCommunitySongById } = await import("./api");
+    const song = { id: "abc", title: "初版", updated_at: "2026-12-12T00:01:00.000Z" };
+    const revision = { ...song, title: "修订", updated_at: "2026-12-12T00:02:00.000Z" };
+    const pending = { status: "pending", payload: { title: "待审稿" } };
+    const item = { song_id: song.id, song: null, deleted: false, latest_submission: pending };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          { songs: [], generated_at: "2026-12-12T00:00:00.000Z" },
+          { headers: { Expires: "Sat, 12 Dec 2026 00:15:00 GMT" } },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ items: [item] }))
+      .mockResolvedValueOnce(Response.json({ items: [{ ...item, song }] }))
+      .mockResolvedValueOnce(Response.json({ items: [{ ...item, song: revision }] }))
+      .mockResolvedValueOnce(Response.json({ items: [{ ...item, deleted: true }] }));
+    vi.stubGlobal("fetch", fetch);
+    await fetchCommunitySongs();
+    await fetchMySongs(user.id);
+    expect(await findCommunitySongById(song.id)).toBeNull();
+    await fetchMySongs(user.id, { force: true });
+    expect(await findCommunitySongById(song.id)).toEqual(song);
+    await fetchMySongs(user.id, { force: true });
+    expect(await fetchCommunitySongs()).toEqual([revision]);
+    await fetchMySongs(user.id, { force: true });
+    expect(await findCommunitySongById(song.id)).toBeNull();
+    expect(fetch.mock.calls.filter(([url]) => url === "/api/v1/songs")).toHaveLength(1);
+  });
+
+  it("先打开我的投稿，再读到浏览器旧曲库时补上新歌，不恢复已从新曲库下架的歌", async () => {
+    const { fetchCommunitySongs, fetchMySongs, findCommunitySongById } = await import("./api");
+    const song = { id: "abc", title: "新歌", updated_at: "2026-12-12T00:01:00.000Z" };
+    const headers = { Expires: "Sat, 12 Dec 2026 00:15:00 GMT" };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ items: [{ song_id: song.id, song, deleted: false }] }))
+      .mockResolvedValueOnce(
+        Response.json({ songs: [], generated_at: "2026-12-12T00:00:00.000Z" }, { headers }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ songs: [], generated_at: "2026-12-12T00:02:00.000Z" }, { headers }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    await fetchMySongs(user.id);
+    expect(await findCommunitySongById(song.id)).toEqual(song);
+    expect(await fetchCommunitySongs({ force: true })).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("手动刷新后，晚到的旧投稿响应不能把已下架的歌补回曲库", async () => {
+    const { fetchCommunitySongs, fetchMySongs } = await import("./api");
+    const song = { id: "abc", updated_at: "2026-12-12T00:01:00.000Z" };
+    let complete!: (response: Response) => void;
+    const old = new Promise<Response>((resolve) => {
+      complete = resolve;
+    });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          { songs: [], generated_at: "2026-12-12T00:00:00.000Z" },
+          { headers: { Expires: "Sat, 12 Dec 2026 00:15:00 GMT" } },
+        ),
+      )
+      .mockReturnValueOnce(old)
+      .mockResolvedValueOnce(
+        Response.json({ items: [{ song_id: song.id, song: null, deleted: true }] }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    await fetchCommunitySongs();
+    const first = fetchMySongs(user.id);
+    await fetchMySongs(user.id, { force: true });
+    complete(Response.json({ items: [{ song_id: song.id, song, deleted: false }] }));
+    await first;
+    expect(await fetchCommunitySongs()).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it("下架前已发出的请求晚到时不能写回旧曲库", async () => {
     const { fetchCommunitySongs, takedownMySong } = await import("./api");
     let complete!: (response: Response) => void;
@@ -165,6 +245,9 @@ describe("社区 API", () => {
       submitSongRevision,
       takedownMySong,
     } = await import("./api");
+    const draft = { song_id: "abc", song: null, deleted: false, latest_submission: { id: "v1" } };
+    const revision = { ...draft, latest_submission: { id: "v2" } };
+    const withdrawn = { ...draft, latest_submission: { id: "v2", status: "rejected" } };
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ user }))
@@ -172,11 +255,11 @@ describe("社区 API", () => {
         Response.json({ songs: [] }, { headers: { Expires: "Sat, 12 Dec 2026 00:15:00 GMT" } }),
       )
       .mockResolvedValueOnce(Response.json({ submission: { id: "v1" } }))
-      .mockResolvedValueOnce(Response.json({ items: ["v1"] }))
+      .mockResolvedValueOnce(Response.json({ items: [draft] }))
       .mockResolvedValueOnce(Response.json({ submission: { id: "v2" } }))
-      .mockResolvedValueOnce(Response.json({ items: ["v2"] }))
+      .mockResolvedValueOnce(Response.json({ items: [revision] }))
       .mockResolvedValueOnce(Response.json({ unpublished: false }))
-      .mockResolvedValueOnce(Response.json({ items: ["撤回"] }));
+      .mockResolvedValueOnce(Response.json({ items: [withdrawn] }));
     vi.stubGlobal("fetch", fetch);
     await registerAccount({
       username: user.username,
@@ -186,11 +269,11 @@ describe("社区 API", () => {
     expect(await fetchMySongs(user.id)).toEqual([]);
     await fetchCommunitySongs();
     await submitNewSong({ song: { title: "初稿" } });
-    expect(await fetchMySongs(user.id)).toEqual(["v1"]);
+    expect(await fetchMySongs(user.id)).toEqual([draft]);
     await submitSongRevision("abc", { song: { title: "修订" } });
-    expect(await fetchMySongs(user.id)).toEqual(["v2"]);
+    expect(await fetchMySongs(user.id)).toEqual([revision]);
     expect(await takedownMySong("abc")).toEqual({ unpublished: false });
-    expect(await fetchMySongs(user.id)).toEqual(["撤回"]);
+    expect(await fetchMySongs(user.id)).toEqual([withdrawn]);
     expect(await fetchCommunitySongs()).toEqual([]);
     expect(fetch).toHaveBeenCalledTimes(8);
   });
@@ -202,7 +285,9 @@ describe("社区 API", () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ songs: [] }, { headers }))
-      .mockResolvedValueOnce(Response.json({ items: [{ song_id: "abc" }] }))
+      .mockResolvedValueOnce(
+        Response.json({ items: [{ song_id: "abc", song: null, deleted: false }] }),
+      )
       .mockResolvedValueOnce(Response.json({ submission: { owner_user_id: "u2" }, song: null }))
       .mockResolvedValueOnce(Response.json({ submission: { owner_user_id: user.id }, song }))
       .mockResolvedValueOnce(Response.json({ songs: [song] }, { headers }))

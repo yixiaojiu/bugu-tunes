@@ -59,6 +59,7 @@ const MY_SONGS_TTL_MS = 5 * 60 * 1000;
 
 interface CachedSongsEntry {
   songs: CommunitySong[];
+  generatedAt: string;
   expiresAt: number;
 }
 
@@ -69,6 +70,7 @@ let mySongsCache: {
   userId: string;
   expiresAt: number;
   request: Promise<CreatorSongItem[]>;
+  items?: CreatorSongItem[];
 } | null = null;
 
 function invalidateCommunitySongsCache(): void {
@@ -118,6 +120,21 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 // --- 公开曲库：浏览器处理 ETag 和 304，内存沿用服务端给出的到期时间。 ---
 
+// 只同步已发布版本。曲库中缺失的歌，只有在该快照生成后上架才能补入。
+function syncPublishedSongs(cache: CachedSongsEntry, items: CreatorSongItem[]) {
+  const songs = new Map(cache.songs.map((song) => [song.id, song]));
+  for (const { song_id, song, deleted } of items) {
+    if (deleted) {
+      songs.delete(song_id);
+    } else if (song !== null) {
+      const current = songs.get(song_id);
+      const version = current ? current.updated_at : cache.generatedAt;
+      if (song.updated_at > version) songs.set(song_id, song);
+    }
+  }
+  cache.songs = [...songs.values()];
+}
+
 export async function fetchCommunitySongs(options?: { force?: boolean }): Promise<CommunitySong[]> {
   if (!isCommunityApiEnabled()) {
     return [];
@@ -135,12 +152,20 @@ export async function fetchCommunitySongs(options?: { force?: boolean }): Promis
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      const { songs } = (await response.json()) as PublicSongsResponse;
+      const { songs, generated_at } = (await response.json()) as PublicSongsResponse;
+      const entry = {
+        songs,
+        generatedAt: generated_at,
+        expiresAt: Date.parse(response.headers.get("Expires")!),
+      };
       if (inFlightSongsRequest === request) {
-        memorySongsCache = { songs, expiresAt: Date.parse(response.headers.get("Expires")!) };
+        if (mySongsCache?.items && Date.now() < mySongsCache.expiresAt) {
+          syncPublishedSongs(entry, mySongsCache.items);
+        }
+        memorySongsCache = entry;
         reloadPublicSongs = false;
       }
-      return songs;
+      return entry.songs;
     })
     .finally(() => {
       if (inFlightSongsRequest === request) {
@@ -303,7 +328,13 @@ export function fetchMySongs(
     return mySongsCache.request;
   }
   const request = requestJson<CreatorSongsResponse>("/api/v1/my/songs")
-    .then(({ items }) => items)
+    .then(({ items }) => {
+      if (mySongsCache?.request === request) {
+        mySongsCache.items = items;
+        if (memorySongsCache !== null) syncPublishedSongs(memorySongsCache, items);
+      }
+      return items;
+    })
     .catch((error) => {
       if (mySongsCache?.request === request) mySongsCache = null;
       throw error;
