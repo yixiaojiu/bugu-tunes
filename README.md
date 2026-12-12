@@ -49,6 +49,7 @@
 | 向阳路与莲儿                    | 《悠哉日常大王》                  | ⭐     |
 | Floral Life                     | 冒险岛 射手村 BGM                 | ⭐⭐⭐ |
 | 星际拓荒主题曲                  | Outer Wilds Main Theme            | ⭐⭐   |
+| Travelers' Encore（星际拓荒）   | Outer Wilds: Echoes of the Eye    | ⭐     |
 | 迷失森林 (Saria's Song)         | 《塞尔达传说：时之笛》 · 近藤浩治 | ⭐⭐⭐ |
 | TIAN TIAN                       | 《边狱巴士》第八章插曲            | ⭐⭐⭐ |
 | 残酷天使的行动纲领              | 《新世纪福音战士》                | ⭐⭐⭐ |

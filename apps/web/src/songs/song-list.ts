@@ -34,6 +34,7 @@ import { summerFestival } from "@/songs/summer-festival";
 import { summerKikujiro } from "@/songs/summer-kikujiro";
 import { swayToMyBeat } from "@/songs/sway-to-my-beat";
 import { tianTian } from "@/songs/tian-tian";
+import { travelersEncore } from "@/songs/travelers-encore";
 import { twinkleStar } from "@/songs/twinkle-star";
 import { twoTigers } from "@/songs/two-tigers";
 import { woBuCengWangJi } from "@/songs/wo-bu-ceng-wang-ji";
@@ -56,6 +57,7 @@ export const songList: Song[] = [
   xiangYangLu,
   floralLife,
   outerWildsTheme,
+  travelersEncore,
   lostWoods,
   tianTian,
   cruelAngelThesis,
