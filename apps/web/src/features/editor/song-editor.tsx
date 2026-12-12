@@ -1,15 +1,16 @@
 "use client";
 
-import { type AuthUser, type CreatorSongItem, validateSubmissionSong } from "@bugu-tunes/shared";
+import { type CreatorSongItem, type SongPayload, validateSubmissionSong } from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StarIcon } from "@/components/decorations";
 import { Dialog } from "@/components/dialog";
 import {
-  fetchCurrentUser,
+  useCurrentUser,
   fetchMySongs,
   isCommunityApiEnabled,
+  PUBLIC_CACHE_MINUTES,
   submitNewSong,
   submitSongRevision,
   TURNSTILE_SITE_KEY,
@@ -83,8 +84,8 @@ export function SongEditor() {
   const [loadedEdit, setLoadedEdit] = useState(editId === null && communityId === null);
   const [missingEdit, setMissingEdit] = useState(false);
   const [missingReason, setMissingReason] = useState<string | null>(null);
-  const [needLoginForEdit, setNeedLoginForEdit] = useState(false);
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const { user: currentUser, loaded: authLoaded, error: authError } = useCurrentUser();
+  const [loginOpen, setLoginOpen] = useState(false);
   const [communityItem, setCommunityItem] = useState<CreatorSongItem | null>(null);
 
   const [title, setTitle] = useState("");
@@ -106,87 +107,38 @@ export function SongEditor() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
-  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [showVerification, setShowVerification] = useState(false);
   const [submittingCommunity, setSubmittingCommunity] = useState(false);
   const [submittedReceipt, setSubmittedReceipt] = useState<{
     mode: "create" | "update";
     title: string;
   } | null>(null);
   const receiptDialogRef = useRef<HTMLDialogElement>(null);
-  const authDialogRef = useRef<HTMLDialogElement>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
 
-  const applyLoadedSong = useCallback(
-    (
-      song: {
-        title: string;
-        bpm: number;
-        sheet: string;
-        difficulty?: 1 | 2 | 3;
-        subtitle?: string;
-        author?: string;
-        author_url?: string;
-        notes?: string;
-        tags?: string[];
-      },
-      resolvedKeyLabel: KeyLabel,
-    ) => {
-      const displaySheet = convertSheetDisplay(song.sheet.trim(), resolvedKeyLabel);
-      setTitle(song.title);
-      setBpmText(String(song.bpm));
-      setDifficulty(song.difficulty ?? null);
-      setSubtitle(song.subtitle ?? "");
-      setAuthor(song.author ?? "");
-      setAuthorUrl(song.author_url ?? "");
-      setNotes(song.notes ?? "");
-      setTagsText(song.tags?.join("、") ?? "");
-      setSheetText(displaySheet);
-      selectionRef.current = {
-        start: displaySheet.length,
-        end: displaySheet.length,
-      };
-      setMoreOpen(
-        Boolean(song.subtitle || song.author || song.author_url || song.notes || song.tags?.length),
-      );
-    },
-    [],
-  );
+  const applyLoadedSong = useCallback((song: SongPayload, resolvedKeyLabel: KeyLabel) => {
+    const displaySheet = convertSheetDisplay(song.sheet.trim(), resolvedKeyLabel);
+    setTitle(song.title);
+    setBpmText(String(song.bpm));
+    setDifficulty(song.difficulty ?? null);
+    setSubtitle(song.subtitle ?? "");
+    setAuthor(song.author ?? "");
+    setAuthorUrl(song.author_url ?? "");
+    setNotes(song.notes ?? "");
+    setTagsText(song.tags?.join("、") ?? "");
+    setSheetText(displaySheet);
+    selectionRef.current = {
+      start: displaySheet.length,
+      end: displaySheet.length,
+    };
+    setMoreOpen(
+      Boolean(song.subtitle || song.author || song.author_url || song.notes || song.tags?.length),
+    );
+  }, []);
 
-  async function loadCommunityDraftForEdit(targetId: string, resolvedKeyLabel: KeyLabel) {
-    setMissingEdit(false);
-    setNeedLoginForEdit(false);
-    const items = await fetchMySongs();
-    const found = items.find((item) => item.song_id === targetId);
-    if (found === undefined) {
-      setMissingEdit(true);
-      setMissingReason("找不到这份投稿，或它不属于当前登录账号。");
-      setLoadedEdit(true);
-      return;
-    }
-    if (found.deleted) {
-      setMissingEdit(true);
-      setMissingReason("这份谱面已下架，如需重新发布请新建投稿。");
-      setLoadedEdit(true);
-      return;
-    }
-    const latest = found.latest_submission;
-    const draft =
-      latest !== null && (latest.status === "pending" || latest.status === "rejected")
-        ? latest.payload
-        : (found.song ?? latest?.payload ?? null);
-    if (draft === null) {
-      setMissingEdit(true);
-      setMissingReason("找不到可编辑的谱面内容。");
-      setLoadedEdit(true);
-      return;
-    }
-    setCommunityItem(found);
-    applyLoadedSong(draft, resolvedKeyLabel);
-    setLoadedEdit(true);
-  }
-
+  const editingUserId = isCommunityEdit ? currentUser?.id : undefined;
   useEffect(() => {
     const savedKeyLabel = localStorage.getItem(KEY_LABEL_STORAGE_KEY) as KeyLabel | null;
     const coarse = window.matchMedia("(pointer: coarse)").matches;
@@ -194,106 +146,58 @@ export function SongEditor() {
     setIsTouchDevice(coarse);
     setKeyLabel(resolvedKeyLabel);
 
-    let cancelled = false;
-    if (apiEnabled) {
-      void fetchCurrentUser()
-        .then((user) => {
-          if (!cancelled) {
-            setCurrentUser(user);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setCurrentUser(null);
-          }
-        });
-    }
-
+    setMissingEdit(false);
     if (communityId !== null) {
       if (!apiEnabled) {
         setMissingEdit(true);
         setMissingReason("当前未配置社区投稿后端，暂无法编辑投稿谱面。");
         setLoadedEdit(true);
-        return () => {
-          cancelled = true;
-        };
+        return;
       }
-
-      setMissingEdit(false);
-      setNeedLoginForEdit(false);
-      void fetchCurrentUser()
-        .then(async (user) => {
-          if (cancelled) return;
-          setCurrentUser(user);
-          if (user === null) {
-            setNeedLoginForEdit(true);
-            setLoadedEdit(true);
-            return;
-          }
-          const items = await fetchMySongs();
+      if (editingUserId === undefined) return;
+      if (
+        communityItem?.song_id === communityId &&
+        communityItem.latest_submission?.owner_user_id === editingUserId
+      )
+        return;
+      let cancelled = false;
+      setLoadedEdit(false);
+      void fetchMySongs(editingUserId)
+        .then((items) => {
           if (cancelled) return;
           const found = items.find((item) => item.song_id === communityId);
-          if (found === undefined) {
-            setMissingEdit(true);
-            setMissingReason("找不到这份投稿，或它不属于当前登录账号。");
-            setLoadedEdit(true);
-            return;
-          }
-          if (found.deleted) {
-            setMissingEdit(true);
-            setMissingReason("这份谱面已下架，如需重新发布请新建投稿。");
-            setLoadedEdit(true);
-            return;
-          }
+          if (found === undefined) throw new Error("找不到这份投稿，或它不属于当前登录账号。");
+          if (found.deleted) throw new Error("这份谱面已下架，如需重新发布请新建投稿。");
           const latest = found.latest_submission;
           const draft =
-            latest !== null && (latest.status === "pending" || latest.status === "rejected")
-              ? latest.payload
-              : (found.song ?? latest?.payload ?? null);
-          if (draft === null) {
-            setMissingEdit(true);
-            setMissingReason("找不到可编辑的谱面内容。");
-            setLoadedEdit(true);
-            return;
-          }
-          setCommunityItem(found);
+            latest !== null && latest.status !== "approved" ? latest.payload : found.song;
+          if (draft === null) throw new Error("找不到可编辑的谱面内容。");
           applyLoadedSong(draft, resolvedKeyLabel);
+          setCommunityItem(found);
           setLoadedEdit(true);
         })
         .catch((err) => {
           if (cancelled) return;
           setMissingEdit(true);
-          setMissingReason((err as Error).message);
+          setMissingReason(err.message);
           setLoadedEdit(true);
         });
-
       return () => {
         cancelled = true;
       };
     }
 
-    if (editId === null) {
-      setLoadedEdit(true);
-      setMissingEdit(false);
-      return () => {
-        cancelled = true;
-      };
+    if (editId !== null) {
+      const existing = findImportedSong(editId);
+      if (existing === undefined) {
+        setMissingEdit(true);
+        setMissingReason("它可能已被删除，或者保存在另一台设备的浏览器里。");
+      } else {
+        applyLoadedSong(existing, resolvedKeyLabel);
+      }
     }
-    const existing = findImportedSong(editId);
-    if (existing === undefined) {
-      setMissingEdit(true);
-      setMissingReason("它可能已被删除，或者保存在另一台设备的浏览器里。");
-      setLoadedEdit(true);
-      return () => {
-        cancelled = true;
-      };
-    }
-    applyLoadedSong(existing, resolvedKeyLabel);
     setLoadedEdit(true);
-    return () => {
-      cancelled = true;
-    };
-  }, [apiEnabled, applyLoadedSong, communityId, editId]);
+  }, [apiEnabled, applyLoadedSong, communityId, editId, editingUserId, communityItem]);
 
   useEffect(() => {
     if ((editId !== null || communityId !== null) && title.trim() !== "") {
@@ -434,11 +338,10 @@ export function SongEditor() {
     }
   }
 
-  async function handleSubmitCommunity(overrideUser?: AuthUser) {
+  async function handleSubmitCommunity() {
     setSubmitError(null);
-    const activeUser = overrideUser ?? currentUser;
-    if (activeUser === null) {
-      authDialogRef.current?.showModal();
+    if (currentUser === null) {
+      setLoginOpen(true);
       return;
     }
 
@@ -446,7 +349,7 @@ export function SongEditor() {
     try {
       const record = buildRecord();
       if (record.author === undefined) {
-        record.author = activeUser.username;
+        record.author = currentUser.username;
       }
       validatedSong = validateSubmissionSong(record);
     } catch (validateError) {
@@ -455,80 +358,53 @@ export function SongEditor() {
     }
 
     if (TURNSTILE_SITE_KEY !== "" && !turnstileToken) {
-      setSubmitError("请先完成下方人机验证后再提交");
+      setShowVerification(true);
       return;
     }
 
     setSubmittingCommunity(true);
     try {
-      if (isCommunityEdit && communityId !== null) {
-        const result = await submitSongRevision(communityId, {
-          song: validatedSong,
-          turnstile_token: turnstileToken,
-        });
-        setSubmittedReceipt({
-          mode: "update",
-          title: result.submission.payload.title,
-        });
-      } else {
-        const result = await submitNewSong({
-          song: validatedSong,
-          turnstile_token: turnstileToken,
-        });
-        setSubmittedReceipt({
-          mode: "create",
-          title: result.submission.payload.title,
-        });
-      }
-      setTurnstileToken(undefined);
-      setTurnstileResetKey((prev) => prev + 1);
+      const payload = { song: validatedSong, turnstile_token: turnstileToken };
+      const result =
+        communityId === null
+          ? await submitNewSong(payload)
+          : await submitSongRevision(communityId, payload);
+      setSubmittedReceipt({
+        mode: communityId === null ? "create" : "update",
+        title: result.submission.payload.title,
+      });
       receiptDialogRef.current?.showModal();
     } catch (error) {
       setSubmitError((error as Error).message);
-      setTurnstileToken(undefined);
-      setTurnstileResetKey((prev) => prev + 1);
     } finally {
+      setTurnstileToken(undefined);
+      setShowVerification(false);
       setSubmittingCommunity(false);
     }
   }
 
-  if (!loadedEdit) {
-    return null;
-  }
-
-  if (needLoginForEdit) {
+  if (isCommunityEdit && apiEnabled && !authLoaded) return null;
+  if (isCommunityEdit && apiEnabled && currentUser === null) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-16 text-center">
         <h1 className="text-2xl font-black">请先登录创作者账号</h1>
-        <p className="mt-2 font-semibold text-ink/55">登录后才能加载并修订你名下已投稿的谱面。</p>
+        <p className="mt-2 font-semibold text-ink/55">
+          {authError ?? "登录后才能加载并修订你名下已投稿的谱面。"}
+        </p>
         <div className="mt-6 flex justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => authDialogRef.current?.showModal()}
-            className={PRIMARY_BUTTON}
-          >
+          <button type="button" onClick={() => setLoginOpen(true)} className={PRIMARY_BUTTON}>
             登录 / 注册
           </button>
           <Link href="/" className={BACK_LINK_CLASS}>
             ← 回到曲库
           </Link>
         </div>
-        <AuthDialog
-          dialogRef={authDialogRef}
-          onAuthenticated={(user) => {
-            setCurrentUser(user);
-            if (communityId !== null) {
-              void loadCommunityDraftForEdit(communityId, keyLabel).catch((err) => {
-                setMissingEdit(true);
-                setMissingReason((err as Error).message);
-                setLoadedEdit(true);
-              });
-            }
-          }}
-        />
+        {loginOpen && <AuthDialog onClose={() => setLoginOpen(false)} />}
       </main>
     );
   }
+
+  if (!loadedEdit) return null;
 
   if (missingEdit) {
     return (
@@ -926,9 +802,10 @@ export function SongEditor() {
         )}
       </section>
 
-      {apiEnabled && (
+      {showVerification && (
         <div className="mb-3">
-          <TurnstileWidget key={turnstileResetKey} onTokenChange={setTurnstileToken} />
+          <p className="text-sm font-bold text-ink/70">完成人机验证后，请再次点击提交。</p>
+          <TurnstileWidget onTokenChange={setTurnstileToken} />
         </div>
       )}
 
@@ -943,7 +820,13 @@ export function SongEditor() {
           <button
             type="button"
             onClick={() => void handleSubmitCommunity()}
-            disabled={submittingCommunity || title.trim() === "" || sheetText.trim() === ""}
+            disabled={
+              !authLoaded ||
+              submittingCommunity ||
+              (showVerification && !turnstileToken) ||
+              title.trim() === "" ||
+              sheetText.trim() === ""
+            }
             className={PRIMARY_BUTTON}
           >
             {submittingCommunity ? "提交中…" : "提交修订审核"}
@@ -962,7 +845,13 @@ export function SongEditor() {
               <button
                 type="button"
                 onClick={() => void handleSubmitCommunity()}
-                disabled={submittingCommunity || title.trim() === "" || sheetText.trim() === ""}
+                disabled={
+                  !authLoaded ||
+                  submittingCommunity ||
+                  (showVerification && !turnstileToken) ||
+                  title.trim() === "" ||
+                  sheetText.trim() === ""
+                }
                 className="rounded-full bg-[#2f9e66] px-6 py-2.5 font-black text-white shadow-[0_4px_0_#22794d] transition active:translate-y-0.5 active:shadow-[0_2px_0_#22794d] disabled:opacity-50"
               >
                 {submittingCommunity
@@ -993,32 +882,32 @@ export function SongEditor() {
         )}
       </div>
 
-      <AuthDialog
-        dialogRef={authDialogRef}
-        description="登录后即可将当前写好的谱面投稿到公共曲库，并可在任意设备随时修订或下架（不会清空已填写内容）"
-        onAuthenticated={(user) => {
-          setCurrentUser(user);
-        }}
-      />
+      {loginOpen && (
+        <AuthDialog
+          onClose={() => setLoginOpen(false)}
+          description="登录后请再次点击投稿。已填写的谱面内容会保留。"
+        />
+      )}
 
       <Dialog ref={receiptDialogRef}>
         <h3 className="text-xl font-black">
           {submittedReceipt?.mode === "update" ? "修订已提交审核" : "投稿已提交审核"}
         </h3>
         <p className="mt-2 text-sm font-semibold text-ink/65">
-          「{submittedReceipt?.title}」已进入审核队列，通过后将展示在首页「玩家投稿曲库」。
-          你可以随时在首页「我的投稿」查看状态、提交修订或下架。
+          「{submittedReceipt?.title}」已进入审核队列。通过后，首页「最新投稿」可能需要{" "}
+          {PUBLIC_CACHE_MINUTES}
+          分钟才会更新。你可以在「我的投稿」刷新审核状态、提交修订或下架。
         </p>
         <div className="mt-5 flex justify-center gap-2">
           <button
             type="button"
             onClick={() => {
               receiptDialogRef.current?.close();
-              router.push("/");
+              router.push("/my?tab=submissions");
             }}
             className="rounded-full bg-peach px-5 py-2 text-xs font-black text-white shadow-[0_3px_0_#e07f4a]"
           >
-            回到首页查看「我的投稿」
+            查看我的投稿
           </button>
         </div>
       </Dialog>

@@ -1,11 +1,13 @@
--- 创作者与管理员统一账号表（role 通过环境变量 ADMIN_USERNAMES 同步授予管理员权限）
+-- 创作者与管理员统一账号表（注册为普通用户，管理员由站长核实用户 ID 后在 D1 授权）
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL,
   username_lower TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
-  email TEXT,
+  email TEXT UNIQUE,
+  failed_login_count INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -20,7 +22,10 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id
   ON sessions (user_id);
 
--- 已审核发布的玩家社区曲库（软删除，便于作者即时下架与数据留痕）
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at
+  ON sessions (expires_at);
+
+-- 已审核发布的玩家社区曲库（软删除，便于作者下架与数据留痕）
 CREATE TABLE IF NOT EXISTS community_songs (
   id TEXT PRIMARY KEY,
   owner_user_id TEXT NOT NULL REFERENCES users(id),
@@ -70,8 +75,19 @@ CREATE TABLE IF NOT EXISTS song_submissions (
 CREATE INDEX IF NOT EXISTS idx_song_submissions_status_created
   ON song_submissions (status, created_at DESC);
 
+-- 「全部」按 created_at、rowid 同时倒序，反向扫描索引即可取到最近 100 条。
+CREATE INDEX IF NOT EXISTS idx_song_submissions_created
+  ON song_submissions (created_at);
+
 CREATE INDEX IF NOT EXISTS idx_song_submissions_owner
   ON song_submissions (owner_user_id, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_song_submissions_song_id
   ON song_submissions (song_id, created_at DESC);
+
+-- 同一份谱面只能有一条待审核记录，改稿会更新记录 ID。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_song_submissions_pending_song
+  ON song_submissions (song_id) WHERE status = 'pending';
+
+CREATE INDEX IF NOT EXISTS idx_song_submissions_pending_owner
+  ON song_submissions (owner_user_id) WHERE status = 'pending';

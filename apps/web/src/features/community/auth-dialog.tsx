@@ -1,7 +1,6 @@
 "use client";
 
-import type { AuthUser } from "@bugu-tunes/shared";
-import { type RefObject, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/dialog";
 import { loginAccount, registerAccount, TURNSTILE_SITE_KEY } from "./api";
 import { TurnstileWidget } from "./turnstile-widget";
@@ -13,19 +12,27 @@ const INPUT_CLASS =
 
 /**
  * 创作者 / 管理员通用登录与注册弹窗。
- * 成功后通过 onAuthenticated 把登录后的用户信息回传给调用方。
+ * 点击登录后挂载，关闭时卸载弹窗和验证组件。
  */
 export function AuthDialog({
-  dialogRef,
+  onClose,
   initialMode = "login",
   description,
-  onAuthenticated,
 }: {
-  dialogRef: RefObject<HTMLDialogElement | null>;
+  onClose: () => void;
   initialMode?: AuthMode;
   description?: string;
-  onAuthenticated?: (user: AuthUser) => void;
 }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialogRef.current!.showModal();
+  }, []);
+  useEffect(() => {
+    const dialog = dialogRef.current!;
+    dialog.addEventListener("close", onClose);
+    return () => dialog.removeEventListener("close", onClose);
+  }, [onClose]);
+
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -46,24 +53,13 @@ export function AuthDialog({
 
     setBusy(true);
     try {
-      const user =
-        mode === "register"
-          ? await registerAccount({
-              username,
-              password,
-              email: email.trim() === "" ? undefined : email,
-              turnstile_token: turnstileToken,
-            })
-          : await loginAccount({
-              username,
-              password,
-              turnstile_token: turnstileToken,
-            });
-      setPassword("");
-      setTurnstileToken(undefined);
-      setTurnstileResetKey((prev) => prev + 1);
-      dialogRef.current?.close();
-      onAuthenticated?.(user);
+      const credentials = { username, password, turnstile_token: turnstileToken };
+      if (mode === "register") {
+        await registerAccount(email.trim() === "" ? credentials : { ...credentials, email });
+      } else {
+        await loginAccount(credentials);
+      }
+      onClose();
     } catch (err) {
       setError((err as Error).message);
       setTurnstileToken(undefined);
@@ -110,7 +106,7 @@ export function AuthDialog({
       <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 space-y-2.5 text-left">
         <div>
           <label htmlFor="auth-username" className="mb-1 block text-xs font-bold text-ink/65">
-            用户名
+            {mode === "register" ? "用户名 *" : "用户名或邮箱"}
           </label>
           <input
             id="auth-username"
@@ -118,28 +114,16 @@ export function AuthDialog({
             autoComplete="username"
             value={username}
             onChange={(event) => setUsername(event.target.value)}
-            placeholder="2–24 位中英文、数字或下划线"
-            className={INPUT_CLASS}
-          />
-        </div>
-        <div>
-          <label htmlFor="auth-password" className="mb-1 block text-xs font-bold text-ink/65">
-            密码
-          </label>
-          <input
-            id="auth-password"
-            type="password"
-            autoComplete={mode === "register" ? "new-password" : "current-password"}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="至少 6 位字符"
+            placeholder={
+              mode === "register" ? "2–24 位中英文、数字或下划线" : "输入用户名或注册邮箱"
+            }
             className={INPUT_CLASS}
           />
         </div>
         {mode === "register" && (
           <div>
             <label htmlFor="auth-email" className="mb-1 block text-xs font-bold text-ink/65">
-              备用邮箱（可选，不会公开展示）
+              邮箱（选填，可用于登录，不公开）
             </label>
             <input
               id="auth-email"
@@ -151,6 +135,26 @@ export function AuthDialog({
               className={INPUT_CLASS}
             />
           </div>
+        )}
+        <div>
+          <label htmlFor="auth-password" className="mb-1 block text-xs font-bold text-ink/65">
+            密码 *
+          </label>
+          <input
+            id="auth-password"
+            type="password"
+            autoComplete={mode === "register" ? "new-password" : "current-password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="至少 6 位字符"
+            className={INPUT_CLASS}
+          />
+        </div>
+
+        {mode === "register" && (
+          <p className="text-xs font-semibold text-ink/65">
+            暂不支持找回密码，请妥善保存用户名和密码。
+          </p>
         )}
 
         <TurnstileWidget key={turnstileResetKey} onTokenChange={setTurnstileToken} />

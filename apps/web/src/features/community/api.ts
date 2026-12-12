@@ -16,6 +16,7 @@ import type {
   SubmitSongRequest,
   SubmitSongResponse,
 } from "@bugu-tunes/shared";
+import { useEffect, useState } from "react";
 
 export interface ResolvedApiConfig {
   enabled: boolean;
@@ -50,18 +51,11 @@ export function isCommunityApiEnabled(): boolean {
   return API_CONFIG.enabled;
 }
 
-export const AUTH_CHANGED_EVENT = "bugu-tunes:auth-changed";
-
-export function notifyAuthChanged(user: AuthUser | null): void {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent<AuthUser | null>(AUTH_CHANGED_EVENT, { detail: user }));
-  }
-}
-
-// --- 前端社区曲库会话缓存（内存 + sessionStorage，TTL 5 分钟，切页 0 请求） ---
-
-const SONGS_CACHE_STORAGE_KEY = "bugu-tunes:community-songs-cache:v2";
-const SONGS_CACHE_TTL_MS = 5 * 60 * 1000;
+const AUTH_CHANGED_EVENT = "bugu-tunes:auth-changed";
+const AUTH_HINT_STORAGE_KEY = "bugu-tunes:auth-hint";
+const AUTH_HINT_COOKIE_PATTERN = /(?:^|;\s*)bugu_logged_in=1(?:;|$)/;
+export const PUBLIC_CACHE_MINUTES = 15;
+const MY_SONGS_TTL_MS = 5 * 60 * 1000;
 
 interface CachedSongsEntry {
   songs: CommunitySong[];
@@ -70,60 +64,17 @@ interface CachedSongsEntry {
 
 let memorySongsCache: CachedSongsEntry | null = null;
 let inFlightSongsRequest: Promise<CommunitySong[]> | null = null;
+let reloadPublicSongs = false;
+let mySongsCache: {
+  userId: string;
+  expiresAt: number;
+  request: Promise<CreatorSongItem[]>;
+} | null = null;
 
-function readSongsCache(nowMs: number): CommunitySong[] | null {
-  if (memorySongsCache !== null && memorySongsCache.expiresAt > nowMs) {
-    return memorySongsCache.songs;
-  }
-  if (typeof sessionStorage === "undefined") {
-    return null;
-  }
-  try {
-    const raw = sessionStorage.getItem(SONGS_CACHE_STORAGE_KEY);
-    if (!raw) {
-      return null;
-    }
-    const parsed = JSON.parse(raw) as Partial<CachedSongsEntry>;
-    if (
-      Array.isArray(parsed.songs) &&
-      typeof parsed.expiresAt === "number" &&
-      parsed.expiresAt > nowMs
-    ) {
-      memorySongsCache = { songs: parsed.songs, expiresAt: parsed.expiresAt };
-      return parsed.songs;
-    }
-    sessionStorage.removeItem(SONGS_CACHE_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function writeSongsCache(songs: CommunitySong[], nowMs: number): void {
-  const entry: CachedSongsEntry = {
-    songs,
-    expiresAt: nowMs + SONGS_CACHE_TTL_MS,
-  };
-  memorySongsCache = entry;
-  if (typeof sessionStorage !== "undefined") {
-    try {
-      sessionStorage.setItem(SONGS_CACHE_STORAGE_KEY, JSON.stringify(entry));
-    } catch {
-      // 隐私模式或存储空间满时仅保留内存缓存
-    }
-  }
-}
-
-export function invalidateCommunitySongsCache(): void {
+function invalidateCommunitySongsCache(): void {
   memorySongsCache = null;
   inFlightSongsRequest = null;
-  if (typeof sessionStorage !== "undefined") {
-    try {
-      sessionStorage.removeItem(SONGS_CACHE_STORAGE_KEY);
-    } catch {
-      // 忽略存储异常
-    }
-  }
+  reloadPublicSongs = true;
 }
 
 function buildApiUrl(path: string): string {
@@ -134,10 +85,18 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (!isCommunityApiEnabled()) {
     throw new Error("当前未配置社区投稿后端地址");
   }
+  const account = localStorage.getItem(AUTH_HINT_STORAGE_KEY);
   const response = await fetch(buildApiUrl(path), {
     credentials: "include",
     ...init,
   });
+  if (
+    response.status === 401 &&
+    path !== "/api/v1/auth/login" &&
+    localStorage.getItem(AUTH_HINT_STORAGE_KEY) === account
+  ) {
+    notifyAuthChanged(null);
+  }
   let data: unknown = null;
   try {
     data = await response.json();
@@ -157,29 +116,31 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-// --- 公开曲库（全量单一接口 + 双层缓存） ---
+// --- 公开曲库：浏览器处理 ETag 和 304，内存沿用服务端给出的到期时间。 ---
 
 export async function fetchCommunitySongs(options?: { force?: boolean }): Promise<CommunitySong[]> {
   if (!isCommunityApiEnabled()) {
     return [];
   }
-  const force = options?.force === true;
-  const nowMs = Date.now();
-
-  if (!force) {
-    const cached = readSongsCache(nowMs);
-    if (cached !== null) {
-      return cached;
-    }
-    if (inFlightSongsRequest !== null) {
-      return inFlightSongsRequest;
-    }
+  if (inFlightSongsRequest !== null) return inFlightSongsRequest;
+  const force = reloadPublicSongs || options?.force === true;
+  if (!force && memorySongsCache !== null && Date.now() < memorySongsCache.expiresAt) {
+    return memorySongsCache.songs;
   }
 
-  const request = requestJson<PublicSongsResponse>("/api/v1/songs")
-    .then((data) => {
-      writeSongsCache(data.songs, Date.now());
-      return data.songs;
+  const request = fetch(buildApiUrl("/api/v1/songs"), {
+    cache: force ? "reload" : "default",
+  })
+    .then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const { songs } = (await response.json()) as PublicSongsResponse;
+      if (inFlightSongsRequest === request) {
+        memorySongsCache = { songs, expiresAt: Date.parse(response.headers.get("Expires")!) };
+        reloadPublicSongs = false;
+      }
+      return songs;
     })
     .finally(() => {
       if (inFlightSongsRequest === request) {
@@ -200,14 +161,104 @@ export async function findCommunitySongById(songId: string): Promise<CommunitySo
   return songs.find((item) => item.id === songId) ?? null;
 }
 
-// --- 账号认证 ---
+// --- 本地用户信息只用于展示。登录凭证保留在 HttpOnly Cookie，权限由服务端校验。 ---
 
-export async function fetchCurrentUser(): Promise<AuthUser | null> {
-  if (!isCommunityApiEnabled()) {
+let inFlightUserRequest: Promise<AuthUser | null> | null = null;
+
+function notifyAuthChanged(user: AuthUser | null) {
+  inFlightUserRequest = null;
+  mySongsCache = null;
+  if (user === null) {
+    localStorage.removeItem(AUTH_HINT_STORAGE_KEY);
+  } else {
+    localStorage.setItem(AUTH_HINT_STORAGE_KEY, JSON.stringify(user));
+  }
+  window.dispatchEvent(new CustomEvent<AuthUser | null>(AUTH_CHANGED_EVENT, { detail: user }));
+}
+
+export async function fetchCurrentUser(
+  source: "local" | "server" = "local",
+): Promise<AuthUser | null> {
+  if (!isCommunityApiEnabled()) return null;
+  const stored = localStorage.getItem(AUTH_HINT_STORAGE_KEY);
+  const hasHint =
+    API_BASE_URL === "" ? AUTH_HINT_COOKIE_PATTERN.test(document.cookie) : stored !== null;
+  if (!hasHint) {
+    inFlightUserRequest = null;
+    mySongsCache = null;
+    if (stored !== null) localStorage.removeItem(AUTH_HINT_STORAGE_KEY);
     return null;
   }
-  const data = await requestJson<AuthMeResponse>("/api/v1/auth/me");
-  return data.user;
+  if (source === "local") {
+    const user: AuthUser | null = stored === null ? null : JSON.parse(stored);
+    return user?.id ? user : null;
+  }
+  if (inFlightUserRequest !== null) return inFlightUserRequest;
+
+  const request = requestJson<AuthMeResponse>("/api/v1/auth/me")
+    .then(({ user }) => {
+      if (
+        inFlightUserRequest === request &&
+        localStorage.getItem(AUTH_HINT_STORAGE_KEY) === stored
+      ) {
+        notifyAuthChanged(user);
+      }
+      return user;
+    })
+    .finally(() => {
+      if (inFlightUserRequest === request) inFlightUserRequest = null;
+    });
+  inFlightUserRequest = request;
+  return request;
+}
+
+export function useCurrentUser(
+  enabled = isCommunityApiEnabled(),
+  source: "local" | "server" = "local",
+) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loaded, setLoaded] = useState(!enabled);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let revision = 0;
+
+    function update(next: AuthUser | null, message: string | null) {
+      setUser(next);
+      setError(message);
+      setLoaded(true);
+    }
+    async function refresh(from: "local" | "server") {
+      const version = ++revision;
+      try {
+        const found = await fetchCurrentUser(from);
+        if (version === revision) update(found, null);
+      } catch (err) {
+        if (version === revision) update(null, (err as Error).message);
+      }
+    }
+    function handleChange(event: Event) {
+      revision++;
+      update((event as CustomEvent<AuthUser | null>).detail, null);
+    }
+    function handleStorage(event: StorageEvent) {
+      if (event.key === AUTH_HINT_STORAGE_KEY) {
+        inFlightUserRequest = null;
+        mySongsCache = null;
+        void refresh("local");
+      }
+    }
+    void refresh(source);
+    window.addEventListener(AUTH_CHANGED_EVENT, handleChange);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      revision++;
+      window.removeEventListener(AUTH_CHANGED_EVENT, handleChange);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [enabled, source]);
+  return { user, loaded, error };
 }
 
 export async function registerAccount(payload: RegisterRequest): Promise<AuthUser> {
@@ -217,6 +268,11 @@ export async function registerAccount(payload: RegisterRequest): Promise<AuthUse
     body: JSON.stringify(payload),
   });
   notifyAuthChanged(data.user);
+  mySongsCache = {
+    userId: data.user.id,
+    expiresAt: Date.now() + MY_SONGS_TTL_MS,
+    request: Promise.resolve([]),
+  };
   return data.user;
 }
 
@@ -239,35 +295,59 @@ export async function logoutAccount(): Promise<void> {
 
 // --- 创作者管理 ---
 
-export async function fetchMySongs(): Promise<CreatorSongItem[]> {
-  const data = await requestJson<CreatorSongsResponse>("/api/v1/my/songs");
-  return data.items;
+export function fetchMySongs(
+  userId: string,
+  options?: { force?: boolean },
+): Promise<CreatorSongItem[]> {
+  if (!options?.force && mySongsCache?.userId === userId && Date.now() < mySongsCache.expiresAt) {
+    return mySongsCache.request;
+  }
+  const request = requestJson<CreatorSongsResponse>("/api/v1/my/songs")
+    .then(({ items }) => items)
+    .catch((error) => {
+      if (mySongsCache?.request === request) mySongsCache = null;
+      throw error;
+    });
+  mySongsCache = { userId, expiresAt: Date.now() + MY_SONGS_TTL_MS, request };
+  return request;
 }
 
 export async function submitNewSong(payload: SubmitSongRequest): Promise<SubmitSongResponse> {
-  return requestJson<SubmitSongResponse>("/api/v1/my/songs", {
+  const result = await requestJson<SubmitSongResponse>("/api/v1/my/songs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  mySongsCache = null;
+  return result;
 }
 
 export async function submitSongRevision(
   songId: string,
   payload: SubmitSongRequest,
 ): Promise<SubmitSongResponse> {
-  return requestJson<SubmitSongResponse>(`/api/v1/my/songs/${encodeURIComponent(songId)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+  const result = await requestJson<SubmitSongResponse>(
+    `/api/v1/my/songs/${encodeURIComponent(songId)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  mySongsCache = null;
+  return result;
 }
 
-export async function takedownMySong(songId: string): Promise<void> {
-  await requestJson<{ deleted: boolean }>(`/api/v1/my/songs/${encodeURIComponent(songId)}`, {
-    method: "DELETE",
-  });
-  invalidateCommunitySongsCache();
+export async function takedownMySong(songId: string) {
+  const result = await requestJson<{ unpublished: boolean }>(
+    `/api/v1/my/songs/${encodeURIComponent(songId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+  mySongsCache = null;
+  if (result.unpublished) invalidateCommunitySongsCache();
+  return result;
 }
 
 // --- 管理员审核 ---
@@ -293,6 +373,7 @@ export async function adminReviewSubmission(
       body: JSON.stringify(payload),
     },
   );
+  if (mySongsCache?.userId === result.submission.owner_user_id) mySongsCache = null;
   if (payload.decision === "approve") {
     invalidateCommunitySongsCache();
   }
@@ -303,5 +384,6 @@ export async function adminTakedownSong(songId: string): Promise<void> {
   await requestJson<{ deleted: boolean }>(`/api/v1/admin/songs/${encodeURIComponent(songId)}`, {
     method: "DELETE",
   });
+  mySongsCache = null;
   invalidateCommunitySongsCache();
 }

@@ -1,19 +1,16 @@
 "use client";
 
-import type { AuthUser, CommunitySong, CreatorSongItem } from "@bugu-tunes/shared";
+import type { AuthUser, CreatorSongItem } from "@bugu-tunes/shared";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/dialog";
 import {
-  AUTH_CHANGED_EVENT,
-  fetchCommunitySongs,
-  fetchCurrentUser,
   fetchMySongs,
-  isCommunityApiEnabled,
+  PUBLIC_CACHE_MINUTES,
   takedownMySong,
+  useCurrentUser,
 } from "@/features/community/api";
-import { AuthDialog } from "@/features/community/auth-dialog";
-import { SongCard } from "@/features/sheet/song-card";
+import { removeSavedSong } from "@/features/library/saved-songs";
 
 function getCreatorStatusBadge(item: CreatorSongItem): {
   label: string;
@@ -37,24 +34,27 @@ function getCreatorStatusBadge(item: CreatorSongItem): {
   return { label: "待审核", className: "bg-[#fff2cc] text-[#9b6b00]" };
 }
 
-/**
- * 首页社区曲库与「我的投稿」分区：
- * - 公开曲库走全量缓存接口 /api/v1/songs（不强制登录）；
- * - 登录后通过 /api/v1/my/songs 管理自己所有投稿（跨设备同步、支持修订与即时下架）。
- */
-export function CommunitySongSection({ builtinSongIds }: { builtinSongIds: string[] }) {
-  const apiEnabled = isCommunityApiEnabled();
-  const builtinSet = useMemo(() => new Set(builtinSongIds), [builtinSongIds]);
+/** 只在用户主动打开「我的投稿」时读取投稿列表。 */
+export function MySubmissions() {
+  const { user, loaded } = useCurrentUser();
+  if (!loaded) return null;
+  if (!user) {
+    return (
+      <p className="mt-6 rounded-3xl bg-white/60 p-8 text-center font-bold text-ink/70">
+        点击上方「创作者登录」，即可查看审核进度、修订或下架自己的投稿。
+      </p>
+    );
+  }
+  return <CreatorSongs key={user.id} user={user} />;
+}
 
-  const [communitySongs, setCommunitySongs] = useState<CommunitySong[]>([]);
-  const [loadedPublic, setLoadedPublic] = useState(false);
-
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [mySongs, setMySongs] = useState<CreatorSongItem[]>([]);
+function CreatorSongs({ user }: { user: AuthUser }) {
+  const [mySongs, setMySongs] = useState<CreatorSongItem[] | null>(null);
+  const [mineError, setMineError] = useState<string | null>(null);
+  const mineRequest = useRef(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const authDialogRef = useRef<HTMLDialogElement>(null);
   const [pendingDelete, setPendingDelete] = useState<{
     songId: string;
     title: string;
@@ -62,63 +62,27 @@ export function CommunitySongSection({ builtinSongIds }: { builtinSongIds: strin
   } | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
-  const loadPublic = useCallback(
-    async (force = false) => {
-      if (!apiEnabled) return;
-      try {
-        const list = await fetchCommunitySongs({ force });
-        setCommunitySongs(list.filter((song) => !builtinSet.has(song.id)));
-      } finally {
-        setLoadedPublic(true);
-      }
-    },
-    [apiEnabled, builtinSet],
-  );
-
   const loadMine = useCallback(
-    async (currentUser: AuthUser | null) => {
-      if (!apiEnabled || currentUser === null) {
-        setMySongs([]);
-        return;
-      }
+    async (force = false) => {
+      const request = ++mineRequest.current;
+      setMySongs(null);
+      setMineError(null);
       try {
-        setMySongs(await fetchMySongs());
-      } catch {
-        setMySongs([]);
+        const items = await fetchMySongs(user.id, { force });
+        if (request === mineRequest.current) setMySongs(items);
+      } catch (err) {
+        if (request === mineRequest.current) setMineError((err as Error).message);
       }
     },
-    [apiEnabled],
+    [user.id],
   );
 
   useEffect(() => {
-    if (!apiEnabled) {
-      return;
-    }
-    void loadPublic();
-    void fetchCurrentUser()
-      .then((found) => {
-        setUser(found);
-        return loadMine(found);
-      })
-      .catch(() => {
-        setUser(null);
-        setMySongs([]);
-      });
-
-    function handleAuthChanged(event: Event) {
-      const nextUser = (event as CustomEvent<AuthUser | null>).detail;
-      setUser(nextUser);
-      void loadMine(nextUser);
-    }
-    window.addEventListener(AUTH_CHANGED_EVENT, handleAuthChanged);
+    void loadMine();
     return () => {
-      window.removeEventListener(AUTH_CHANGED_EVENT, handleAuthChanged);
+      mineRequest.current++;
     };
-  }, [apiEnabled, loadMine, loadPublic]);
-
-  if (!apiEnabled) {
-    return null;
-  }
+  }, [loadMine]);
 
   async function handleConfirmDelete() {
     if (pendingDelete === null) {
@@ -127,10 +91,11 @@ export function CommunitySongSection({ builtinSongIds }: { builtinSongIds: strin
     setBusyId(pendingDelete.songId);
     setActionError(null);
     try {
-      await takedownMySong(pendingDelete.songId);
+      const { unpublished } = await takedownMySong(pendingDelete.songId);
       deleteDialogRef.current?.close();
       setPendingDelete(null);
-      await Promise.all([loadPublic(true), loadMine(user)]);
+      if (unpublished) removeSavedSong(pendingDelete.songId);
+      await loadMine();
     } catch (error) {
       setActionError((error as Error).message);
     } finally {
@@ -140,155 +105,119 @@ export function CommunitySongSection({ builtinSongIds }: { builtinSongIds: strin
 
   return (
     <>
-      {loadedPublic && (
-        <section className="mt-8">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h2 className="text-xl font-black">玩家投稿曲库</h2>
-              <p className="text-sm font-semibold text-ink/55">
-                由《星布谷地》玩家创作并审核收录的竖笛谱面
-              </p>
-            </div>
-            <div className="flex items-center gap-3 text-sm font-bold">
-              {user === null && (
-                <button
-                  type="button"
-                  onClick={() => authDialogRef.current?.showModal()}
-                  className="text-ink/55 transition hover:text-ink"
-                >
-                  登录后管理我的投稿
-                </button>
-              )}
-              <Link href="/create" className="text-[#d46f38] transition hover:brightness-90">
-                + 投稿谱面 →
-              </Link>
-            </div>
+      <section className="mt-6">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-black wrap-anywhere">我的投稿（{user.username}）</h2>
+            <p className="text-sm font-semibold text-ink/55">
+              已绑定到你的创作者账号，任意设备登录均可查看审核进度、提交修订或下架
+            </p>
           </div>
-
-          {communitySongs.length === 0 ? (
-            <div className="rounded-[1.75rem] bg-white/55 p-6 text-center ring-1 ring-white">
-              <p className="font-bold text-ink/65">
-                还没有玩家投稿的公开曲谱，来当第一个创作者吧！
-              </p>
-              <Link
-                href="/create"
-                className="mt-3 inline-block rounded-full bg-peach px-5 py-2 text-sm font-black text-white shadow-[0_3px_0_#e07f4a] transition hover:brightness-105"
+          <div className="flex items-center gap-3 text-sm font-bold">
+            {mySongs !== null && (
+              <button
+                type="button"
+                className="text-ink/55 hover:text-ink"
+                onClick={() => void loadMine(true)}
               >
-                去写一首并投稿 →
-              </Link>
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {communitySongs.map((song, index) => (
-                <SongCard key={song.id} song={song} index={index + 2} />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {user !== null && (
-        <section className="mt-8">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h2 className="text-xl font-black">我的投稿（{user.username}）</h2>
-              <p className="text-sm font-semibold text-ink/55">
-                已绑定到你的创作者账号，任意设备登录均可查看审核进度、提交修订或下架
-              </p>
-            </div>
-            <Link href="/create" className="text-sm font-bold text-[#d46f38] hover:brightness-90">
+                刷新状态
+              </button>
+            )}
+            <Link href="/create" className="text-[#d46f38] hover:brightness-90">
               + 新建投稿 →
             </Link>
           </div>
+        </div>
 
-          {actionError !== null && (
-            <p className="mb-3 rounded-2xl bg-[#ffe7ef] px-4 py-2 text-sm font-bold text-[#c0446b]">
-              {actionError}
-            </p>
-          )}
+        {mineError !== null ? (
+          <p role="alert" className="p-4 text-sm font-bold text-[#c0446b]">
+            我的投稿加载失败，{mineError}
+            <button type="button" className="ml-3 underline" onClick={() => void loadMine()}>
+              重试
+            </button>
+          </p>
+        ) : mySongs === null ? (
+          <p className="p-4 text-sm text-ink/55">正在加载我的投稿…</p>
+        ) : mySongs.length === 0 ? (
+          <div className="rounded-[1.75rem] bg-white/55 p-5 text-sm font-semibold text-ink/55 ring-1 ring-white">
+            你还没有投稿过谱面，去「自己写谱」写完后可以直接一键投稿到公共曲库。
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {mySongs.map((item) => {
+              const badge = getCreatorStatusBadge(item);
+              const displayTitle =
+                item.latest_submission?.payload.title ?? item.song?.title ?? item.song_id;
+              const isPublished = item.song !== null;
+              const reviewNote = item.latest_submission?.review_note ?? null;
 
-          {mySongs.length === 0 ? (
-            <div className="rounded-[1.75rem] bg-white/55 p-5 text-sm font-semibold text-ink/55 ring-1 ring-white">
-              你还没有投稿过谱面，去「自己写谱」写完后可以直接一键投稿到公共曲库。
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {mySongs.map((item) => {
-                const badge = getCreatorStatusBadge(item);
-                const displayTitle =
-                  item.latest_submission?.payload.title ?? item.song?.title ?? item.song_id;
-                const isPublished = item.song !== null;
-                const reviewNote = item.latest_submission?.review_note ?? null;
-
-                return (
-                  <div
-                    key={item.song_id}
-                    className="rounded-[1.75rem] bg-white/75 p-4 ring-1 ring-white"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isPublished ? (
-                        <Link
-                          href={`/song?id=${item.song_id}`}
-                          prefetch={false}
-                          className="text-lg font-black underline decoration-peach/50 underline-offset-2 hover:text-[#d46f38]"
-                        >
-                          {displayTitle}
-                        </Link>
-                      ) : (
-                        <span className="text-lg font-black">{displayTitle}</span>
-                      )}
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-black ${badge.className}`}
+              return (
+                <div
+                  key={item.song_id}
+                  className="rounded-[1.75rem] bg-white/75 p-4 ring-1 ring-white"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isPublished ? (
+                      <Link
+                        href={`/song?id=${item.song_id}`}
+                        prefetch={false}
+                        className="text-lg font-black underline decoration-peach/50 underline-offset-2 hover:text-[#d46f38]"
                       >
-                        {badge.label}
-                      </span>
-                    </div>
-                    <p className="mt-1 font-mono text-xs text-ink/45">ID: {item.song_id}</p>
-
-                    {reviewNote !== null && (
-                      <p className="mt-2 rounded-xl bg-cream/80 px-3 py-1.5 text-xs font-bold text-ink/70">
-                        审核备注：{reviewNote}
-                      </p>
+                        {displayTitle}
+                      </Link>
+                    ) : (
+                      <span className="text-lg font-black">{displayTitle}</span>
                     )}
-
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      {!item.deleted && (
-                        <Link
-                          href={`/create?communityId=${item.song_id}`}
-                          prefetch={false}
-                          className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-ink/80 ring-1 ring-[#e8d2c3] transition hover:bg-cream"
-                        >
-                          ✎ {isPublished ? "修订谱面" : "编辑内容"}
-                        </Link>
-                      )}
-                      {!item.deleted &&
-                        (isPublished || item.latest_submission?.status === "pending") && (
-                          <button
-                            type="button"
-                            disabled={busyId === item.song_id}
-                            onClick={() => {
-                              setPendingDelete({
-                                songId: item.song_id,
-                                title: displayTitle,
-                                isPublished,
-                              });
-                              deleteDialogRef.current?.showModal();
-                            }}
-                            className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#c0446b] ring-1 ring-[#f2c4d4] transition hover:bg-[#ffe7ef] disabled:opacity-50"
-                          >
-                            {isPublished ? "下架" : "撤回"}
-                          </button>
-                        )}
-                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-black ${badge.className}`}
+                    >
+                      {badge.label}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
+                  <p className="mt-1 font-mono text-xs text-ink/45">ID: {item.song_id}</p>
 
-      <AuthDialog dialogRef={authDialogRef} onAuthenticated={setUser} />
+                  {reviewNote !== null && (
+                    <p className="mt-2 rounded-xl bg-cream/80 px-3 py-1.5 text-xs font-bold text-ink/70">
+                      审核备注：{reviewNote}
+                    </p>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {!item.deleted && (
+                      <Link
+                        href={`/create?communityId=${item.song_id}`}
+                        prefetch={false}
+                        className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-ink/80 ring-1 ring-[#e8d2c3] transition hover:bg-cream"
+                      >
+                        ✎ {isPublished ? "修订谱面" : "编辑内容"}
+                      </Link>
+                    )}
+                    {!item.deleted &&
+                      (isPublished || item.latest_submission?.status === "pending") && (
+                        <button
+                          type="button"
+                          disabled={busyId === item.song_id}
+                          onClick={() => {
+                            setActionError(null);
+                            setPendingDelete({
+                              songId: item.song_id,
+                              title: displayTitle,
+                              isPublished,
+                            });
+                            deleteDialogRef.current?.showModal();
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#c0446b] ring-1 ring-[#f2c4d4] transition hover:bg-[#ffe7ef] disabled:opacity-50"
+                        >
+                          {isPublished ? "下架" : "撤回"}
+                        </button>
+                      )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <Dialog ref={deleteDialogRef}>
         <h3 className="text-lg font-black">
@@ -297,9 +226,14 @@ export function CommunitySongSection({ builtinSongIds }: { builtinSongIds: strin
         <p className="mt-2 text-sm font-semibold text-ink/65">
           「{pendingDelete?.title}」
           {pendingDelete?.isPublished
-            ? "下架后将立即从公共曲库移除，其他玩家将无法再访问。"
+            ? `下架后不能再修订。其他玩家的曲库可能需要 ${PUBLIC_CACHE_MINUTES} 分钟才会更新。`
             : "撤回后将取消本次审核。"}
         </p>
+        {actionError !== null && (
+          <p role="alert" className="mt-2 text-sm font-bold text-[#c0446b]">
+            {actionError}
+          </p>
+        )}
         <div className="mt-5 flex justify-center gap-2">
           <button
             type="button"

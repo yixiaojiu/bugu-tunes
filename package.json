@@ -5,7 +5,8 @@
   "type": "module",
   "packageManager": "pnpm@10.14.0",
   "scripts": {
-    "dev": "pnpm --filter @bugu-tunes/web dev",
+    "dev:web": "pnpm --filter @bugu-tunes/web dev",
+    "dev:api": "pnpm --filter @bugu-tunes/api dev",
     "build": "pnpm -r --if-present build",
     "lint": "biome lint . --diagnostic-level=error",
     "format:write": "biome format . --write",

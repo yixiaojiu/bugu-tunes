@@ -3,8 +3,7 @@ main = "src/index.ts"
 compatibility_date = "2026-03-01"
 
 [vars]
-CORS_ORIGINS = "https://bugu-tunes.yixiaojiu.top,http://localhost:3000"
-ADMIN_USERNAMES = "yixiaojiu"
+CORS_ORIGINS = "https://bugu-tunes.yixiaojiu.top,http://localhost:3721"
 
 [[d1_databases]]
 binding = "DB"

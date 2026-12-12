@@ -35,8 +35,10 @@ describe("auth validation", () => {
 
   it("空邮箱返回 null，合法邮箱归一化为小写，非法格式报错", () => {
     expect(normalizeOptionalEmail(undefined)).toBeNull();
+    expect(normalizeOptionalEmail("")).toBeNull();
     expect(normalizeOptionalEmail("  ")).toBeNull();
     expect(normalizeOptionalEmail(" Player@QQ.COM ")).toBe("player@qq.com");
     expect(() => normalizeOptionalEmail("not-an-email")).toThrow("邮箱格式");
+    expect(() => normalizeOptionalEmail(123)).toThrow("需要是字符串");
   });
 });

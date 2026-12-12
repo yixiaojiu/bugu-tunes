@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StarIcon } from "@/components/decorations";
-import { parseSheet, type Song } from "@/features/sheet/notation";
+import { FavoriteButton } from "@/features/library/favorite-button";
+import type { SongSummary } from "@/features/library/saved-songs";
 
 const CARD_TINTS = [
   "bg-[#fff0de]",
@@ -12,65 +13,70 @@ const CARD_TINTS = [
   "bg-[#fff6d6]",
 ];
 
-/** 曲库卡片：内置曲库与「我的谱面」共用；action 渲染在链接之外，例如编辑与删除按钮。 */
+/** 收藏、编辑和删除均在谱面链接外，点击操作不会打开谱面。 */
 export function SongCard({
   song,
   index,
   action,
   prefetch = false,
 }: {
-  song: Song;
+  song: SongSummary;
   index: number;
   action?: ReactNode;
-  /** 仅首张卡片开启预加载以提前缓存 /song 页面资源，避免多张不同 ?id= 卡片重复发预取请求。 */
   prefetch?: boolean;
 }) {
   return (
     <div
-      className={`rounded-[1.75rem] p-4 ring-1 ring-white transition hover:-translate-y-1 hover:shadow-[0_8px_0_rgb(240_217_200/0.8)] ${CARD_TINTS[index % CARD_TINTS.length]}`}
+      className={`relative flex flex-col rounded-[1.5rem] ring-1 ring-white shadow-[0_3px_0_#624f6810] transition hover:-translate-y-1 hover:shadow-[0_6px_0_#624f6815] ${CARD_TINTS[index % CARD_TINTS.length]}`}
     >
-      <Link href={`/song?id=${song.id}`} prefetch={prefetch ? undefined : false} className="block">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h3 className="text-xl font-black">{song.title}</h3>
-            {song.subtitle !== undefined && (
-              <p className="text-sm font-semibold text-ink/55">{song.subtitle}</p>
-            )}
-          </div>
+      <Link
+        href={`/song?id=${song.id}`}
+        prefetch={prefetch ? undefined : false}
+        className="flex flex-1 flex-col rounded-[1.5rem] p-5"
+      >
+        <div className="mb-4 flex-1 pr-9">
+          <h3 className="text-xl leading-snug font-black wrap-anywhere">{song.title}</h3>
+          {song.subtitle !== undefined && (
+            <p
+              className="mt-1 line-clamp-2 text-sm font-semibold text-ink/65 wrap-anywhere"
+              title={song.subtitle}
+            >
+              {song.subtitle}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
           {song.difficulty !== undefined && (
-            <span className="flex shrink-0">
+            <span className="mr-1 flex">
+              <span className="sr-only">难度 {song.difficulty} 星</span>
               {[1, 2, 3].map((star) => (
                 <StarIcon key={star} className="size-4" filled={star <= song.difficulty!} />
               ))}
             </span>
           )}
-        </div>
-        <div className="mt-3 flex gap-1">
-          {parseSheet(song.sheet)
-            .notes.slice(0, 8)
-            .map((note, noteIndex) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: 开头几个音的顺序固定
-                key={noteIndex}
-                className="grid size-7 place-items-center rounded-lg bg-white/80 text-xs font-black"
-              >
-                {note.key}
-              </span>
-            ))}
-          <span className="grid h-7 place-items-center px-1 text-xs font-black text-ink/40">…</span>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-1.5 text-xs font-bold">
           {song.tags?.map((tag) => (
-            <span key={tag} className="rounded-full bg-white/70 px-2 py-0.5 text-ink/65">
+            <span
+              key={tag}
+              className="rounded-full bg-white/80 px-2 py-0.5 text-ink/70 wrap-anywhere"
+            >
               {tag}
             </span>
           ))}
-          <span className="px-1 py-0.5 text-ink/45">
-            {song.bpm} BPM{song.author !== undefined && ` · 整理：${song.author}`}
-          </span>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs font-bold text-ink/65">
+          <span>{song.bpm} BPM</span>
+          {song.author !== undefined && song.author !== song.owner_username && (
+            <span className="wrap-anywhere">整理 · {song.author}</span>
+          )}
+          {song.owner_username !== undefined && (
+            <span className="text-[#267155] wrap-anywhere">投稿 · {song.owner_username}</span>
+          )}
         </div>
       </Link>
-      {action}
+      <div className="absolute top-3 right-3">
+        <FavoriteButton song={song} />
+      </div>
+      {action && <div className="px-5 pb-4">{action}</div>}
     </div>
   );
 }

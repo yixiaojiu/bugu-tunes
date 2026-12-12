@@ -21,6 +21,8 @@ interface UserRow {
   password_hash: string;
   role: UserRole;
   email: string | null;
+  failed_login_count: number;
+  locked_until: string | null;
   created_at: string;
 }
 
@@ -160,44 +162,44 @@ export class CommunityRepository {
       .first<UserRow>();
   }
 
+  async findUserByEmail(email: string): Promise<UserRow | null> {
+    return this.db
+      .prepare(`SELECT * FROM users WHERE email = ?`)
+      .bind(email.trim().toLowerCase())
+      .first<UserRow>();
+  }
+
+  /** 支持用户名或邮箱登录。 */
+  async findUserByLoginIdentifier(identifier: string): Promise<UserRow | null> {
+    const normalized = identifier.trim().toLowerCase();
+    return this.db
+      .prepare(`SELECT * FROM users WHERE username_lower = ? OR email = ? LIMIT 1`)
+      .bind(normalized, normalized)
+      .first<UserRow>();
+  }
+
   async createUser(params: {
     username: string;
     passwordHash: string;
-    role: UserRole;
     email: string | null;
     now: string;
   }): Promise<AuthUser> {
-    const id = generateUserId();
-    await this.db
+    const row = await this.db
       .prepare(
-        `INSERT INTO users (id, username, username_lower, password_hash, role, email, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO users (id, username, username_lower, password_hash, email, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         RETURNING id, username, role, created_at`,
       )
       .bind(
-        id,
+        generateUserId(),
         params.username,
         params.username.toLowerCase(),
         params.passwordHash,
-        params.role,
         params.email,
         params.now,
       )
-      .run();
-
-    const created = await this.db
-      .prepare(`SELECT * FROM users WHERE id = ?`)
-      .bind(id)
-      .first<UserRow>();
-    return rowToAuthUser(created!);
-  }
-
-  async updateUserRole(userId: string, role: UserRole): Promise<AuthUser> {
-    await this.db.prepare(`UPDATE users SET role = ? WHERE id = ?`).bind(role, userId).run();
-    const row = await this.db
-      .prepare(`SELECT * FROM users WHERE id = ?`)
-      .bind(userId)
-      .first<UserRow>();
-    return rowToAuthUser(row!);
+      .first<AuthUser>();
+    return row!;
   }
 
   async createSession(params: {
@@ -232,6 +234,41 @@ export class CommunityRepository {
     await this.db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(tokenHash).run();
   }
 
+  async deleteExpiredSessions(now: string): Promise<void> {
+    await this.db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`).bind(now).run();
+  }
+
+  async recordFailedLogin(params: {
+    userId: string;
+    now: string;
+    maxFailures: number;
+    lockUntil: string;
+  }): Promise<boolean> {
+    // 已过锁定期时从第一次错误重新计数。锁定期间的并发请求不能延长锁定时间。
+    const row = await this.db
+      .prepare(
+        `UPDATE users
+         SET failed_login_count = CASE WHEN locked_until IS NULL THEN failed_login_count + 1 ELSE 1 END,
+             locked_until = CASE WHEN locked_until IS NULL AND failed_login_count + 1 >= ? THEN ? END
+         WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)
+         RETURNING locked_until`,
+      )
+      .bind(params.maxFailures, params.lockUntil, params.userId, params.now)
+      .first<{ locked_until: string | null }>();
+    return row === null || row.locked_until !== null;
+  }
+
+  async resetLoginFailures(userId: string, now: string): Promise<AuthUser | null> {
+    return this.db
+      .prepare(
+        `UPDATE users SET failed_login_count = 0, locked_until = NULL
+         WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)
+         RETURNING id, username, role, created_at`,
+      )
+      .bind(userId, now)
+      .first<AuthUser>();
+  }
+
   // --- 公开曲库 ---
 
   async listPublishedSongs(): Promise<CommunitySong[]> {
@@ -260,23 +297,11 @@ export class CommunityRepository {
     return row ? rowToCommunitySong(row) : null;
   }
 
-  private async findSongRow(songId: string): Promise<CommunitySongRow | null> {
+  private async findSongOwner(songId: string): Promise<string | null> {
     return this.db
-      .prepare(`SELECT * FROM community_songs WHERE id = ?`)
+      .prepare(`SELECT owner_user_id FROM song_submissions WHERE song_id = ? LIMIT 1`)
       .bind(songId)
-      .first<CommunitySongRow>();
-  }
-
-  private async findLatestSubmissionRow(songId: string): Promise<SubmissionRow | null> {
-    return this.db
-      .prepare(
-        `SELECT * FROM song_submissions
-         WHERE song_id = ?
-         ORDER BY created_at DESC, rowid DESC
-         LIMIT 1`,
-      )
-      .bind(songId)
-      .first<SubmissionRow>();
+      .first<string>("owner_user_id");
   }
 
   private async allocateUniqueSongId(): Promise<string> {
@@ -352,26 +377,53 @@ export class CommunityRepository {
     return items.map(({ sortAt: _sortAt, ...rest }) => rest);
   }
 
-  async createSubmission(params: {
+  async submitSong(params: {
+    songId: string | null;
     ownerUserId: string;
     payload: SongPayload;
     now: string;
-  }): Promise<SubmissionRecord> {
-    const songId = await this.allocateUniqueSongId();
-    const submissionId = generateSubmissionId();
-    const { ownerUserId, payload, now } = params;
+    maxPending: number | null;
+  }): Promise<
+    | { ok: true; submission: SubmissionRecord }
+    | { ok: false; status: 403 | 404 | 409 | 429; error: string }
+  > {
+    const { ownerUserId, payload, now, maxPending } = params;
+    if (params.songId !== null) {
+      const owner = await this.findSongOwner(params.songId);
+      if (owner === null) {
+        return { ok: false, status: 404, error: "找不到对应的投稿谱面" };
+      }
+      if (owner !== ownerUserId) {
+        return { ok: false, status: 403, error: "你只能修改自己投稿的谱面" };
+      }
+    }
 
-    await this.db
+    const songId = params.songId ?? (await this.allocateUniqueSongId());
+    // 同一条 SQL 中检查下架状态和其他待审曲数。每次改稿更换审核 ID，旧页面无法批准新内容。
+    const row = await this.db
       .prepare(
         `INSERT INTO song_submissions (
-          id, song_id, owner_user_id, action, status, instrument, title, subtitle, author,
-          author_url, notes, tags_json, difficulty, bpm, sheet, review_note, created_at, reviewed_at
-        ) VALUES (?, ?, ?, 'create', 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
+           id, song_id, owner_user_id, action, instrument, title, subtitle, author,
+           author_url, notes, tags_json, difficulty, bpm, sheet, created_at
+         )
+         SELECT ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM community_songs WHERE id = ?)
+           THEN 'update' ELSE 'create' END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL)
+           AND (? IS NULL OR (SELECT COUNT(*) FROM song_submissions
+             WHERE owner_user_id = ? AND status = 'pending' AND song_id <> ?) < ?)
+         ON CONFLICT(song_id) WHERE status = 'pending' DO UPDATE SET
+           id = excluded.id, instrument = excluded.instrument, title = excluded.title,
+           subtitle = excluded.subtitle, author = excluded.author, author_url = excluded.author_url,
+           notes = excluded.notes, tags_json = excluded.tags_json, difficulty = excluded.difficulty,
+           bpm = excluded.bpm, sheet = excluded.sheet, created_at = excluded.created_at
+         WHERE song_submissions.owner_user_id = excluded.owner_user_id
+         RETURNING *`,
       )
       .bind(
-        submissionId,
+        generateSubmissionId(),
         songId,
         ownerUserId,
+        songId,
         payload.instrument ?? DEFAULT_INSTRUMENT,
         payload.title,
         payload.subtitle ?? null,
@@ -383,194 +435,95 @@ export class CommunityRepository {
         payload.bpm,
         payload.sheet,
         now,
+        songId,
+        maxPending,
+        ownerUserId,
+        songId,
+        maxPending,
       )
-      .run();
-
-    const created = await this.db
-      .prepare(`SELECT * FROM song_submissions WHERE id = ?`)
-      .bind(submissionId)
       .first<SubmissionRow>();
 
-    return rowToSubmission(created!);
-  }
-
-  async submitRevision(params: {
-    songId: string;
-    ownerUserId: string;
-    payload: SongPayload;
-    now: string;
-  }): Promise<
-    { ok: true; submission: SubmissionRecord } | { ok: false; status: number; error: string }
-  > {
-    const { songId, ownerUserId, payload, now } = params;
-    const [songRow, latestSub] = await Promise.all([
-      this.findSongRow(songId),
-      this.findLatestSubmissionRow(songId),
-    ]);
-
-    const realOwnerId = songRow?.owner_user_id ?? latestSub?.owner_user_id;
-    if (realOwnerId === undefined) {
-      return { ok: false, status: 404, error: "找不到对应的投稿谱面" };
+    if (row !== null) {
+      return { ok: true, submission: rowToSubmission(row) };
     }
-    if (realOwnerId !== ownerUserId) {
-      return { ok: false, status: 403, error: "你只能修改自己投稿的谱面" };
-    }
-    if (songRow !== null && songRow.deleted_at !== null) {
+    if (
+      params.songId !== null &&
+      (await this.db
+        .prepare("SELECT id FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL")
+        .bind(songId)
+        .first())
+    ) {
       return { ok: false, status: 409, error: "这份谱面已下架，如需重新发布请新建投稿" };
     }
-
-    const pendingRow = await this.db
-      .prepare(
-        `SELECT * FROM song_submissions
-         WHERE song_id = ? AND status = 'pending'
-         ORDER BY created_at DESC LIMIT 1`,
-      )
-      .bind(songId)
-      .first<SubmissionRow>();
-
-    if (pendingRow !== null) {
-      await this.db
-        .prepare(
-          `UPDATE song_submissions
-           SET instrument = ?, title = ?, subtitle = ?, author = ?, author_url = ?,
-               notes = ?, tags_json = ?, difficulty = ?, bpm = ?, sheet = ?, created_at = ?
-           WHERE id = ?`,
-        )
-        .bind(
-          payload.instrument ?? DEFAULT_INSTRUMENT,
-          payload.title,
-          payload.subtitle ?? null,
-          payload.author ?? null,
-          payload.author_url ?? null,
-          payload.notes ?? null,
-          payload.tags ? JSON.stringify(payload.tags) : null,
-          payload.difficulty ?? null,
-          payload.bpm,
-          payload.sheet,
-          now,
-          pendingRow.id,
-        )
-        .run();
-
-      const updated = await this.db
-        .prepare(`SELECT * FROM song_submissions WHERE id = ?`)
-        .bind(pendingRow.id)
-        .first<SubmissionRow>();
-      return { ok: true, submission: rowToSubmission(updated!) };
-    }
-
-    const action: SubmissionAction = songRow !== null ? "update" : "create";
-    const submissionId = generateSubmissionId();
-
-    await this.db
-      .prepare(
-        `INSERT INTO song_submissions (
-          id, song_id, owner_user_id, action, status, instrument, title, subtitle, author,
-          author_url, notes, tags_json, difficulty, bpm, sheet, review_note, created_at, reviewed_at
-        ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
-      )
-      .bind(
-        submissionId,
-        songId,
-        ownerUserId,
-        action,
-        payload.instrument ?? DEFAULT_INSTRUMENT,
-        payload.title,
-        payload.subtitle ?? null,
-        payload.author ?? null,
-        payload.author_url ?? null,
-        payload.notes ?? null,
-        payload.tags ? JSON.stringify(payload.tags) : null,
-        payload.difficulty ?? null,
-        payload.bpm,
-        payload.sheet,
-        now,
-      )
-      .run();
-
-    const created = await this.db
-      .prepare(`SELECT * FROM song_submissions WHERE id = ?`)
-      .bind(submissionId)
-      .first<SubmissionRow>();
-    return { ok: true, submission: rowToSubmission(created!) };
+    return {
+      ok: false,
+      status: 429,
+      error: `待审核投稿已达上限（最多同时 ${maxPending} 条），请等待审核完成或撤回旧投稿后再提交`,
+    };
   }
 
   async takedownByOwner(params: {
     songId: string;
     ownerUserId: string;
     now: string;
-  }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  }): Promise<{ ok: true; unpublished: boolean } | { ok: false; status: 403 | 404; error: string }> {
     const { songId, ownerUserId, now } = params;
-    const [songRow, latestSub] = await Promise.all([
-      this.findSongRow(songId),
-      this.findLatestSubmissionRow(songId),
-    ]);
-
-    const realOwnerId = songRow?.owner_user_id ?? latestSub?.owner_user_id;
-    if (realOwnerId === undefined) {
+    const owner = await this.findSongOwner(songId);
+    if (owner === null) {
       return { ok: false, status: 404, error: "找不到对应的投稿谱面" };
     }
-    if (realOwnerId !== ownerUserId) {
+    if (owner !== ownerUserId) {
       return { ok: false, status: 403, error: "你只能下架自己投稿的谱面" };
     }
 
-    if (songRow !== null && songRow.deleted_at === null) {
-      await this.db
-        .prepare(`UPDATE community_songs SET deleted_at = ?, updated_at = ? WHERE id = ?`)
-        .bind(now, now, songId)
-        .run();
-    }
-
-    const note = songRow !== null ? "作者已主动下架" : "作者已撤回投稿";
-    await this.db
-      .prepare(
-        `UPDATE song_submissions
-         SET status = 'rejected', review_note = ?, reviewed_at = ?
-         WHERE song_id = ? AND status = 'pending'`,
-      )
-      .bind(note, now, songId)
-      .run();
-
-    return { ok: true };
+    const [unpublished] = await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE community_songs SET deleted_at = ?, updated_at = ?
+         WHERE id = ? AND owner_user_id = ? AND deleted_at IS NULL`,
+        )
+        .bind(now, now, songId, ownerUserId),
+      this.db
+        .prepare(
+          `UPDATE song_submissions
+         SET status = 'rejected', reviewed_at = ?,
+             review_note = CASE WHEN EXISTS (SELECT 1 FROM community_songs WHERE id = ?)
+               THEN '作者已主动下架' ELSE '作者已撤回投稿' END
+         WHERE song_id = ? AND owner_user_id = ? AND status = 'pending'`,
+        )
+        .bind(now, songId, songId, ownerUserId),
+    ]);
+    return { ok: true, unpublished: unpublished.meta.changes === 1 };
   }
 
   // --- 管理员审核 ---
 
   async listSubmissionsForAdmin(status: SubmissionStatus | "all"): Promise<AdminSubmissionItem[]> {
-    const query =
-      status === "all"
-        ? this.db
-            .prepare(
-              `SELECT sub.*, u.username AS owner_username
-               FROM song_submissions sub
-               JOIN users u ON u.id = sub.owner_user_id
-               ORDER BY sub.created_at DESC
-               LIMIT 100`,
-            )
-            .all<SubmissionRow>()
-        : this.db
-            .prepare(
-              `SELECT sub.*, u.username AS owner_username
-               FROM song_submissions sub
-               JOIN users u ON u.id = sub.owner_user_id
-               WHERE sub.status = ?
-               ORDER BY sub.created_at DESC
-               LIMIT 100`,
-            )
-            .bind(status)
-            .all<SubmissionRow>();
-
-    const rows = (await query).results;
-    const items: AdminSubmissionItem[] = [];
-    for (const row of rows) {
-      const currentSong = await this.findPublishedSong(row.song_id);
-      items.push({
-        ...rowToSubmission(row),
-        owner_username: row.owner_username ?? "",
-        current_song: currentSong,
-      });
-    }
-    return items;
+    const query = this.db.prepare(
+      `SELECT sub.*, u.username AS owner_username,
+         CASE WHEN s.id IS NOT NULL THEN json_object(
+           'id', s.id, 'owner_user_id', s.owner_user_id, 'owner_username', u.username,
+           'instrument', s.instrument, 'title', s.title, 'subtitle', s.subtitle,
+           'author', s.author, 'author_url', s.author_url, 'notes', s.notes,
+           'tags_json', s.tags_json, 'difficulty', s.difficulty, 'bpm', s.bpm,
+           'sheet', s.sheet, 'published_at', s.published_at, 'updated_at', s.updated_at
+         ) END AS current_song
+       FROM song_submissions sub
+       JOIN users u ON u.id = sub.owner_user_id
+       LEFT JOIN community_songs s ON s.id = sub.song_id AND s.deleted_at IS NULL
+       ${status === "all" ? "" : "WHERE sub.status = ?"}
+       ORDER BY sub.created_at DESC, sub.rowid DESC
+       LIMIT 100`,
+    );
+    const rows = await (status === "all" ? query : query.bind(status)).all<
+      SubmissionRow & { owner_username: string; current_song: string | null }
+    >();
+    return rows.results.map((row) => ({
+      ...rowToSubmission(row),
+      owner_username: row.owner_username,
+      current_song:
+        row.current_song === null ? null : rowToCommunitySong(JSON.parse(row.current_song)),
+    }));
   }
 
   async reviewSubmission(params: {
@@ -580,133 +533,71 @@ export class CommunityRepository {
     now: string;
   }): Promise<
     | { ok: true; submission: SubmissionRecord; song: CommunitySong | null }
-    | { ok: false; status: number; error: string }
+    | { ok: false; status: 409; error: string }
   > {
     const { submissionId, decision, reviewNote, now } = params;
-    const row = await this.db
-      .prepare(`SELECT * FROM song_submissions WHERE id = ?`)
-      .bind(submissionId)
-      .first<SubmissionRow>();
-
-    if (row === null) {
-      return { ok: false, status: 404, error: "找不到该审核记录" };
-    }
-    if (row.status !== "pending") {
-      return { ok: false, status: 409, error: "该投稿已被审核处理，无需重复操作" };
-    }
-
+    let row: SubmissionRow | undefined | null;
     if (decision === "reject") {
-      await this.db
+      row = await this.db
         .prepare(
-          `UPDATE song_submissions
-           SET status = 'rejected', review_note = ?, reviewed_at = ?
-           WHERE id = ?`,
+          `UPDATE song_submissions SET status = 'rejected', review_note = ?, reviewed_at = ?
+           WHERE id = ? AND status = 'pending' RETURNING *`,
         )
         .bind(reviewNote, now, submissionId)
-        .run();
-
-      const updatedSub = await this.db
-        .prepare(`SELECT * FROM song_submissions WHERE id = ?`)
-        .bind(submissionId)
         .first<SubmissionRow>();
-      const currentSong = await this.findPublishedSong(row.song_id);
-      return { ok: true, submission: rowToSubmission(updatedSub!), song: currentSong };
-    }
-
-    const existingSong = await this.findSongRow(row.song_id);
-    if (row.action === "update") {
-      if (existingSong === null || existingSong.deleted_at !== null) {
-        return { ok: false, status: 409, error: "原谱面已下架，无法合并本次修订" };
-      }
-      await this.db
-        .prepare(
-          `UPDATE community_songs
-           SET instrument = ?, title = ?, subtitle = ?, author = ?, author_url = ?,
-               notes = ?, tags_json = ?, difficulty = ?, bpm = ?, sheet = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .bind(
-          row.instrument,
-          row.title,
-          row.subtitle,
-          row.author,
-          row.author_url,
-          row.notes,
-          row.tags_json,
-          row.difficulty,
-          row.bpm,
-          row.sheet,
-          now,
-          row.song_id,
-        )
-        .run();
     } else {
-      if (existingSong !== null) {
-        return { ok: false, status: 409, error: "该谱面 ID 已存在，请检查重复审核" };
-      }
-      await this.db
-        .prepare(
-          `INSERT INTO community_songs (
-            id, owner_user_id, instrument, title, subtitle, author, author_url, notes, tags_json,
-            difficulty, bpm, sheet, published_at, updated_at, deleted_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-        )
-        .bind(
-          row.song_id,
-          row.owner_user_id,
-          row.instrument,
-          row.title,
-          row.subtitle,
-          row.author,
-          row.author_url,
-          row.notes,
-          row.tags_json,
-          row.difficulty,
-          row.bpm,
-          row.sheet,
-          now,
-          now,
-        )
-        .run();
+      // 只发布当前仍在审核中的版本。发布和标记通过在同一笔 D1 事务中完成。
+      const [, reviewed] = await this.db.batch<SubmissionRow>([
+        this.db
+          .prepare(
+            `INSERT INTO community_songs (
+             id, owner_user_id, instrument, title, subtitle, author, author_url, notes, tags_json,
+             difficulty, bpm, sheet, published_at, updated_at
+           )
+           SELECT song_id, owner_user_id, instrument, title, subtitle, author, author_url, notes,
+                  tags_json, difficulty, bpm, sheet, ?, ?
+           FROM song_submissions
+           WHERE id = ? AND status = 'pending'
+           ON CONFLICT(id) DO UPDATE SET
+             instrument = excluded.instrument, title = excluded.title, subtitle = excluded.subtitle,
+             author = excluded.author, author_url = excluded.author_url, notes = excluded.notes,
+             tags_json = excluded.tags_json, difficulty = excluded.difficulty, bpm = excluded.bpm,
+             sheet = excluded.sheet, updated_at = excluded.updated_at
+           WHERE community_songs.deleted_at IS NULL AND community_songs.owner_user_id = excluded.owner_user_id`,
+          )
+          .bind(now, now, submissionId),
+        this.db
+          .prepare(
+            `UPDATE song_submissions SET status = 'approved', review_note = ?, reviewed_at = ?
+           WHERE id = ? AND status = 'pending' AND changes() = 1 RETURNING *`,
+          )
+          .bind(reviewNote, now, submissionId),
+      ]);
+      row = reviewed.results[0];
     }
-
-    await this.db
-      .prepare(
-        `UPDATE song_submissions
-         SET status = 'approved', review_note = ?, reviewed_at = ?
-         WHERE id = ?`,
-      )
-      .bind(reviewNote, now, submissionId)
-      .run();
-
-    const [updatedSub, publishedSong] = await Promise.all([
-      this.db
-        .prepare(`SELECT * FROM song_submissions WHERE id = ?`)
-        .bind(submissionId)
-        .first<SubmissionRow>(),
-      this.findPublishedSong(row.song_id),
-    ]);
-
-    return { ok: true, submission: rowToSubmission(updatedSub!), song: publishedSong };
+    if (!row) {
+      return { ok: false, status: 409, error: "投稿已修改、撤回或处理，请刷新列表后重新审核" };
+    }
+    const song = await this.findPublishedSong(row.song_id);
+    return { ok: true, submission: rowToSubmission(row), song };
   }
 
   async takedownByAdmin(songId: string, now: string): Promise<boolean> {
-    const existing = await this.findSongRow(songId);
-    if (existing === null || existing.deleted_at !== null) {
-      return false;
-    }
-    await this.db
-      .prepare(`UPDATE community_songs SET deleted_at = ?, updated_at = ? WHERE id = ?`)
-      .bind(now, now, songId)
-      .run();
-    await this.db
-      .prepare(
-        `UPDATE song_submissions
+    const [deleted] = await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE community_songs SET deleted_at = ?, updated_at = ?
+         WHERE id = ? AND deleted_at IS NULL`,
+        )
+        .bind(now, now, songId),
+      this.db
+        .prepare(
+          `UPDATE song_submissions
          SET status = 'rejected', review_note = '管理员已下架该谱面', reviewed_at = ?
-         WHERE song_id = ? AND status = 'pending'`,
-      )
-      .bind(now, songId)
-      .run();
-    return true;
+         WHERE song_id = ? AND status = 'pending' AND changes() = 1`,
+        )
+        .bind(now, songId),
+    ]);
+    return deleted.meta.changes === 1;
   }
 }

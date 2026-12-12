@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TURNSTILE_SITE_KEY } from "./api";
 
 declare global {
@@ -35,6 +35,7 @@ export function TurnstileWidget({
   onTokenChange: (token: string | undefined) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string | null>(null);
   const onTokenChangeRef = useRef(onTokenChange);
   onTokenChangeRef.current = onTokenChange;
 
@@ -53,36 +54,43 @@ export function TurnstileWidget({
       widgetId = window.turnstile.render(containerRef.current, {
         sitekey: TURNSTILE_SITE_KEY,
         theme: "light",
-        callback: (token) => onTokenChangeRef.current(token),
+        callback: (token) => {
+          setError(null);
+          onTokenChangeRef.current(token);
+        },
         "expired-callback": () => onTokenChangeRef.current(undefined),
-        "error-callback": () => onTokenChangeRef.current(undefined),
+        "error-callback": () => {
+          setError("人机验证失败，请重试。");
+          onTokenChangeRef.current(undefined);
+        },
       });
+    }
+
+    let script: HTMLScriptElement | null = null;
+    function handleLoadError() {
+      setError("无法加载人机验证，请检查网络后重试。");
+      script?.remove();
     }
 
     if (window.turnstile !== undefined) {
       mountWidget();
     } else {
-      let script = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
+      script = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
       if (script === null) {
         script = document.createElement("script");
         script.id = TURNSTILE_SCRIPT_ID;
         script.src = TURNSTILE_SCRIPT_SRC;
         script.async = true;
-        script.defer = true;
         document.head.appendChild(script);
       }
       script.addEventListener("load", mountWidget);
-      return () => {
-        cancelled = true;
-        script?.removeEventListener("load", mountWidget);
-        if (widgetId !== null) {
-          window.turnstile?.remove(widgetId);
-        }
-      };
+      script.addEventListener("error", handleLoadError);
     }
 
     return () => {
       cancelled = true;
+      script?.removeEventListener("load", mountWidget);
+      script?.removeEventListener("error", handleLoadError);
       if (widgetId !== null) {
         window.turnstile?.remove(widgetId);
       }
@@ -93,5 +101,14 @@ export function TurnstileWidget({
     return null;
   }
 
-  return <div ref={containerRef} className="my-2" />;
+  return (
+    <>
+      <div ref={containerRef} className="my-2" />
+      {error && (
+        <p role="alert" className="text-xs font-bold text-[#c0446b]">
+          {error}
+        </p>
+      )}
+    </>
+  );
 }

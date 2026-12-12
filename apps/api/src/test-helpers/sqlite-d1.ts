@@ -20,16 +20,23 @@ class SqlitePreparedStatement {
     return this;
   }
 
-  async first<T = Record<string, unknown>>(): Promise<T | null> {
+  async first<T = Record<string, unknown>>(column?: string): Promise<T | null> {
     const stmt = this.db.prepare(this.query);
     const row = stmt.get(...this.values);
-    return (row as T | undefined) ?? null;
+    if (row === undefined) return null;
+    return (column === undefined ? row : row[column]) as T;
   }
 
   async all<T = Record<string, unknown>>(): Promise<{ results: T[]; success: boolean }> {
     const stmt = this.db.prepare(this.query);
     const rows = stmt.all(...this.values);
     return { results: rows as T[], success: true };
+  }
+
+  executeBatchStatement() {
+    const results = this.db.prepare(this.query).all(...this.values);
+    const meta = this.db.prepare("SELECT changes() AS changes").get();
+    return { success: true, results, meta };
   }
 
   async run(): Promise<{ success: boolean; meta: { changes: number } }> {
@@ -48,6 +55,17 @@ export function createTestD1Database(): D1Database {
   db.exec(MIGRATION_SQL);
 
   return {
+    async batch(statements: SqlitePreparedStatement[]) {
+      db.exec("BEGIN");
+      try {
+        const results = statements.map((stmt) => stmt.executeBatchStatement());
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
     prepare(query: string) {
       return new SqlitePreparedStatement(db, query);
     },
