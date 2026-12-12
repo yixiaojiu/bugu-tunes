@@ -39,12 +39,14 @@ import { woBuCengWangJi } from "@/songs/wo-bu-ceng-wang-ji";
 import { xiLian } from "@/songs/xi-lian";
 import { xiangYangLu } from "@/songs/xiang-yang-lu";
 import { xiangYunDuan } from "@/songs/xiang-yun-duan";
+import { yunYuanShen } from "@/songs/yun-yuan-shen";
 
 /** 曲库展示顺序：小星星入门，热门游戏/动漫曲靠前，其后为流行/纯音乐、童谣民谣与原创。 */
 export const songList: Song[] = [
   twinkleStar,
   dangoDaikazoku,
   genshinMainTheme,
+  yunYuanShen,
   swayToMyBeat,
   xiLian,
   sparkle,
