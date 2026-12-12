@@ -2,6 +2,7 @@ import type { Song } from "@/features/sheet/notation";
 import { badApple } from "@/songs/bad-apple";
 import { buMianZhiYe } from "@/songs/bu-mian-zhi-ye";
 import { butterfly } from "@/songs/butterfly";
+import { clearSkyOverLiyue } from "@/songs/clear-sky-over-liyue";
 import { cruelAngelThesis } from "@/songs/cruel-angel-thesis";
 import { daDongBei } from "@/songs/da-dong-bei";
 import { dangoDaikazoku } from "@/songs/dango-daikazoku";
@@ -49,6 +50,7 @@ export const songList: Song[] = [
   dangoDaikazoku,
   genshinMainTheme,
   yunYuanShen,
+  clearSkyOverLiyue,
   swayToMyBeat,
   xiLian,
   sparkle,

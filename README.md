@@ -41,6 +41,7 @@
 | 团子大家族                      | だんご大家族 · 《CLANNAD》        | ⭐⭐   |
 | 原神主题曲                      | Genshin Impact Main Theme         | ⭐⭐   |
 | 云·原神                         | 《云·原神》动画短片 · HOYO-MIX    | ⭐⭐   |
+| Clear Sky Over Liyue 璃月的晴空 | 原神 · 皎月云间之梦               | ⭐⭐   |
 | 在银河中孤独摇摆                | 《崩坏：星穹铁道》                | ⭐⭐⭐ |
 | 昔涟                            | 张韶涵 / HOYO-MiX                 | ⭐⭐⭐ |
 | Sparkle                         | スパークル · 《你的名字。》       | ⭐⭐   |
