@@ -33,6 +33,7 @@ import { sparkle } from "@/songs/sparkle";
 import { summerFestival } from "@/songs/summer-festival";
 import { summerKikujiro } from "@/songs/summer-kikujiro";
 import { swayToMyBeat } from "@/songs/sway-to-my-beat";
+import { tianTian } from "@/songs/tian-tian";
 import { twinkleStar } from "@/songs/twinkle-star";
 import { twoTigers } from "@/songs/two-tigers";
 import { woBuCengWangJi } from "@/songs/wo-bu-ceng-wang-ji";
@@ -56,6 +57,7 @@ export const songList: Song[] = [
   floralLife,
   outerWildsTheme,
   lostWoods,
+  tianTian,
   cruelAngelThesis,
   onlyMyRailgun,
   gurenNoYumiya,
