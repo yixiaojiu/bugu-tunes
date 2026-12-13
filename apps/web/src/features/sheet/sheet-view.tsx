@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import {
   type BarRange,
   type KeyLabel,
@@ -47,6 +48,7 @@ export function SheetView({
   barRange = null,
   onSelectBar,
 }: SheetViewProps) {
+  const { t } = useTranslation();
   const barRefs = useRef<(HTMLElement | null)[]>([]);
   const activeBarIndex = activeNoteIndex === null ? null : sheet.notes[activeNoteIndex].barIndex;
 
@@ -177,7 +179,7 @@ export function SheetView({
                 barRefs.current[barIndex] = element;
               }}
               aria-pressed={isSelected}
-              aria-label={`选择第 ${barIndex + 1} 小节`}
+              aria-label={t("sheet.selectBar", { bar: barIndex + 1 })}
               onClick={() => onSelectBar(barIndex)}
               className={`cursor-pointer select-none ${cardClassName}`}
             >

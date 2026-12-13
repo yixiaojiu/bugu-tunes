@@ -17,6 +17,7 @@ import type {
   SubmitSongResponse,
 } from "@bugu-tunes/shared";
 import { useEffect, useState } from "react";
+import { i18n } from "@/i18n";
 
 export interface ResolvedApiConfig {
   enabled: boolean;
@@ -85,12 +86,13 @@ function buildApiUrl(path: string): string {
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (!isCommunityApiEnabled()) {
-    throw new Error("当前未配置社区投稿后端地址");
+    throw new Error(i18n.t("common.offline"));
   }
   const account = localStorage.getItem(AUTH_HINT_STORAGE_KEY);
   const response = await fetch(buildApiUrl(path), {
     credentials: "include",
     ...init,
+    headers: { ...init?.headers, "Accept-Language": i18n.language },
   });
   if (
     response.status === 401 &&
@@ -112,7 +114,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       "error" in data &&
       typeof (data as { error: unknown }).error === "string"
         ? (data as { error: string }).error
-        : `请求失败（HTTP ${response.status}）`;
+        : i18n.t("common.requestFailed", { status: response.status });
     throw new Error(message);
   }
   return data as T;

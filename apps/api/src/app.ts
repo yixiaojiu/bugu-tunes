@@ -1,6 +1,8 @@
 import {
   type AdminReviewRequest,
   type AuthUser,
+  errorMessage,
+  type Language,
   type LoginRequest,
   normalizeOptionalEmail,
   type RegisterRequest,
@@ -17,8 +19,14 @@ import { buildSongsListCacheKey, type EdgeCache, getDefaultEdgeCache } from "./c
 import { generateSessionToken, hashPassword, sha256Hex, verifyPassword } from "./crypto";
 import type { Env } from "./env";
 import { notifySubmission } from "./feishu";
+import { messages } from "./messages";
 import { CommunityRepository } from "./repository";
 import { verifyTurnstileToken } from "./turnstile";
+
+function requestLanguage(c: Context<{ Bindings: Env }>): Language {
+  const language = c.req.header("Accept-Language")?.split(/[-,;]/, 1)[0].toLowerCase();
+  return language === "en" || language === "ja" ? language : "zh-CN";
+}
 
 // 边缘、浏览器和页面内存共用同一个 Expires，命中缓存时不重新计时。
 const PUBLIC_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -145,7 +153,7 @@ export function createApp(options: AppOptions = {}) {
   ): Promise<{ user: AuthUser } | { response: Response }> {
     const user = await resolveCurrentUser(c);
     if (user === null) {
-      return { response: c.json({ error: "请先登录账号" }, 401) };
+      return { response: c.json({ error: messages.login[requestLanguage(c)] }, 401) };
     }
     return { user };
   }
@@ -158,7 +166,7 @@ export function createApp(options: AppOptions = {}) {
       return auth;
     }
     if (auth.user.role !== "admin") {
-      return { response: c.json({ error: "当前账号没有管理员审核权限" }, 403) };
+      return { response: c.json({ error: messages.admin[requestLanguage(c)] }, 403) };
     }
     return auth;
   }
@@ -170,7 +178,7 @@ export function createApp(options: AppOptions = {}) {
       origin !== new URL(c.req.url).origin &&
       !c.env.CORS_ORIGINS?.split(",").some((entry) => entry.trim() === origin)
     ) {
-      return c.json({ error: "不允许该来源访问" }, 403);
+      return c.json({ error: messages.origin[requestLanguage(c)] }, 403);
     }
     await next();
   });
@@ -231,7 +239,7 @@ export function createApp(options: AppOptions = {}) {
   app.post("/api/v1/auth/register", async (c) => {
     const body = await parseJsonBody<RegisterRequest>(c);
     if (body === null) {
-      return c.json({ error: "请求体格式不正确" }, 400);
+      return c.json({ error: messages.body[requestLanguage(c)] }, 400);
     }
 
     const turnstile = await verifyTurnstileToken(
@@ -241,7 +249,7 @@ export function createApp(options: AppOptions = {}) {
       fetchImpl,
     );
     if (!turnstile.ok) {
-      return c.json({ error: turnstile.error }, 400);
+      return c.json({ error: turnstile.error[requestLanguage(c)] }, 400);
     }
 
     let username: string;
@@ -252,7 +260,7 @@ export function createApp(options: AppOptions = {}) {
       password = validatePassword(body.password);
       email = normalizeOptionalEmail(body.email);
     } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
+      return c.json({ error: errorMessage(error as Error, requestLanguage(c)) }, 400);
     }
 
     const repo = new CommunityRepository(c.env.DB);
@@ -261,10 +269,10 @@ export function createApp(options: AppOptions = {}) {
       email === null ? null : repo.findUserByEmail(email),
     ]);
     if (existingByName !== null) {
-      return c.json({ error: "该用户名已被注册，请换一个或直接登录" }, 409);
+      return c.json({ error: messages.username[requestLanguage(c)] }, 409);
     }
     if (existingByEmail !== null) {
-      return c.json({ error: "该邮箱已被注册，请直接登录" }, 409);
+      return c.json({ error: messages.email[requestLanguage(c)] }, 409);
     }
 
     const passwordHash = await hashPassword(password);
@@ -283,7 +291,7 @@ export function createApp(options: AppOptions = {}) {
   app.post("/api/v1/auth/login", async (c) => {
     const body = await parseJsonBody<LoginRequest>(c);
     if (body === null) {
-      return c.json({ error: "请求体格式不正确" }, 400);
+      return c.json({ error: messages.body[requestLanguage(c)] }, 400);
     }
 
     const turnstile = await verifyTurnstileToken(
@@ -293,23 +301,23 @@ export function createApp(options: AppOptions = {}) {
       fetchImpl,
     );
     if (!turnstile.ok) {
-      return c.json({ error: turnstile.error }, 400);
+      return c.json({ error: turnstile.error[requestLanguage(c)] }, 400);
     }
 
     const identifier = typeof body.username === "string" ? body.username.trim() : "";
     const password = typeof body.password === "string" ? body.password : "";
     if (identifier === "" || password === "") {
-      return c.json({ error: "请输入用户名或邮箱和密码" }, 400);
+      return c.json({ error: messages.credentials[requestLanguage(c)] }, 400);
     }
 
     const repo = new CommunityRepository(c.env.DB);
     const userRow = await repo.findUserByLoginIdentifier(identifier);
     const currentIso = now();
     if (userRow === null) {
-      return c.json({ error: "用户名/邮箱或密码不正确" }, 401);
+      return c.json({ error: messages.incorrect[requestLanguage(c)] }, 401);
     }
     if (userRow.locked_until !== null && userRow.locked_until > currentIso) {
-      return c.json({ error: "密码错误次数过多，请 15 分钟后再试" }, 429);
+      return c.json({ error: messages.locked[requestLanguage(c)] }, 429);
     }
     if (!(await verifyPassword(password, userRow.password_hash))) {
       const locked = await repo.recordFailedLogin({
@@ -319,14 +327,14 @@ export function createApp(options: AppOptions = {}) {
         lockUntil: new Date(Date.parse(currentIso) + LOGIN_LOCK_SECONDS * 1000).toISOString(),
       });
       if (locked) {
-        return c.json({ error: "密码错误次数过多，请 15 分钟后再试" }, 429);
+        return c.json({ error: messages.locked[requestLanguage(c)] }, 429);
       }
-      return c.json({ error: "用户名/邮箱或密码不正确" }, 401);
+      return c.json({ error: messages.incorrect[requestLanguage(c)] }, 401);
     }
 
     const user = await repo.resetLoginFailures(userRow.id, currentIso);
     if (user === null) {
-      return c.json({ error: "密码错误次数过多，请 15 分钟后再试" }, 429);
+      return c.json({ error: messages.locked[requestLanguage(c)] }, 429);
     }
     await issueSessionCookie(c, repo, user.id);
     c.header("Cache-Control", "no-store");
@@ -382,7 +390,7 @@ export function createApp(options: AppOptions = {}) {
 
     const body = await parseJsonBody<SubmitSongRequest>(c);
     if (body === null || typeof body.song !== "object" || body.song === null) {
-      return c.json({ error: "请求体格式不正确，需要包含 song 对象" }, 400);
+      return c.json({ error: messages.song[requestLanguage(c)] }, 400);
     }
 
     const turnstile = await verifyTurnstileToken(
@@ -392,14 +400,14 @@ export function createApp(options: AppOptions = {}) {
       fetchImpl,
     );
     if (!turnstile.ok) {
-      return c.json({ error: turnstile.error }, 400);
+      return c.json({ error: turnstile.error[requestLanguage(c)] }, 400);
     }
 
     let payload: ReturnType<typeof validateSubmissionSong>;
     try {
       payload = validateSubmissionSong(body.song);
     } catch (error) {
-      return c.json({ error: (error as Error).message }, 400);
+      return c.json({ error: errorMessage(error as Error, requestLanguage(c)) }, 400);
     }
 
     const repo = new CommunityRepository(c.env.DB);
@@ -411,7 +419,7 @@ export function createApp(options: AppOptions = {}) {
       maxPending: auth.user.role === "admin" ? null : MAX_PENDING_SUBMISSIONS_PER_USER,
     });
     if (!result.ok) {
-      return c.json({ error: result.error }, result.status);
+      return c.json({ error: result.error[requestLanguage(c)] }, result.status);
     }
     const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
     if (result.enteredPending && appId && appSecret && chatId) {
@@ -444,7 +452,7 @@ export function createApp(options: AppOptions = {}) {
       now: now(),
     });
     if (!result.ok) {
-      return c.json({ error: result.error }, result.status);
+      return c.json({ error: result.error[requestLanguage(c)] }, result.status);
     }
 
     if (result.unpublished) {
@@ -463,7 +471,7 @@ export function createApp(options: AppOptions = {}) {
 
     const rawStatus = c.req.query("status") ?? "pending";
     if (!["pending", "approved", "rejected", "all"].includes(rawStatus)) {
-      return c.json({ error: "status 参数仅支持 pending / approved / rejected / all" }, 400);
+      return c.json({ error: messages.status[requestLanguage(c)] }, 400);
     }
 
     const repo = new CommunityRepository(c.env.DB);
@@ -480,17 +488,17 @@ export function createApp(options: AppOptions = {}) {
 
     const body = await parseJsonBody<AdminReviewRequest>(c);
     if (body === null || (body.decision !== "approve" && body.decision !== "reject")) {
-      return c.json({ error: "decision 必填，仅支持 approve 或 reject" }, 400);
+      return c.json({ error: messages.decision[requestLanguage(c)] }, 400);
     }
 
     let reviewNote: string | null = null;
     if (body.review_note !== undefined) {
       if (typeof body.review_note !== "string") {
-        return c.json({ error: "review_note 需要是字符串" }, 400);
+        return c.json({ error: messages.note[requestLanguage(c)] }, 400);
       }
       const trimmed = body.review_note.trim();
       if (trimmed.length > 200) {
-        return c.json({ error: "review_note 不能超过 200 个字符" }, 400);
+        return c.json({ error: messages.noteLimit[requestLanguage(c)] }, 400);
       }
       reviewNote = trimmed === "" ? null : trimmed;
     }
@@ -503,7 +511,7 @@ export function createApp(options: AppOptions = {}) {
       now: now(),
     });
     if (!result.ok) {
-      return c.json({ error: result.error }, result.status);
+      return c.json({ error: result.error[requestLanguage(c)] }, result.status);
     }
 
     if (body.decision === "approve") {
@@ -522,7 +530,7 @@ export function createApp(options: AppOptions = {}) {
     const repo = new CommunityRepository(c.env.DB);
     const deleted = await repo.takedownByAdmin(songId, now());
     if (!deleted) {
-      return c.json({ error: "谱面不存在或已下架" }, 404);
+      return c.json({ error: messages.missing[requestLanguage(c)] }, 404);
     }
 
     await purgeSongsListCache(c);

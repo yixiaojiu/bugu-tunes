@@ -1,11 +1,14 @@
 "use client";
 
+import { errorMessage } from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { isCommunityApiEnabled } from "@/features/community/api";
-import { IMPORT_PROMPT } from "@/features/import/import-prompt";
+import { IMPORT_PROMPTS } from "@/features/import/import-prompt";
 import { importSong } from "@/features/import/imported-songs";
+import type { Language } from "@/i18n";
 
 const BACK_LINK_CLASS =
   "inline-flex items-center gap-1 rounded-full bg-white/60 px-3 py-1.5 text-sm font-bold text-ink/70 ring-1 ring-white transition hover:bg-white";
@@ -19,14 +22,17 @@ const STEP_BADGE =
 
 /** 导入页：复制提示词给其他 AI 生成谱面 JSON，粘贴回来校验后存到本机并跳到谱面页。 */
 export function ImportForm() {
+  const { t, i18n } = useTranslation();
+  const prompt = IMPORT_PROMPTS[i18n.language as Language];
   const router = useRouter();
   const [json, setJson] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState<string | null>(null);
+  const copied = copiedPrompt === prompt;
 
   async function copyPrompt() {
-    await navigator.clipboard.writeText(IMPORT_PROMPT);
-    setCopied(true);
+    await navigator.clipboard.writeText(prompt);
+    setCopiedPrompt(prompt);
   }
 
   function submit() {
@@ -34,52 +40,46 @@ export function ImportForm() {
       const song = importSong(json);
       router.push(`/song?id=${song.id}`);
     } catch (importError) {
-      setError((importError as Error).message);
+      setError(importError as Error);
     }
   }
 
   return (
     <main className="mx-auto max-w-3xl px-4">
+      <title>{`${t("import.title")} · ${t("site.name")}`}</title>
       <div className="mb-3 flex items-center justify-between gap-2">
         <Link href="/" className={BACK_LINK_CLASS}>
-          ← 曲库
+          {t("site.back")}
         </Link>
         <Link href="/create" className={BACK_LINK_CLASS}>
-          想自己写谱？→
+          {t("import.write")}
         </Link>
       </div>
       <header className="mb-5">
-        <h1 className="text-3xl font-black sm:text-4xl">导入谱面</h1>
-        <p className="mt-1 font-semibold text-ink/55">
-          让 AI 帮你把想弹的歌改编成竖笛按键谱，导入后就能试听、跟弹和节奏练习
-        </p>
+        <h1 className="text-3xl font-black sm:text-4xl">{t("import.title")}</h1>
+        <p className="mt-1 font-semibold text-ink/55">{t("import.intro")}</p>
       </header>
 
       <section className={STEP_CARD}>
         <div className="mb-3 flex items-center gap-2">
           <span className={STEP_BADGE}>1</span>
-          <h2 className="font-black">复制提示词，发给 AI</h2>
+          <h2 className="font-black">{t("import.send")}</h2>
         </div>
-        <p className="mb-3 text-sm font-semibold text-ink/60">
-          复制后发给 ChatGPT、DeepSeek、Claude 等任意 AI，接着告诉它想弹哪首歌就行，例如「小星星」。
-          手头有简谱可以一起发过去，弹出来会更准。
-        </p>
+        <p className="mb-3 text-sm font-semibold text-ink/60">{t("import.promptHint")}</p>
         <pre className="mb-3 max-h-64 overflow-auto rounded-2xl bg-cream/80 p-3 text-xs leading-relaxed whitespace-pre-wrap text-ink/75">
-          {IMPORT_PROMPT}
+          {prompt}
         </pre>
         <button onClick={copyPrompt} className={copied ? SECONDARY_BUTTON : PRIMARY_BUTTON}>
-          {copied ? "已复制 ✓" : "复制提示词"}
+          {copied ? t("import.copied") : t("import.copy")}
         </button>
       </section>
 
       <section className={STEP_CARD}>
         <div className="mb-3 flex items-center gap-2">
           <span className={STEP_BADGE}>2</span>
-          <h2 className="font-black">粘贴 AI 给出的 JSON</h2>
+          <h2 className="font-black">{t("import.paste")}</h2>
         </div>
-        <p className="mb-3 text-sm font-semibold text-ink/60">
-          点 AI 回复里代码块的复制按钮，只粘贴 JSON 本身。导入的谱面只保存在这台设备的浏览器里。
-        </p>
+        <p className="mb-3 text-sm font-semibold text-ink/60">{t("import.hint")}</p>
         <textarea
           value={json}
           onChange={(event) => {
@@ -92,7 +92,7 @@ export function ImportForm() {
         />
         {error !== null && (
           <p className="mb-3 rounded-2xl bg-[#ffe7ef] px-3 py-2 text-sm font-bold text-[#c0446b]">
-            {error}
+            {errorMessage(error, i18n.language as Language)}
           </p>
         )}
         <button
@@ -100,7 +100,7 @@ export function ImportForm() {
           disabled={json.trim() === ""}
           className={`${PRIMARY_BUTTON} disabled:opacity-50`}
         >
-          导入并预览
+          {t("import.preview")}
         </button>
       </section>
 
@@ -108,12 +108,9 @@ export function ImportForm() {
         <section className={STEP_CARD}>
           <div className="mb-3 flex items-center gap-2">
             <span className={STEP_BADGE}>3</span>
-            <h2 className="font-black">分享给其他玩家（可选）</h2>
+            <h2 className="font-black">{t("import.share")}</h2>
           </div>
-          <p className="text-sm font-semibold text-ink/65">
-            试听满意后，在谱面页点「投稿到公共曲库」，确认内容并登录提交。
-            审核进度可以在「我的曲谱」里的「我的投稿」查看。
-          </p>
+          <p className="text-sm font-semibold text-ink/65">{t("import.submit")}</p>
         </section>
       )}
     </main>

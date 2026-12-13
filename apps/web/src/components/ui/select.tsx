@@ -56,12 +56,17 @@ function Chevron({ className }: { className: string }) {
 function SelectTrigger({
   className,
   children,
+  size,
   ...props
-}: ComponentProps<typeof SelectPrimitive.Trigger>) {
+}: ComponentProps<typeof SelectPrimitive.Trigger> & { size?: "sm" | "default" }) {
+  const sizing =
+    size === "sm"
+      ? "gap-1 px-3 py-1.5 text-xs font-black text-ink/75 sm:text-sm"
+      : "h-10 gap-1.5 px-2.5 text-sm font-bold text-ink/80 sm:px-4";
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
-      className={`group inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-sm font-bold whitespace-nowrap text-ink/80 transition-colors sm:px-4 *:data-[slot=select-value]:truncate ${className}`}
+      className={`group inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full whitespace-nowrap transition-colors *:data-[slot=select-value]:truncate ${sizing} ${className}`}
       {...props}
     >
       {children}

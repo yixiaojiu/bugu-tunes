@@ -1,3 +1,4 @@
+import { ValidationError } from "./language";
 import type { Song } from "./notation";
 import { validateSongRecord } from "./song-validation";
 
@@ -118,28 +119,44 @@ const USERNAME_PATTERN = /^[\p{L}\p{N}_-]+$/u;
 
 export function validateUsername(raw: unknown): string {
   if (typeof raw !== "string") {
-    throw new Error("用户名需要是字符串");
+    throw new ValidationError({
+      "zh-CN": "用户名需要是字符串",
+      en: "Username must be a string.",
+      ja: "ユーザー名は文字列で入力してください。",
+    });
   }
   const username = raw.trim();
   if (username.length < AUTH_LIMITS.usernameMin || username.length > AUTH_LIMITS.usernameMax) {
-    throw new Error(
-      `用户名长度需在 ${AUTH_LIMITS.usernameMin}–${AUTH_LIMITS.usernameMax} 个字符之间`,
-    );
+    throw new ValidationError({
+      "zh-CN": `用户名长度需在 ${AUTH_LIMITS.usernameMin}–${AUTH_LIMITS.usernameMax} 个字符之间`,
+      en: `Use ${AUTH_LIMITS.usernameMin}–${AUTH_LIMITS.usernameMax} characters for your username.`,
+      ja: `ユーザー名は${AUTH_LIMITS.usernameMin}〜${AUTH_LIMITS.usernameMax}文字で入力してください。`,
+    });
   }
   if (!USERNAME_PATTERN.test(username)) {
-    throw new Error("用户名仅支持中文、字母、数字、下划线或连字符");
+    throw new ValidationError({
+      "zh-CN": "用户名仅支持中文、字母、数字、下划线或连字符",
+      en: "Usernames can contain only letters, numbers, underscores and hyphens.",
+      ja: "ユーザー名に使えるのは文字・数字・アンダースコア・ハイフンのみです。",
+    });
   }
   return username;
 }
 
 export function validatePassword(raw: unknown): string {
   if (typeof raw !== "string") {
-    throw new Error("密码需要是字符串");
+    throw new ValidationError({
+      "zh-CN": "密码需要是字符串",
+      en: "Password must be a string.",
+      ja: "パスワードは文字列で入力してください。",
+    });
   }
   if (raw.length < AUTH_LIMITS.passwordMin || raw.length > AUTH_LIMITS.passwordMax) {
-    throw new Error(
-      `密码长度需在 ${AUTH_LIMITS.passwordMin}–${AUTH_LIMITS.passwordMax} 个字符之间`,
-    );
+    throw new ValidationError({
+      "zh-CN": `密码长度需在 ${AUTH_LIMITS.passwordMin}–${AUTH_LIMITS.passwordMax} 个字符之间`,
+      en: `Use ${AUTH_LIMITS.passwordMin}–${AUTH_LIMITS.passwordMax} characters for your password.`,
+      ja: `パスワードは${AUTH_LIMITS.passwordMin}〜${AUTH_LIMITS.passwordMax}文字で入力してください。`,
+    });
   }
   return raw;
 }
@@ -165,33 +182,69 @@ export function validateSubmissionSong(record: Record<string, unknown>): SongPay
   const song = validateSongRecord(record);
 
   if (song.title.length > SUBMISSION_LIMITS.titleMax) {
-    throw new Error(`字段「title」不能超过 ${SUBMISSION_LIMITS.titleMax} 个字符`);
+    throw new ValidationError({
+      "zh-CN": `字段「title」不能超过 ${SUBMISSION_LIMITS.titleMax} 个字符`,
+      en: `Limit “title” to ${SUBMISSION_LIMITS.titleMax} characters.`,
+      ja: `「title」は${SUBMISSION_LIMITS.titleMax}文字以内で入力してください。`,
+    });
   }
   if (song.bpm < SUBMISSION_LIMITS.bpmMin || song.bpm > SUBMISSION_LIMITS.bpmMax) {
-    throw new Error(`字段「bpm」需在 ${SUBMISSION_LIMITS.bpmMin}–${SUBMISSION_LIMITS.bpmMax} 之间`);
+    throw new ValidationError({
+      "zh-CN": `字段「bpm」需在 ${SUBMISSION_LIMITS.bpmMin}–${SUBMISSION_LIMITS.bpmMax} 之间`,
+      en: `“bpm” must be between ${SUBMISSION_LIMITS.bpmMin} and ${SUBMISSION_LIMITS.bpmMax}.`,
+      ja: `「bpm」は${SUBMISSION_LIMITS.bpmMin}〜${SUBMISSION_LIMITS.bpmMax}で指定してください。`,
+    });
   }
   if (song.sheet.length > SUBMISSION_LIMITS.sheetMaxLength) {
-    throw new Error(`字段「sheet」不能超过 ${SUBMISSION_LIMITS.sheetMaxLength} 个字符`);
+    throw new ValidationError({
+      "zh-CN": `字段「sheet」不能超过 ${SUBMISSION_LIMITS.sheetMaxLength} 个字符`,
+      en: `Limit “sheet” to ${SUBMISSION_LIMITS.sheetMaxLength} characters.`,
+      ja: `「sheet」は${SUBMISSION_LIMITS.sheetMaxLength}文字以内で入力してください。`,
+    });
   }
   if (song.subtitle !== undefined && song.subtitle.length > SUBMISSION_LIMITS.subtitleMax) {
-    throw new Error(`字段「subtitle」不能超过 ${SUBMISSION_LIMITS.subtitleMax} 个字符`);
+    throw new ValidationError({
+      "zh-CN": `字段「subtitle」不能超过 ${SUBMISSION_LIMITS.subtitleMax} 个字符`,
+      en: `Limit “subtitle” to ${SUBMISSION_LIMITS.subtitleMax} characters.`,
+      ja: `「subtitle」は${SUBMISSION_LIMITS.subtitleMax}文字以内で入力してください。`,
+    });
   }
   if (song.author !== undefined && song.author.length > SUBMISSION_LIMITS.authorMax) {
-    throw new Error(`字段「author」不能超过 ${SUBMISSION_LIMITS.authorMax} 个字符`);
+    throw new ValidationError({
+      "zh-CN": `字段「author」不能超过 ${SUBMISSION_LIMITS.authorMax} 个字符`,
+      en: `Limit “author” to ${SUBMISSION_LIMITS.authorMax} characters.`,
+      ja: `「author」は${SUBMISSION_LIMITS.authorMax}文字以内で入力してください。`,
+    });
   }
   if (song.author_url !== undefined && song.author_url.length > SUBMISSION_LIMITS.authorUrlMax) {
-    throw new Error(`字段「author_url」不能超过 ${SUBMISSION_LIMITS.authorUrlMax} 个字符`);
+    throw new ValidationError({
+      "zh-CN": `字段「author_url」不能超过 ${SUBMISSION_LIMITS.authorUrlMax} 个字符`,
+      en: `Limit “author_url” to ${SUBMISSION_LIMITS.authorUrlMax} characters.`,
+      ja: `「author_url」は${SUBMISSION_LIMITS.authorUrlMax}文字以内で入力してください。`,
+    });
   }
   if (song.notes !== undefined && song.notes.length > SUBMISSION_LIMITS.notesMax) {
-    throw new Error(`字段「notes」不能超过 ${SUBMISSION_LIMITS.notesMax} 个字符`);
+    throw new ValidationError({
+      "zh-CN": `字段「notes」不能超过 ${SUBMISSION_LIMITS.notesMax} 个字符`,
+      en: `Limit “notes” to ${SUBMISSION_LIMITS.notesMax} characters.`,
+      ja: `「notes」は${SUBMISSION_LIMITS.notesMax}文字以内で入力してください。`,
+    });
   }
   if (song.tags !== undefined) {
     if (song.tags.length > SUBMISSION_LIMITS.tagsMaxCount) {
-      throw new Error(`字段「tags」最多填写 ${SUBMISSION_LIMITS.tagsMaxCount} 个标签`);
+      throw new ValidationError({
+        "zh-CN": `字段「tags」最多填写 ${SUBMISSION_LIMITS.tagsMaxCount} 个标签`,
+        en: `Use at most ${SUBMISSION_LIMITS.tagsMaxCount} tags.`,
+        ja: `「tags」は${SUBMISSION_LIMITS.tagsMaxCount}個まで指定できます。`,
+      });
     }
     for (const tag of song.tags) {
       if (tag.length > SUBMISSION_LIMITS.tagMaxLength) {
-        throw new Error(`单个标签不能超过 ${SUBMISSION_LIMITS.tagMaxLength} 个字符`);
+        throw new ValidationError({
+          "zh-CN": `单个标签不能超过 ${SUBMISSION_LIMITS.tagMaxLength} 个字符`,
+          en: `Limit each tag to ${SUBMISSION_LIMITS.tagMaxLength} characters.`,
+          ja: `タグは1つにつき${SUBMISSION_LIMITS.tagMaxLength}文字以内で入力してください。`,
+        });
       }
     }
   }
@@ -206,14 +259,22 @@ export function normalizeOptionalEmail(value: unknown): string | null {
     return null;
   }
   if (typeof value !== "string") {
-    throw new Error("字段「email」需要是字符串");
+    throw new ValidationError({
+      "zh-CN": "字段「email」需要是字符串",
+      en: "“email” must be a string.",
+      ja: "「email」は文字列で入力してください。",
+    });
   }
   const trimmed = value.trim().toLowerCase();
   if (trimmed === "") {
     return null;
   }
   if (trimmed.length > 120 || !SIMPLE_EMAIL_PATTERN.test(trimmed)) {
-    throw new Error("邮箱格式不正确");
+    throw new ValidationError({
+      "zh-CN": "邮箱格式不正确",
+      en: "Invalid email address.",
+      ja: "メールアドレスの形式が正しくありません。",
+    });
   }
   return trimmed;
 }

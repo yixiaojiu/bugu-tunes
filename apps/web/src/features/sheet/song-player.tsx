@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { StarIcon } from "@/components/decorations";
 import { pressKeyTone, releaseKeyTone } from "@/features/sheet/audio";
 import { KeyPad } from "@/features/sheet/key-pad";
@@ -20,24 +21,6 @@ import { useRhythmPractice } from "@/features/sheet/use-rhythm-practice";
 import { useWaitPractice } from "@/features/sheet/use-wait-practice";
 
 type PlayerMode = "preview" | "wait" | "rhythm" | "sheet";
-
-const MODES: { mode: PlayerMode; label: string; description: string }[] = [
-  { mode: "preview", label: "试听", description: "先听一遍，键位会跟着亮" },
-  { mode: "wait", label: "跟弹", description: "按对了才往下走，不限速度" },
-  { mode: "rhythm", label: "节奏", description: "跟着节拍弹，看看准不准" },
-  { mode: "sheet", label: "看谱", description: "整首一屏看完，适合当副屏" },
-];
-
-const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string }[] = [
-  { keyLabel: "keyboard", text: "ASD", description: "显示键盘字母（PC 版游戏）" },
-  { keyLabel: "number", text: "123", description: "显示数字（手机版游戏）" },
-];
-
-const SPEED_PRESETS: { rate: number; label: string }[] = [
-  { rate: 0.5, label: "0.5x" },
-  { rate: 0.75, label: "0.75x" },
-  { rate: 1, label: "原速" },
-];
 
 /** 记住玩家选择的按键标注方式。 */
 const KEY_LABEL_STORAGE_KEY = "bugu-tunes:key-label";
@@ -62,6 +45,17 @@ function bpmForRate(baseBpm: number, rate: number) {
 
 /** 曲谱页主体：模式切换、速度与选小节区间设置、手机横屏沉浸练习，以及保持屏幕常亮。 */
 export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) {
+  const { t } = useTranslation();
+  const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string }[] = [
+    { keyLabel: "keyboard", text: "ASD", description: t("player.letters") },
+    { keyLabel: "number", text: "123", description: t("player.numbers") },
+  ];
+  const MODES: { mode: PlayerMode; label: string; description: string }[] = [
+    { mode: "preview", label: t("player.listen"), description: t("player.listenHint") },
+    { mode: "wait", label: t("player.playAlong"), description: t("player.playHint") },
+    { mode: "rhythm", label: t("player.rhythm"), description: t("player.rhythmHint") },
+    { mode: "sheet", label: t("player.score"), description: t("player.scoreHint") },
+  ];
   const [mode, setMode] = useState<PlayerMode>("preview");
   const [bpm, setBpm] = useState(song.bpm);
   const [loop, setLoop] = useState(false);
@@ -281,7 +275,7 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
               onClick={exitLandscape}
               className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-black text-ink/75 ring-1 ring-[#f0d9c8] transition hover:bg-cream"
             >
-              ✕ 退出
+              {t("player.exit")}
             </button>
             <span className="truncate text-sm font-black">{song.title}</span>
           </div>
@@ -363,7 +357,7 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
               <rect x="1.5" y="4" width="13" height="8" rx="1.8" />
               <path d="M12.2 8h.01" />
             </svg>
-            横屏练
+            {t("player.landscape")}
           </button>
           <div className="flex items-center gap-1 rounded-full bg-white/50 p-1 ring-1 ring-white">
             {KEY_LABEL_OPTIONS.map((option) => (
@@ -419,6 +413,12 @@ function SpeedControl({
   disabled: boolean;
   compact?: boolean;
 }) {
+  const { t } = useTranslation();
+  const SPEED_PRESETS: { rate: number; label: string }[] = [
+    { rate: 0.5, label: "0.5x" },
+    { rate: 0.75, label: "0.75x" },
+    { rate: 1, label: t("player.normal") },
+  ];
   const minBpm = Math.min(30, bpmForRate(baseBpm, 0.5));
   const maxBpm = Math.max(160, Math.ceil((baseBpm * 1.25) / 5) * 5);
 
@@ -448,7 +448,7 @@ function SpeedControl({
         <label className="flex items-center gap-2">
           <input
             type="range"
-            aria-label="演奏速度（BPM）"
+            aria-label={t("player.tempo")}
             min={minBpm}
             max={maxBpm}
             step={1}
@@ -476,19 +476,19 @@ function BarRangeBar({
   onClear: () => void;
   compact?: boolean;
 }) {
+  const { t } = useTranslation();
   if (barRange === null) {
     if (compact) {
       return null;
     }
-    return (
-      <p className="mb-3 text-xs font-bold text-ink/45">
-        点击下方任意小节可单独练习该小节，再点另一小节可选中连续区间
-      </p>
-    );
+    return <p className="mb-3 text-xs font-bold text-ink/45">{t("player.select")}</p>;
   }
 
   const [start, end] = barRange;
-  const rangeText = start === end ? `第 ${start + 1} 小节` : `第 ${start + 1}–${end + 1} 小节`;
+  const rangeText =
+    start === end
+      ? t("player.bar", { start: start + 1 })
+      : t("player.bars", { start: start + 1, end: end + 1 });
 
   if (compact) {
     return (
@@ -501,7 +501,7 @@ function BarRangeBar({
           onClick={onClear}
           className="rounded-full bg-white px-2 py-0.5 font-black text-ink/70 ring-1 ring-[#f0d9c8]"
         >
-          全曲
+          {t("player.whole")}
         </button>
       </div>
     );
@@ -510,18 +510,17 @@ function BarRangeBar({
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-bold">
       <span className="rounded-full bg-peach/15 px-3 py-1 font-black text-[#d46f38]">
-        练习区间：{rangeText}
+        {t("player.range")}
+        {rangeText}
       </span>
-      {!hasNotes && <span className="text-sakura">所选小节没有音符，请扩展区间或切回全曲</span>}
-      {hasNotes && start === end && (
-        <span className="text-ink/45">再点另一小节可扩展区间，再点本小节取消</span>
-      )}
+      {!hasNotes && <span className="text-sakura">{t("player.silent")}</span>}
+      {hasNotes && start === end && <span className="text-ink/45">{t("player.extend")}</span>}
       <button
         type="button"
         onClick={onClear}
         className="rounded-full bg-white/75 px-3 py-1 font-black text-ink/70 ring-1 ring-white transition hover:bg-white"
       >
-        恢复全曲
+        {t("player.reset")}
       </button>
     </div>
   );
@@ -541,6 +540,7 @@ function PreviewPanel({
   keyLabel,
   landscape,
 }: TempoPanelProps & { loop: boolean; onLoopChange: (loop: boolean) => void }) {
+  const { t } = useTranslation();
   const preview = usePreview(slice, bpm, loop);
   const hasNotes = slice.notes.length > 0;
 
@@ -573,7 +573,7 @@ function PreviewPanel({
           <div className="flex items-center gap-2">
             {preview.playing ? (
               <button type="button" onClick={preview.stop} className={COMPACT_SECONDARY_BUTTON}>
-                ■ 停止
+                {t("player.stop")}
               </button>
             ) : (
               <button
@@ -582,7 +582,7 @@ function PreviewPanel({
                 onClick={preview.start}
                 className={COMPACT_PRIMARY_BUTTON}
               >
-                ▶ 播放
+                {t("player.play")}
               </button>
             )}
             <SpeedControl
@@ -602,7 +602,7 @@ function PreviewPanel({
                 onChange={(event) => onLoopChange(event.target.checked)}
                 className="size-3.5 accent-peach"
               />
-              <span>循环</span>
+              <span>{t("player.loop")}</span>
             </label>
           </div>
           <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} compact />
@@ -618,7 +618,7 @@ function PreviewPanel({
       <div className={CONTROL_CARD}>
         {preview.playing ? (
           <button type="button" onClick={preview.stop} className={SECONDARY_BUTTON}>
-            ■ 停止
+            {t("player.stop")}
           </button>
         ) : (
           <button
@@ -627,7 +627,7 @@ function PreviewPanel({
             onClick={preview.start}
             className={PRIMARY_BUTTON}
           >
-            ▶ 播放
+            {t("player.play")}
           </button>
         )}
         <SpeedControl
@@ -644,7 +644,7 @@ function PreviewPanel({
             onChange={(event) => onLoopChange(event.target.checked)}
             className="size-4 accent-peach"
           />
-          <span className="text-sm font-bold">循环播放</span>
+          <span className="text-sm font-bold">{t("player.repeat")}</span>
         </label>
       </div>
       <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} />
@@ -663,6 +663,7 @@ function WaitPanel({
   keyLabel,
   landscape,
 }: PracticeRangeProps) {
+  const { t } = useTranslation();
   const practice = useWaitPractice(slice.notes);
   const hasNotes = slice.notes.length > 0;
   const currentNote = practice.finished ? null : slice.notes[practice.nextIndex];
@@ -711,17 +712,22 @@ function WaitPanel({
         <div className={LANDSCAPE_CONTROL_BAR}>
           <div className="flex min-w-0 items-center gap-2 text-xs font-bold">
             <button type="button" onClick={practice.restart} className={COMPACT_SECONDARY_BUTTON}>
-              ↺ 重来
+              {t("player.restart")}
             </button>
             <span className="shrink-0 text-ink/60 tabular-nums">
-              {practice.nextIndex}/{slice.notes.length} · 错 {practice.mistakes}
+              {practice.nextIndex}/{slice.notes.length} {t("player.errors")} {practice.mistakes}
             </span>
             <span className="truncate">
-              {!hasNotes && <span className="text-sakura">选区无音符</span>}
-              {hasNotes && practice.finished && <span className="text-peach">弹完啦～</span>}
+              {!hasNotes && <span className="text-sakura">{t("player.empty")}</span>}
+              {hasNotes && practice.finished && (
+                <span className="text-peach">{t("player.done")}</span>
+              )}
               {hasNotes && !practice.finished && practice.wrongKey !== null && (
                 <span className="text-sakura">
-                  按了 {describeKey(practice.wrongKey)}，应按 {describeKey(expectedKey!)}
+                  {t("player.wrong", {
+                    played: describeKey(practice.wrongKey),
+                    target: describeKey(expectedKey!),
+                  })}
                 </span>
               )}
             </span>
@@ -738,28 +744,32 @@ function WaitPanel({
     <>
       <div className={CONTROL_CARD}>
         <button type="button" onClick={practice.restart} className={SECONDARY_BUTTON}>
-          ↺ 重来
+          {t("player.restart")}
         </button>
         <div className="text-sm font-bold text-ink/60">
-          进度{" "}
+          {t("player.progress")}{" "}
           <span className="font-black text-ink tabular-nums">
             {practice.nextIndex} / {slice.notes.length}
           </span>
           <span className="mx-2 text-ink/25">·</span>
-          按错 <span className="font-black text-ink tabular-nums">{practice.mistakes}</span> 次
+          {t("player.mistakes")}{" "}
+          <span className="font-black text-ink tabular-nums">{practice.mistakes}</span>
         </div>
         <div className="text-sm font-bold">
-          {!hasNotes && <span className="text-sakura">当前选中区间没有音符</span>}
+          {!hasNotes && <span className="text-sakura">{t("player.noNotes")}</span>}
           {hasNotes && practice.finished && (
-            <span className="text-peach">弹完啦，再来一遍会更熟练～</span>
+            <span className="text-peach">{t("player.finished")}</span>
           )}
           {hasNotes && !practice.finished && practice.wrongKey !== null && (
             <span className="text-sakura">
-              按了 {describeKey(practice.wrongKey)}，这里是 {describeKey(expectedKey!)}
+              {t("player.wrong", {
+                played: describeKey(practice.wrongKey),
+                target: describeKey(expectedKey!),
+              })}
             </span>
           )}
           {hasNotes && !practice.finished && practice.wrongKey === null && (
-            <span className="text-ink/50">跟着跳动的按钮按就好，不用管快慢</span>
+            <span className="text-ink/50">{t("player.follow")}</span>
           )}
         </div>
       </div>
@@ -782,6 +792,7 @@ function RhythmPanel({
   keyLabel,
   landscape,
 }: TempoPanelProps) {
+  const { t } = useTranslation();
   const rhythm = useRhythmPractice(slice, bpm);
   const hasNotes = slice.notes.length > 0;
   const counts = {
@@ -856,7 +867,7 @@ function RhythmPanel({
           <div className="flex items-center gap-2">
             {rhythm.phase === "playing" ? (
               <button type="button" onClick={rhythm.stop} className={COMPACT_SECONDARY_BUTTON}>
-                ■ 停止
+                {t("player.stop")}
               </button>
             ) : (
               <button
@@ -865,7 +876,7 @@ function RhythmPanel({
                 onClick={rhythm.start}
                 className={COMPACT_PRIMARY_BUTTON}
               >
-                {rhythm.phase === "finished" ? "↺ 再来" : "▶ 开始"}
+                {rhythm.phase === "finished" ? t("player.again") : t("player.start")}
               </button>
             )}
             <SpeedControl
@@ -876,10 +887,14 @@ function RhythmPanel({
               compact
             />
             <div className="flex gap-1.5 text-[11px] font-black tabular-nums">
-              <span className="rounded-full bg-sunny/60 px-2 py-0.5">准 {counts.perfect}</span>
-              <span className="rounded-full bg-mint/50 px-2 py-0.5">还行 {counts.good}</span>
+              <span className="rounded-full bg-sunny/60 px-2 py-0.5">
+                {t("player.perfect")} {counts.perfect}
+              </span>
+              <span className="rounded-full bg-mint/50 px-2 py-0.5">
+                {t("player.good")} {counts.good}
+              </span>
               <span className="rounded-full bg-[#f6d6de] px-2 py-0.5 text-ink/60">
-                漏 {counts.miss}
+                {t("player.miss")} {counts.miss}
               </span>
             </div>
             {rhythm.phase === "finished" && (
@@ -904,7 +919,7 @@ function RhythmPanel({
       <div className={CONTROL_CARD}>
         {rhythm.phase === "playing" ? (
           <button type="button" onClick={rhythm.stop} className={SECONDARY_BUTTON}>
-            ■ 停止
+            {t("player.stop")}
           </button>
         ) : (
           <button
@@ -913,7 +928,7 @@ function RhythmPanel({
             onClick={rhythm.start}
             className={PRIMARY_BUTTON}
           >
-            {rhythm.phase === "finished" ? "↺ 再来一次" : "▶ 开始"}
+            {rhythm.phase === "finished" ? t("player.retry") : t("player.start")}
           </button>
         )}
         <SpeedControl
@@ -923,16 +938,20 @@ function RhythmPanel({
           disabled={rhythm.phase === "playing"}
         />
         <div className="flex gap-3 text-sm font-black tabular-nums">
-          <span className="rounded-full bg-sunny/60 px-3 py-1">准 {counts.perfect}</span>
-          <span className="rounded-full bg-mint/50 px-3 py-1">还行 {counts.good}</span>
-          <span className="rounded-full bg-[#f6d6de] px-3 py-1 text-ink/60">漏 {counts.miss}</span>
+          <span className="rounded-full bg-sunny/60 px-3 py-1">
+            {t("player.perfect")} {counts.perfect}
+          </span>
+          <span className="rounded-full bg-mint/50 px-3 py-1">
+            {t("player.good")} {counts.good}
+          </span>
+          <span className="rounded-full bg-[#f6d6de] px-3 py-1 text-ink/60">
+            {t("player.miss")} {counts.miss}
+          </span>
         </div>
       </div>
 
       {rhythm.phase === "idle" && (
-        <p className="mb-3 text-sm font-bold text-ink/50">
-          开始后会先响 4 下预备拍，光标走到哪个音就按哪个键。觉得快就先切到 0.5x 或 0.75x 慢速练习。
-        </p>
+        <p className="mb-3 text-sm font-bold text-ink/50">{t("player.countIn")}</p>
       )}
       {rhythm.phase === "finished" && (
         <div className="mb-4 flex animate-pop items-center gap-3 rounded-3xl bg-white/80 p-4 ring-1 ring-white">
@@ -943,10 +962,10 @@ function RhythmPanel({
           </div>
           <div className="font-black">
             {stars === 3
-              ? "太棒了，可以去游戏里演奏啦！"
+              ? t("player.excellent")
               : stars === 2
-                ? "很不错，再练一遍会更稳～"
-                : "先用跟弹模式或慢速熟悉音序，再来挑战吧"}
+                ? t("player.nice")
+                : t("player.practice")}
           </div>
         </div>
       )}

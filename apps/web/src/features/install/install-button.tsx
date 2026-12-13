@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Dialog } from "@/components/dialog";
 
 /** installed：已从主屏幕打开；inApp：微信、QQ 内置浏览器，装不了，要先换系统浏览器。 */
@@ -19,6 +20,7 @@ const SECONDARY_BUTTON =
  * 其余手机环境弹图文引导；已安装或电脑上不显示。
  */
 export function InstallButton() {
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement>(null);
   /** 判断出环境前为 null，不渲染。 */
   const [env, setEnv] = useState<InstallEnv | null>(null);
@@ -86,42 +88,36 @@ export function InstallButton() {
           <rect x="4" y="1.5" width="8" height="13" rx="2" />
           <path d="M8 4.5v5M6 7.5l2 2 2-2M7 12.5h2" />
         </svg>
-        安装到手机，像 App 一样打开
+        {t("install.cta")}
       </button>
       <Dialog ref={dialogRef}>
         {env === "inApp" && (
           <>
-            <h2 className="text-xl font-black">先用浏览器打开</h2>
-            <p className="mt-2 text-sm font-semibold text-ink/60">
-              微信和 QQ 里没法安装。点右上角「···」，选「在浏览器打开」，再点一次「安装到手机」。
-            </p>
+            <h2 className="text-xl font-black">{t("install.browser")}</h2>
+            <p className="mt-2 text-sm font-semibold text-ink/60">{t("install.inApp")}</p>
           </>
         )}
         {env === "ios" && (
           <>
-            <h2 className="text-xl font-black">添加到主屏幕</h2>
+            <h2 className="text-xl font-black">{t("install.home")}</h2>
             <ol className="mt-3 space-y-2 text-left text-sm font-semibold text-ink/70">
-              <li>1. 用 Safari 打开本页，点底部的「分享」按钮（方框加向上的箭头）</li>
-              <li>2. 往下滑，选「添加到主屏幕」</li>
-              <li>3. 点右上角「添加」</li>
+              <li>{t("install.share")}</li>
+              <li>{t("install.scroll")}</li>
+              <li>{t("install.add")}</li>
             </ol>
             <p className="mt-3 rounded-2xl bg-white/70 p-3 text-left text-xs font-semibold text-ink/55">
-              主屏幕上的布谷琴谱和 Safari 里的数据是分开的：在 Safari 里导入的谱面，要在 App
-              里重新导入一次。
+              {t("install.separate")}
             </p>
           </>
         )}
         {env === "android" && (
           <>
-            <h2 className="text-xl font-black">添加到主屏幕</h2>
-            <p className="mt-2 text-sm font-semibold text-ink/60">
-              点浏览器菜单（右上角「⋮」或底部「☰」），选「添加到主屏幕」或「安装应用」。找不到的话，换
-              Chrome 打开本页再试。
-            </p>
+            <h2 className="text-xl font-black">{t("install.home")}</h2>
+            <p className="mt-2 text-sm font-semibold text-ink/60">{t("install.android")}</p>
           </>
         )}
         <button onClick={() => dialogRef.current!.close()} className={`mt-5 ${SECONDARY_BUTTON}`}>
-          知道了
+          {t("install.ok")}
         </button>
       </Dialog>
     </>

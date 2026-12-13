@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
 import type { ReactNode } from "react";
 import { Bunting, Sparkles } from "@/components/decorations";
+import { LanguageProvider } from "@/i18n/provider";
 import { OG_IMAGE_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
@@ -13,7 +14,6 @@ const nunito = Nunito({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   keywords: [
     "星布谷地",
@@ -60,12 +60,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="flex flex-col font-sans antialiased">
         <Sparkles />
         <Bunting />
-        <div className="grow">{children}</div>
-        <footer className="px-3 pt-8 pb-6 text-center text-xs text-balance text-ink/50">
-          玩家自制的非官方琴谱站，与星布谷地及米哈游无关。
-          <br />
-          曲谱为简化改编的旋律，原曲版权归原作者所有，仅供交流学习。
-        </footer>
+        <LanguageProvider>
+          <div className="grow">{children}</div>
+        </LanguageProvider>
       </body>
     </html>
   );

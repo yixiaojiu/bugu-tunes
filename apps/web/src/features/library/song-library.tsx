@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Select,
   SelectContent,
@@ -10,10 +11,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchCommunitySongs, isCommunityApiEnabled } from "@/features/community/api";
-import { INSTRUMENT_GUIDE_LIST, type InstrumentId } from "@/features/guide/guides";
+import { INSTRUMENTS, type InstrumentId } from "@/features/sheet/notation";
 import { SongCard } from "@/features/sheet/song-card";
 import { RecentSongs } from "./recent-songs";
-import { type PublishedSongSummary, songSummary, type SongSummary } from "./saved-songs";
+import { type PublishedSongSummary, type SongSummary, songSummary } from "./saved-songs";
 import {
   DIFFICULTIES,
   dailySongOrder,
@@ -23,15 +24,15 @@ import {
   searchSongs,
 } from "./song-search";
 
-const SOURCES: Record<string, string> = {
-  all: "全部来源",
-  bugu: "布谷整理",
-  player: "玩家投稿",
-};
-const FILTER_CLASS =
-  "max-w-26 bg-white/70 ring-1 ring-white hover:bg-white data-[state=open]:bg-white min-[390px]:max-w-32";
-
 export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary[] }) {
+  const { t } = useTranslation();
+  const SOURCES: Record<string, string> = {
+    all: t("library.sources"),
+    bugu: t("library.bugu"),
+    player: t("library.player"),
+  };
+  const FILTER_CLASS =
+    "max-w-32 bg-white/70 ring-1 ring-white hover:bg-white data-[state=open]:bg-white max-sm:text-xs";
   const apiEnabled = isCommunityApiEnabled();
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("all");
@@ -103,18 +104,18 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
           </svg>
           <input
             type="search"
-            aria-label="搜索曲库"
+            aria-label={t("library.search")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="曲名、作者、标签"
-            title="搜索曲名、作者、出处或标签"
-            className="min-w-0 flex-1 bg-transparent px-3 py-2 text-base font-bold placeholder:text-ink/55 max-sm:placeholder:text-sm focus-visible:outline-none!"
+            placeholder={t("library.placeholder")}
+            title={t("library.searchHint")}
+            className="min-w-0 flex-1 bg-transparent px-2 sm:px-3 py-2 text-base font-bold placeholder:text-ink/55 max-sm:placeholder:text-sm focus-visible:outline-none!"
           />
           <Select value={source} onValueChange={setSource}>
             <span aria-hidden className="h-6 w-px shrink-0 bg-ink/15 sm:mr-1" />
             <SelectTrigger
-              aria-label="曲谱来源"
-              className="-mr-2 hover:bg-cream data-[state=open]:bg-cream"
+              aria-label={t("library.source")}
+              className="-mr-2 max-sm:text-xs hover:bg-cream data-[state=open]:bg-cream"
             >
               <SelectValue>{SOURCES[source]}</SelectValue>
             </SelectTrigger>
@@ -128,25 +129,25 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
           </Select>
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-          <div className="flex rounded-full bg-white/60 p-1 text-sm font-black ring-1 ring-white">
+          <div className="flex rounded-full bg-white/60 p-1 text-xs min-[390px]:text-sm font-black ring-1 ring-white">
             {([undefined, 1, 2, 3] as const).map((level) => (
               <button
                 key={level ?? "all"}
                 type="button"
                 aria-pressed={difficulty === level}
                 onClick={() => setDifficulty(level)}
-                className="rounded-full px-1.5 py-1.5 text-ink/70 transition hover:text-ink aria-pressed:bg-ink aria-pressed:text-white min-[360px]:px-3 sm:px-4"
+                className="rounded-full px-1.5 py-1.5 text-ink/70 transition hover:text-ink aria-pressed:bg-ink aria-pressed:text-white min-[360px]:px-2 sm:px-4"
               >
-                {level ? DIFFICULTIES[level] : "全部"}
+                {level ? t(DIFFICULTIES[level]) : t("common.all")}
               </button>
             ))}
           </div>
           <Select value={tag} onValueChange={setTag}>
-            <SelectTrigger aria-label="曲谱标签" className={FILTER_CLASS}>
-              <SelectValue placeholder="全部标签">{tag}</SelectValue>
+            <SelectTrigger aria-label={t("library.tag")} className={FILTER_CLASS}>
+              <SelectValue placeholder={t("library.tags")}>{tag}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">全部标签</SelectItem>
+              <SelectItem value="">{t("library.tags")}</SelectItem>
               {tags.map((item) => (
                 <SelectItem key={item} value={item}>
                   {item}
@@ -154,21 +155,19 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
               ))}
             </SelectContent>
           </Select>
-          {INSTRUMENT_GUIDE_LIST.length > 1 && (
+          {INSTRUMENTS.length > 1 && (
             <Select
               value={instrument ?? ""}
-              onValueChange={(value) =>
-                setInstrument(INSTRUMENT_GUIDE_LIST.find((guide) => guide.id === value)?.id)
-              }
+              onValueChange={(value) => setInstrument(INSTRUMENTS.find((id) => id === value))}
             >
-              <SelectTrigger aria-label="乐器" className={FILTER_CLASS}>
-                <SelectValue placeholder="全部乐器" />
+              <SelectTrigger aria-label={t("library.instrument")} className={FILTER_CLASS}>
+                <SelectValue placeholder={t("library.instruments")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">全部乐器</SelectItem>
-                {INSTRUMENT_GUIDE_LIST.map((guide) => (
-                  <SelectItem key={guide.id} value={guide.id}>
-                    {guide.name}
+                <SelectItem value="">{t("library.instruments")}</SelectItem>
+                {INSTRUMENTS.map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {t(`${id}.name`)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -180,13 +179,13 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
       <section>
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-xl font-black">
-            {searching ? "搜索结果" : "曲库"}
+            {searching ? t("library.results") : t("library.title")}
             {(!waiting || error === null) && (
               <span
                 aria-live="polite"
                 className="rounded-full bg-white/60 px-2.5 py-1 text-xs text-ink/70"
               >
-                {waiting ? "加载站内投稿…" : `${results.length} 首`}
+                {waiting ? t("library.loading") : t("library.count", { count: results.length })}
               </span>
             )}
           </h2>
@@ -201,21 +200,22 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
                 setInstrument(undefined);
               }}
             >
-              清空筛选
+              {t("library.clear")}
             </button>
           ) : (
             apiEnabled && (
               <Link href="/create" className="text-sm font-bold text-ink/70 hover:text-ink">
-                投稿谱面 →
+                {t("library.submit")}
               </Link>
             )
           )}
         </div>
         {waiting && error !== null && (
           <p role="alert" className="mb-4 text-center text-sm font-bold text-[#aa2852]">
-            站内投稿加载失败，{error}
+            {t("library.failed")}
+            {error}
             <button className="ml-3 underline" onClick={() => setError(null)}>
-              重试
+              {t("common.retry")}
             </button>
           </p>
         )}
@@ -236,7 +236,7 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
         )}
         {searching && !waiting && !results.length && (
           <p className="rounded-3xl bg-white/60 p-8 text-center font-bold text-ink/70">
-            没有找到匹配的曲谱，试试其他关键词或放宽筛选条件。
+            {t("library.noMatches")}
           </p>
         )}
         {!searching && results.length > PREVIEW_SIZE && (
@@ -246,7 +246,11 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
             onClick={() => setExpanded(!expanded)}
             className="mx-auto mt-5 block rounded-full bg-white/75 px-5 py-2 text-sm font-black text-ink/80 transition hover:bg-white"
           >
-            {expanded ? "收起曲库 ↑" : waiting ? "展开曲库 ↓" : `展开全部 ${results.length} 首 ↓`}
+            {expanded
+              ? t("library.collapse")
+              : waiting
+                ? t("library.expand")
+                : t("library.showAll", { count: results.length })}
           </button>
         )}
       </section>

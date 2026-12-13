@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
 import { readFavorites, type SongSummary, subscribeFavorites, toggleFavorite } from "./saved-songs";
 
 const empty: SongSummary[] = [];
@@ -10,12 +11,13 @@ export function useFavorites() {
 }
 
 export function FavoriteButton({ song }: { song: SongSummary }) {
+  const { t } = useTranslation();
   const saved = useFavorites().some((item) => item.id === song.id);
-  const label = saved ? "取消收藏" : "收藏";
+  const label = saved ? t("library.unfavorite") : t("library.favorite");
   return (
     <button
       type="button"
-      aria-label={`${label}《${song.title}》`}
+      aria-label={t(saved ? "library.remove" : "library.add", { title: song.title })}
       aria-pressed={saved}
       title={label}
       onClick={() => toggleFavorite(song)}

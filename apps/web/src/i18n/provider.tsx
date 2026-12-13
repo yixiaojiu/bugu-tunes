@@ -1,0 +1,63 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { createContext, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
+import { I18nextProvider, useTranslation } from "react-i18next";
+import { LANGUAGE_KEY, LanguageSelect } from "@/components/language-select";
+import { browserLanguage, i18n } from "./index";
+
+export function LanguageProvider({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    const language = localStorage.getItem(LANGUAGE_KEY) ?? browserLanguage(navigator.languages);
+    const setLang = (code: string) => {
+      document.documentElement.lang = code;
+    };
+    i18n.on("languageChanged", setLang);
+    void i18n.changeLanguage(language);
+    return () => {
+      i18n.off("languageChanged", setLang);
+    };
+  }, []);
+
+  return (
+    <I18nextProvider i18n={i18n}>
+      {children}
+      <SiteFooter />
+    </I18nextProvider>
+  );
+}
+
+function SiteFooter() {
+  const { t } = useTranslation();
+  const path = usePathname();
+  return (
+    <footer className="px-3 pt-8 pb-6 text-center text-xs text-balance text-ink/50">
+      {path !== "/" && (
+        <div className="mb-4">
+          <LanguageSelect />
+        </div>
+      )}
+      {t("site.fan")}
+      <br />
+      {t("site.rights")}
+    </footer>
+  );
+}
+
+const TitleContext = createContext<((title: string) => void) | null>(null);
+
+// 静态导出时还读不到查询参数。标题放在 Suspense 外，页面加载后再补入曲名或乐器。
+export function DynamicPage({ title, children }: { title: string; children: ReactNode }) {
+  const [pageTitle, setPageTitle] = useState(title);
+  return (
+    <TitleContext value={setPageTitle}>
+      <title>{pageTitle}</title>
+      <Suspense>{children}</Suspense>
+    </TitleContext>
+  );
+}
+
+export function usePageTitle(title: string) {
+  const setPageTitle = useContext(TitleContext)!;
+  useEffect(() => setPageTitle(title), [setPageTitle, title]);
+}

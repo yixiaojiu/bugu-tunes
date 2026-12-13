@@ -1,4 +1,5 @@
 import type { Song } from "@/features/sheet/notation";
+import type { Language } from "@/i18n";
 import { dangoDaikazoku } from "@/songs/dango-daikazoku";
 
 const { id: _id, published_at: _publishedAt, updated_at: _updatedAt, ...example } = dangoDaikazoku;
@@ -10,7 +11,9 @@ export const PROMPT_EXAMPLE: Omit<Song, "id"> = {
 };
 
 /** 玩家复制给其他 AI 的提示词，让 AI 输出符合导入协议的谱面 JSON。 */
-export const IMPORT_PROMPT = `你是一个擅长扒谱和改编旋律的音乐助手。请把我接下来告诉你的歌曲改编成「布谷琴谱」的竖笛按键谱，并按下面的协议输出 JSON。
+const exampleJson = `\`\`\`json\n${JSON.stringify(PROMPT_EXAMPLE, null, 2)}\n\`\`\``;
+export const IMPORT_PROMPTS: Record<Language, string> = {
+  "zh-CN": `你是一个擅长扒谱和改编旋律的音乐助手。请把我接下来告诉你的歌曲改编成「布谷琴谱」的竖笛按键谱，并按下面的协议输出 JSON。
 
 ## 乐器限制
 游戏里的竖笛只有 7 个音，没有半音，也不能切换八度：
@@ -51,9 +54,7 @@ A=do(1) S=re(2) D=mi(3) F=fa(4) J=sol(5) K=la(6) L=ti(7)
 先输出一个 json 代码块，然后用一两句话说明移调到了什么调、改动了哪几个音。
 
 ## 示例
-\`\`\`json
-${JSON.stringify(PROMPT_EXAMPLE, null, 2)}
-\`\`\`
+${exampleJson}
 
 ## 怎么开始
 我会在这段提示词后面告诉你歌名，可能会附上旋律（简谱、数字谱或音名）：
@@ -61,4 +62,74 @@ ${JSON.stringify(PROMPT_EXAMPLE, null, 2)}
 - 没附旋律：如果你能联网搜索，先搜这首歌的简谱或数字谱再改编；不能联网就凭记忆写，并在最后的说明里提醒我"旋律凭记忆写成，可能不准"。
 - 我提到了自己的昵称或主页链接就填进 author / author_url，否则省略。
 - 如果我还没说歌名，先问我想弹哪首歌，不要自己挑。
-`;
+`,
+  en: `You are a music arranger. Turn the song I name into a recorder score for Bugu Tunes in Petit Planet.
+
+## Instrument
+The recorder plays one note at a time. There are no accidentals or octave changes.
+A=do(1) S=re(2) D=mi(3) F=fa(4) J=sol(5) K=la(6) L=ti(7)
+Keep the main melody only. Transpose the phrase to fit as many notes as possible into a major scale, fold notes from other octaves into this octave, then replace any remaining accidentals with neighboring notes. For pop or anime music, choose a recognizable passage of about 8–16 bars.
+
+## Notation
+- Separate beats with spaces. A S D F J K L each play one note for one beat.
+- A dash (-) extends the previous note or rest by one beat. A zero (0) is one beat of rest.
+- Divide one beat evenly among symbols in brackets, without spaces. [AS] gives two eighth notes and [ASDF] gives four sixteenths. Use - and 0 inside groups too. D [-S] plays D for a dotted quarter followed by an eighth-note S.
+- Separate bars with |. Match the original meter, with four beats per bar in 4/4 and three in 3/4.
+
+## Output
+Return one JSON object inside a json code block, with no comments or id. Include these required fields.
+- title — song title
+- bpm — positive integer at the original tempo
+- sheet — notation string, four bars per line, using \\n for line breaks and ending each line with |
+
+Optional fields, only when known
+- subtitle — original title or source
+- author and author_url — only the nickname and http:// or https:// profile I provide. Omit author_url without author.
+- notes — arrangement or performance tips
+- instrument — only "recorder" is supported
+- tags — one to three descriptive strings
+- difficulty — 1 easy, 2 medium, 3 hard (frequent eighth notes or syncopation)
+
+Use no other fields. After the code block, briefly explain the key and any changes.
+
+## Example
+${exampleJson}
+
+## Getting started
+Ask which song I want if I haven’t named one. Prefer any melody or notation I supply. Otherwise look up sheet music or numbered notation if possible. If you work from memory, say that the melody may be inaccurate.`,
+  ja: `あなたは耳コピと編曲が得意な音楽アシスタントです。指定した曲を『プチプラネット』のリコーダーで演奏できるブグ楽譜用のJSONにしてください。
+
+## 楽器の制約
+音は次の7つだけで、半音やオクターブの切り替えはありません。
+A=ド(1) S=レ(2) D=ミ(3) F=ファ(4) J=ソ(5) K=ラ(6) L=シ(7)
+和音や伴奏は省き、主旋律を単音で書いてください。長音階の7音にできるだけ収まるように全体を移調し、範囲外の音は同じ音名に折り返し、残った半音は近くの音に置き換えます。アニメ曲やポップスはサビなど印象的な8〜16小節を選んでください。
+
+## 楽譜の書き方
+- スペースで拍を区切ります。A S D F J K L は1つで1拍です。
+- - は前の音または休符を1拍延ばします。0 は1拍の休符です。
+- 角括弧の中はスペースを入れずに1拍を均等に分割します。[AS] は8分音符2つ、[ASDF] は16分音符4つです。- と 0 も使えます。D [-S] は付点4分音符のDと8分音符のSを表します。
+- | で小節を区切ります。原曲の拍子に合わせて、4/4なら4拍、3/4なら3拍ずつ書いてください。
+
+## JSONの形式
+コメントやidを入れず、jsonコードブロックでオブジェクトを1つ出力します。
+必須項目
+- title は曲名
+- bpm は原曲のテンポを表す正の整数
+- sheet は楽譜の文字列。4小節ごとに \\n で改行し、各行末に | を付けます。
+
+任意項目（不明なものは省略し、推測で埋めないでください）
+- subtitle は原題や出典
+- author は私が伝えたニックネーム、author_url は私が伝えた http:// または https:// のプロフィールURLです。author がないときは author_url も省略します。
+- notes は編曲メモや演奏のヒント
+- instrument は "recorder" のみ
+- tags は特徴を表す文字列1〜3個の配列
+- difficulty は1が簡単、2が普通、3が難しい曲（8分音符やシンコペーションが多い曲）
+
+ほかの項目は使わないでください。コードブロックの後で移調先と変更点を簡潔に説明してください。
+
+## 例
+${exampleJson}
+
+## 始め方
+曲名が未指定なら、まず私に質問してください。私が添えた旋律や数字譜があればそれを優先します。なければ、検索できる場合は楽譜や数字譜を探してください。記憶を頼りに書く場合は、旋律が正確でない可能性があると明記してください。`,
+};

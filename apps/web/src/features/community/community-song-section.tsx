@@ -1,8 +1,10 @@
 "use client";
 
 import type { AuthUser, CreatorSongItem } from "@bugu-tunes/shared";
+import type { TFunction } from "i18next";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Dialog } from "@/components/dialog";
 import {
   fetchMySongs,
@@ -14,7 +16,7 @@ import { removeSavedSong } from "@/features/library/saved-songs";
 
 const contacts = [
   {
-    name: "在 GitHub 新建公开 Issue",
+    name: "mine.github",
     href: "https://github.com/yixiaojiu/bugu-tunes/issues/new",
     icon: (
       <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-current">
@@ -23,7 +25,7 @@ const contacts = [
     ),
   },
   {
-    name: "B 站",
+    name: "mine.bili",
     href: "https://space.bilibili.com/412686493",
     icon: (
       <svg
@@ -41,7 +43,7 @@ const contacts = [
     ),
   },
   {
-    name: "小红书",
+    name: "mine.rednote",
     href: "https://www.xiaohongshu.com/user/profile/64570d3d0000000010027733",
     icon: (
       <svg aria-hidden viewBox="0 0 32 32" className="size-5">
@@ -62,7 +64,7 @@ const contacts = [
     ),
   },
   {
-    name: "X",
+    name: "mine.x",
     href: "https://x.com/yi_xiao_jiu",
     icon: (
       <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-current">
@@ -73,38 +75,42 @@ const contacts = [
       </svg>
     ),
   },
-];
+] as const;
 
-function getCreatorStatusBadge(item: CreatorSongItem): {
+function getCreatorStatusBadge(
+  item: CreatorSongItem,
+  t: TFunction,
+): {
   label: string;
   className: string;
 } {
   if (item.deleted) {
-    return { label: "已下架", className: "bg-ink/10 text-ink/55" };
+    return { label: t("mine.removed"), className: "bg-ink/10 text-ink/55" };
   }
   if (item.song !== null && item.latest_submission?.status === "pending") {
-    return { label: "已上架 · 修订审核中", className: "bg-peach/20 text-[#b85a26]" };
+    return { label: t("mine.revising"), className: "bg-peach/20 text-[#b85a26]" };
   }
   if (item.song !== null && item.latest_submission?.status === "rejected") {
-    return { label: "已上架 · 上次修订未通过", className: "bg-[#ffe7ef] text-[#c0446b]" };
+    return { label: t("mine.revisionDenied"), className: "bg-[#ffe7ef] text-[#c0446b]" };
   }
   if (item.song !== null) {
-    return { label: "已上架", className: "bg-[#dff5e8] text-[#1f7a4c]" };
+    return { label: t("mine.published"), className: "bg-[#dff5e8] text-[#1f7a4c]" };
   }
   if (item.latest_submission?.status === "rejected") {
-    return { label: "审核未通过", className: "bg-[#ffe7ef] text-[#c0446b]" };
+    return { label: t("mine.denied"), className: "bg-[#ffe7ef] text-[#c0446b]" };
   }
-  return { label: "待审核", className: "bg-[#fff2cc] text-[#9b6b00]" };
+  return { label: t("mine.pending"), className: "bg-[#fff2cc] text-[#9b6b00]" };
 }
 
 /** 只在用户主动打开「我的投稿」时读取投稿列表。 */
 export function MySubmissions() {
+  const { t } = useTranslation();
   const { user, loaded } = useCurrentUser();
   if (!loaded) return null;
   if (!user) {
     return (
       <p className="mt-6 rounded-3xl bg-white/60 p-8 text-center font-bold text-ink/70">
-        点击上方「创作者登录」，即可查看审核进度、修订或下架自己的投稿。
+        {t("mine.intro")}
       </p>
     );
   }
@@ -112,6 +118,7 @@ export function MySubmissions() {
 }
 
 function CreatorSongs({ user }: { user: AuthUser }) {
+  const { t } = useTranslation();
   const [mySongs, setMySongs] = useState<CreatorSongItem[] | null>(null);
   const [mineError, setMineError] = useState<string | null>(null);
   const mineRequest = useRef(0);
@@ -173,10 +180,10 @@ function CreatorSongs({ user }: { user: AuthUser }) {
       <section className="mt-6">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <h2 className="text-xl font-black wrap-anywhere">我的投稿（{user.username}）</h2>
-            <p className="text-sm font-semibold text-ink/55">
-              已绑定到你的创作者账号，任意设备登录均可查看审核进度、提交修订或下架
-            </p>
+            <h2 className="text-xl font-black wrap-anywhere">
+              {t("mine.title", { user: user.username })}
+            </h2>
+            <p className="text-sm font-semibold text-ink/55">{t("mine.description")}</p>
           </div>
           <div className="flex items-center gap-3 text-sm font-bold">
             {mySongs !== null && (
@@ -185,32 +192,33 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                 className="text-ink/55 hover:text-ink"
                 onClick={() => void loadMine(true)}
               >
-                刷新状态
+                {t("mine.refresh")}
               </button>
             )}
             <Link href="/create" className="text-[#d46f38] hover:brightness-90">
-              + 新建投稿 →
+              {t("mine.new")}
             </Link>
           </div>
         </div>
 
         {mineError !== null ? (
           <p role="alert" className="p-4 text-sm font-bold text-[#c0446b]">
-            我的投稿加载失败，{mineError}
+            {t("mine.failed")}
+            {mineError}
             <button type="button" className="ml-3 underline" onClick={() => void loadMine()}>
-              重试
+              {t("common.retry")}
             </button>
           </p>
         ) : mySongs === null ? (
-          <p className="p-4 text-sm text-ink/55">正在加载我的投稿…</p>
+          <p className="p-4 text-sm text-ink/55">{t("mine.loading")}</p>
         ) : mySongs.length === 0 ? (
           <div className="rounded-[1.75rem] bg-white/55 p-5 text-sm font-semibold text-ink/55 ring-1 ring-white">
-            你还没有投稿过谱面，去「自己写谱」写完后可以直接一键投稿到公共曲库。
+            {t("mine.empty")}
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {mySongs.map((item) => {
-              const badge = getCreatorStatusBadge(item);
+              const badge = getCreatorStatusBadge(item, t);
               const displayTitle =
                 item.latest_submission?.payload.title ?? item.song?.title ?? item.song_id;
               const isPublished = item.song !== null;
@@ -242,19 +250,19 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                   {item.latest_submission?.status === "pending" ? (
                     <button
                       type="button"
-                      title="复制曲名和谱面 ID"
-                      aria-label={`复制《${displayTitle}》和谱面 ID ${item.song_id}`}
+                      title={t("mine.copyLabel")}
+                      aria-label={t("mine.copyAria", { title: displayTitle, id: item.song_id })}
                       className="mt-1 flex items-center gap-1.5 font-mono text-xs text-ink/60 hover:text-ink"
                       onClick={async () => {
                         await navigator.clipboard.writeText(
-                          `《${displayTitle}》\n谱面 ID ${item.song_id}`,
+                          t("mine.copyText", { title: displayTitle, id: item.song_id }),
                         );
                         setCopiedSongId(item.song_id);
                       }}
                     >
                       ID: {item.song_id}
                       <span className="font-sans" aria-live="polite">
-                        {copiedSongId === item.song_id ? "已复制" : "复制"}
+                        {copiedSongId === item.song_id ? t("mine.copied") : t("mine.copy")}
                       </span>
                     </button>
                   ) : (
@@ -263,7 +271,8 @@ function CreatorSongs({ user }: { user: AuthUser }) {
 
                   {reviewNote !== null && (
                     <p className="mt-2 rounded-xl bg-cream/80 px-3 py-1.5 text-xs font-bold text-ink/70">
-                      审核备注：{reviewNote}
+                      {t("mine.reviewNote")}
+                      {reviewNote}
                     </p>
                   )}
 
@@ -274,7 +283,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                         prefetch={false}
                         className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-ink/80 ring-1 ring-[#e8d2c3] transition hover:bg-cream"
                       >
-                        ✎ {isPublished ? "修订谱面" : "编辑内容"}
+                        ✎ {isPublished ? t("mine.revise") : t("mine.edit")}
                       </Link>
                     )}
                     {!item.deleted &&
@@ -293,7 +302,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                           }}
                           className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#c0446b] ring-1 ring-[#f2c4d4] transition hover:bg-[#ffe7ef] disabled:opacity-50"
                         >
-                          {isPublished ? "下架" : "撤回"}
+                          {isPublished ? t("mine.unpublish") : t("mine.withdraw")}
                         </button>
                       )}
                   </div>
@@ -304,13 +313,13 @@ function CreatorSongs({ user }: { user: AuthUser }) {
         )}
         {mySongs?.some((item) => item.latest_submission?.status === "pending") && (
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2 min-[360px]:gap-2.5">
-            <span className="mr-1 text-sm font-bold text-ink/75">催站长审核</span>
+            <span className="mr-1 text-sm font-bold text-ink/75">{t("mine.remind")}</span>
             {contacts.map(({ name, href, icon }) => (
               <a
                 key={href}
                 href={href}
-                aria-label={name}
-                title={name}
+                aria-label={t(name)}
+                title={t(name)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="grid h-9 w-11 place-items-center rounded-full bg-white/65 text-[#29252e] ring-1 ring-white/80 transition hover:-translate-y-0.5 hover:bg-white active:translate-y-0 sm:h-8 sm:w-10"
@@ -324,13 +333,13 @@ function CreatorSongs({ user }: { user: AuthUser }) {
 
       <Dialog ref={deleteDialogRef}>
         <h3 className="text-lg font-black">
-          {pendingDelete?.isPublished ? "确认下架这份谱面？" : "确认撤回这份投稿？"}
+          {pendingDelete?.isPublished ? t("mine.confirmUnpublish") : t("mine.confirmWithdraw")}
         </h3>
         <p className="mt-2 text-sm font-semibold text-ink/65">
           「{pendingDelete?.title}」
           {pendingDelete?.isPublished
-            ? `下架后不能再修订。其他玩家的曲库可能需要 ${PUBLIC_CACHE_MINUTES} 分钟才会更新。`
-            : "撤回后将取消本次审核。"}
+            ? t("mine.warning", { minutes: PUBLIC_CACHE_MINUTES })
+            : t("mine.cancelReview")}
         </p>
         {actionError !== null && (
           <p role="alert" className="mt-2 text-sm font-bold text-[#c0446b]">
@@ -343,7 +352,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
             onClick={() => deleteDialogRef.current?.close()}
             className="rounded-full bg-white px-4 py-2 text-xs font-black text-ink/70 ring-1 ring-[#e8d2c3]"
           >
-            取消
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -351,7 +360,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
             onClick={() => void handleConfirmDelete()}
             className="rounded-full bg-[#e0527b] px-5 py-2 text-xs font-black text-white shadow-[0_3px_0_#b83a5f] disabled:opacity-50"
           >
-            {busyId !== null ? "处理中…" : "确认"}
+            {busyId !== null ? t("common.busy") : t("mine.confirm")}
           </button>
         </div>
       </Dialog>

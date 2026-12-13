@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { StarIcon } from "@/components/decorations";
 import { FavoriteButton } from "@/features/library/favorite-button";
 import type { SongSummary } from "@/features/library/saved-songs";
@@ -27,6 +28,7 @@ export function SongCard({
   latest?: boolean;
   prefetch?: boolean;
 }) {
+  const { t } = useTranslation();
   // 历史投稿只有原署名，站内投稿的整理者和投稿账号可能不同。
   const submitter =
     song.source === "player" && song.owner_username === undefined
@@ -54,11 +56,13 @@ export function SongCard({
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
           {latest && (
-            <span className="rounded-full bg-[#ffddc7] px-2 py-0.5 text-[#963c15]">最新</span>
+            <span className="rounded-full bg-[#ffddc7] px-2 py-0.5 text-[#963c15]">
+              {t("sheet.latest")}
+            </span>
           )}
           {song.difficulty !== undefined && (
             <span className="mr-1 flex">
-              <span className="sr-only">难度 {song.difficulty} 星</span>
+              <span className="sr-only">{t("sheet.level", { level: song.difficulty })}</span>
               {[1, 2, 3].map((star) => (
                 <StarIcon key={star} className="size-4" filled={star <= song.difficulty!} />
               ))}
@@ -76,10 +80,14 @@ export function SongCard({
         <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs font-bold text-ink/65">
           <span>{song.bpm} BPM</span>
           {song.author !== undefined && song.author !== submitter && (
-            <span className="wrap-anywhere">整理 · {song.author}</span>
+            <span className="wrap-anywhere">
+              {t("sheet.arranged")} {song.author}
+            </span>
           )}
           {submitter !== undefined && (
-            <span className="text-[#267155] wrap-anywhere">投稿 · {submitter}</span>
+            <span className="text-[#267155] wrap-anywhere">
+              {t("sheet.submitted")} {submitter}
+            </span>
           )}
         </div>
       </Link>

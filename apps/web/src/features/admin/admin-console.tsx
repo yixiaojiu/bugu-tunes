@@ -4,6 +4,7 @@ import type { AdminSubmissionItem, SubmissionStatus } from '@bugu-tunes/shared';
 import { isHttpUrl, parseSheet, sliceSheetByBars } from '@bugu-tunes/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   adminListSubmissions,
   adminReviewSubmission,
@@ -19,14 +20,15 @@ import { TurnstileWidget } from '@/features/community/turnstile-widget';
 import { SheetView } from '@/features/sheet/sheet-view';
 import { usePreview } from '@/features/sheet/use-preview';
 
-const FILTER_TABS: { value: SubmissionStatus | 'all'; label: string }[] = [
-  { value: 'pending', label: '待审核' },
-  { value: 'approved', label: '已通过' },
-  { value: 'rejected', label: '已驳回' },
-  { value: 'all', label: '全部' },
-];
-
 export function AdminConsole() {
+  const { t } = useTranslation();
+  const pageTitle = <title>{`${t('admin.title')} · ${t('site.name')}`}</title>;
+  const FILTER_TABS: { value: SubmissionStatus | 'all'; label: string }[] = [
+    { value: 'pending', label: t('mine.pending') },
+    { value: 'approved', label: t('admin.approved') },
+    { value: 'rejected', label: t('admin.rejected') },
+    { value: 'all', label: t('common.all') },
+  ];
   const apiEnabled = isCommunityApiEnabled();
 
   const { user, loaded: authLoaded, error: authError } = useCurrentUser(apiEnabled, 'server');
@@ -77,30 +79,31 @@ export function AdminConsole() {
   if (!apiEnabled) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-12 text-center">
-        <h1 className="text-2xl font-black">未配置后端 API</h1>
+        {pageTitle}
+        <h1 className="text-2xl font-black">{t('admin.offline')}</h1>
         <p className="mt-2 text-sm font-semibold text-ink/60">
-          请先设置环境变量 <code className="rounded bg-white px-1.5 py-0.5">NEXT_PUBLIC_API_BASE_URL</code>
-          ，再使用站内审核台。
+          {t('admin.set')} <code className="rounded bg-white px-1.5 py-0.5">NEXT_PUBLIC_API_BASE_URL</code>
+          {t('admin.first')}
         </p>
         <Link
           href="/"
           className="mt-6 inline-block rounded-full bg-white px-4 py-2 text-sm font-bold text-ink/70 ring-1 ring-white"
         >
-          ← 返回首页
+          {t('admin.home')}
         </Link>
       </main>
     );
   }
 
   if (!authLoaded) {
-    return null;
+    return pageTitle;
   }
 
   async function handleLogin(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
     if (TURNSTILE_SITE_KEY !== '' && !turnstileToken) {
-      setError('请先完成人机验证');
+      setError(t('admin.verify'));
       return;
     }
     setLoginBusy(true);
@@ -125,16 +128,17 @@ export function AdminConsole() {
   if (user === null) {
     return (
       <main className="mx-auto max-w-md px-4 py-12">
+        {pageTitle}
         <div className="rounded-[2rem] bg-white/75 p-6 ring-1 ring-white">
-          <h1 className="text-2xl font-black">曲谱审核后台</h1>
-          <p className="mt-1 text-xs font-semibold text-ink/60">请使用已获管理员权限的账号登录。</p>
+          <h1 className="text-2xl font-black">{t('admin.loginTitle')}</h1>
+          <p className="mt-1 text-xs font-semibold text-ink/60">{t('admin.loginHint')}</p>
           <form onSubmit={event => void handleLogin(event)} className="mt-4 space-y-3">
             <input
               type="text"
               autoComplete="username"
               value={usernameInput}
               onChange={event => setUsernameInput(event.target.value)}
-              placeholder="管理员用户名或邮箱"
+              placeholder={t('admin.user')}
               className="w-full rounded-2xl bg-white px-3.5 py-2.5 text-sm font-semibold text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach"
             />
             <input
@@ -142,7 +146,7 @@ export function AdminConsole() {
               autoComplete="current-password"
               value={passwordInput}
               onChange={event => setPasswordInput(event.target.value)}
-              placeholder="密码"
+              placeholder={t('admin.password')}
               className="w-full rounded-2xl bg-white px-3.5 py-2.5 text-sm font-semibold text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach"
             />
             <TurnstileWidget key={turnstileResetKey} onTokenChange={setTurnstileToken} />
@@ -152,7 +156,7 @@ export function AdminConsole() {
               disabled={loginBusy || usernameInput.trim() === '' || passwordInput === ''}
               className="w-full rounded-full bg-peach py-2.5 text-sm font-black text-white shadow-[0_4px_0_#e07f4a] disabled:opacity-50"
             >
-              {loginBusy ? '登录中…' : '登录审核后台'}
+              {loginBusy ? t('admin.busy') : t('admin.login')}
             </button>
           </form>
         </div>
@@ -163,25 +167,24 @@ export function AdminConsole() {
   if (user.role !== 'admin') {
     return (
       <main className="mx-auto max-w-md px-4 py-12 text-center">
+        {pageTitle}
         <div className="rounded-[2rem] bg-white/75 p-6 ring-1 ring-white">
-          <h1 className="text-2xl font-black">无管理员权限</h1>
-          <p className="mt-2 text-sm font-semibold text-ink/65">
-            当前登录账号「{user.username}」为普通创作者，无权访问审核台。
-          </p>
+          <h1 className="text-2xl font-black">{t('admin.denied')}</h1>
+          <p className="mt-2 text-sm font-semibold text-ink/65">{t('admin.restricted', { name: user.username })}</p>
           {error && <p className="text-sm text-[#c0446b]">{error}</p>}
           <div className="mt-5 flex justify-center gap-2">
             <Link
               href="/"
               className="rounded-full bg-white px-4 py-2 text-xs font-black text-ink/75 ring-1 ring-[#e8d2c3]"
             >
-              ← 返回曲库
+              {t('site.goBack')}
             </Link>
             <button
               type="button"
               onClick={() => void logoutAccount().catch(err => setError(err.message))}
               className="rounded-full bg-peach px-5 py-2 text-xs font-black text-white shadow-[0_3px_0_#e07f4a]"
             >
-              切换管理员账号
+              {t('admin.switch')}
             </button>
           </div>
         </div>
@@ -202,10 +205,12 @@ export function AdminConsole() {
         if (submissions.length === 100) await loadList(statusFilter);
         else setSubmissions(items => items.filter(item => item.id !== submissionId));
       } else {
-        setSubmissions(items => items.map(item => {
-          if (item.id === submissionId) return { ...item, ...submission, current_song: song };
-          return item.song_id === submission.song_id ? { ...item, current_song: song } : item;
-        }));
+        setSubmissions(items =>
+          items.map(item => {
+            if (item.id === submissionId) return { ...item, ...submission, current_song: song };
+            return item.song_id === submission.song_id ? { ...item, current_song: song } : item;
+          }),
+        );
       }
     } catch (err) {
       setError((err as Error).message);
@@ -219,11 +224,14 @@ export function AdminConsole() {
     setError(null);
     try {
       await adminTakedownSong(songId);
-      if (statusFilter === 'rejected' || submissions.some(item => item.song_id === songId && item.status === 'pending')) {
+      if (
+        statusFilter === 'rejected' ||
+        submissions.some(item => item.song_id === songId && item.status === 'pending')
+      ) {
         // 下架还会驳回待审修订，重新读取服务端生成的审核记录。
         await loadList(statusFilter);
       } else {
-        setSubmissions(items => items.map(item => item.song_id === songId ? { ...item, current_song: null } : item));
+        setSubmissions(items => items.map(item => (item.song_id === songId ? { ...item, current_song: null } : item)));
       }
     } catch (err) {
       setError((err as Error).message);
@@ -234,16 +242,18 @@ export function AdminConsole() {
 
   return (
     <main className="mx-auto max-w-4xl px-4 pb-12">
+      {pageTitle}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/"
           className="inline-flex items-center gap-1 rounded-full bg-white/60 px-3 py-1.5 text-sm font-bold text-ink/70 ring-1 ring-white hover:bg-white"
         >
-          ← 返回曲库
+          {t('site.goBack')}
         </Link>
         <div className="flex items-center gap-2">
           <span className="rounded-full bg-white/75 px-3 py-1.5 text-xs font-black text-ink ring-1 ring-white">
-            管理员：{user.username}
+            {t('admin.admin')}
+            {user.username}
           </span>
           <button
             type="button"
@@ -251,23 +261,21 @@ export function AdminConsole() {
             onClick={() => void loadList(statusFilter)}
             className="rounded-full bg-white px-3 py-1.5 text-xs font-black text-ink/75 ring-1 ring-[#e8d2c3] hover:bg-cream"
           >
-            刷新列表
+            {t('admin.refresh')}
           </button>
           <button
             type="button"
             onClick={() => void logoutAccount().catch(err => setError(err.message))}
             className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ink/55 ring-1 ring-[#e8d2c3] hover:text-ink"
           >
-            退出登录
+            {t('account.logout')}
           </button>
         </div>
       </div>
 
       <header className="mb-5">
-        <h1 className="text-3xl font-black">曲谱审核台</h1>
-        <p className="mt-1 text-sm font-semibold text-ink/55">
-          可试听玩家投稿并审核。上架和下架结果可能需要 {PUBLIC_CACHE_MINUTES} 分钟才会同步到其他玩家的曲库。
-        </p>
+        <h1 className="text-3xl font-black">{t('admin.title')}</h1>
+        <p className="mt-1 text-sm font-semibold text-ink/55">{t('admin.intro', { minutes: PUBLIC_CACHE_MINUTES })}</p>
       </header>
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -293,10 +301,10 @@ export function AdminConsole() {
       )}
 
       {error !== null && submissions.length === 0 ? null : loading ? (
-        <p className="py-12 text-center text-sm font-bold text-ink/50">加载中…</p>
+        <p className="py-12 text-center text-sm font-bold text-ink/50">{t('admin.loading')}</p>
       ) : submissions.length === 0 ? (
         <div className="rounded-[2rem] bg-white/65 p-10 text-center ring-1 ring-white">
-          <p className="font-bold text-ink/55">当前分类下没有投稿记录</p>
+          <p className="font-bold text-ink/55">{t('admin.empty')}</p>
         </div>
       ) : (
         <div className="space-y-5">
@@ -335,6 +343,7 @@ function AdminSubmissionCard({
   onReject: () => void;
   onTakedown: () => void;
 }) {
+  const { t, i18n } = useTranslation();
   const parsedSheet = useMemo(() => {
     try {
       return parseSheet(item.payload.sheet);
@@ -353,31 +362,40 @@ function AdminSubmissionCard({
                 item.action === 'update' ? 'bg-[#e6f3ff] text-[#2468a2]' : 'bg-[#ffe7ef] text-[#c0446b]'
               }`}
             >
-              {item.action === 'update' ? '修订' : '新投稿'}
+              {item.action === 'update' ? t('admin.revision') : t('admin.new')}
             </span>
             <span className="rounded-full bg-cream px-2.5 py-0.5 text-xs font-black text-ink/70">
-              {item.status === 'pending' ? '待审核' : item.status === 'approved' ? '已通过' : '已驳回'}
+              {item.status === 'pending'
+                ? t('mine.pending')
+                : item.status === 'approved'
+                  ? t('admin.approved')
+                  : t('admin.rejected')}
             </span>
             <h2 className="text-xl font-black">{item.payload.title}</h2>
           </div>
           {item.payload.subtitle && <p className="mt-0.5 text-sm font-semibold text-ink/60">{item.payload.subtitle}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold text-ink/55">
-            <span>投稿账号：{item.owner_username}</span>
+            <span>
+              {t('admin.creator')}
+              {item.owner_username}
+            </span>
             <span>·</span>
-            <span>曲目 ID: {item.song_id}</span>
+            <span>
+              {t('admin.id')} {item.song_id}
+            </span>
             <span>·</span>
             <span>{item.payload.bpm} BPM</span>
             {item.payload.difficulty && (
               <>
                 <span>·</span>
-                <span>难度 {item.payload.difficulty} 星</span>
+                <span>{t('sheet.level', { level: item.payload.difficulty })}</span>
               </>
             )}
             {item.payload.author && (
               <>
                 <span>·</span>
                 <span>
-                  署名：
+                  {t('admin.credit')}
                   {item.payload.author_url && isHttpUrl(item.payload.author_url) ? (
                     <a href={item.payload.author_url} target="_blank" rel="noopener noreferrer" className="underline">
                       {item.payload.author} ↗
@@ -389,7 +407,10 @@ function AdminSubmissionCard({
               </>
             )}
             <span>·</span>
-            <span>提交时间：{new Date(item.created_at).toLocaleString('zh-CN')}</span>
+            <span>
+              {t('admin.time')}
+              {new Date(item.created_at).toLocaleString(i18n.language)}
+            </span>
           </div>
           {item.payload.tags && item.payload.tags.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -402,7 +423,8 @@ function AdminSubmissionCard({
           )}
           {item.payload.notes && (
             <p className="mt-2 rounded-xl bg-cream/80 px-3 py-1.5 text-xs font-semibold text-ink/70">
-              作者备注：{item.payload.notes}
+              {t('admin.notes')}
+              {item.payload.notes}
             </p>
           )}
         </div>
@@ -410,10 +432,11 @@ function AdminSubmissionCard({
 
       {item.action === 'update' && item.current_song !== null && (
         <div className="mt-3 rounded-2xl bg-[#e6f3ff]/70 p-3 text-xs font-semibold text-ink/75">
-          <div className="font-black text-[#2468a2]">对比当前线上版本：</div>
+          <div className="font-black text-[#2468a2]">{t('admin.compare')}</div>
           <div className="mt-1">
-            旧标题：{item.current_song.title}（{item.current_song.bpm} BPM）
-            {item.current_song.sheet !== item.payload.sheet ? ' · 谱面内容有改动' : ' · 谱面内容未改动'}
+            {t('admin.previous')}
+            {item.current_song.title}（{item.current_song.bpm} BPM）
+            {item.current_song.sheet !== item.payload.sheet ? t('admin.changed') : t('admin.unchanged')}
           </div>
         </div>
       )}
@@ -429,7 +452,10 @@ function AdminSubmissionCard({
       )}
 
       {item.review_note && item.status !== 'pending' && (
-        <p className="mt-3 text-xs font-bold text-ink/60">审核备注：{item.review_note}</p>
+        <p className="mt-3 text-xs font-bold text-ink/60">
+          {t('mine.reviewNote')}
+          {item.review_note}
+        </p>
       )}
 
       {item.status === 'pending' && (
@@ -438,7 +464,7 @@ function AdminSubmissionCard({
             type="text"
             value={note}
             onChange={event => onNoteChange(event.target.value)}
-            placeholder="可选审核备注（驳回建议填写原因，作者可见）"
+            placeholder={t('admin.notePlaceholder')}
             className="flex-1 rounded-2xl bg-white px-3.5 py-2 text-xs font-semibold text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach"
           />
           <div className="flex shrink-0 gap-2">
@@ -448,7 +474,7 @@ function AdminSubmissionCard({
               onClick={onApprove}
               className="rounded-full bg-[#2f9e66] px-4 py-2 text-xs font-black text-white shadow-[0_3px_0_#22794d] disabled:opacity-50"
             >
-              {busy ? '处理中…' : '通过并上架'}
+              {busy ? t('common.busy') : t('admin.approve')}
             </button>
             <button
               type="button"
@@ -456,7 +482,7 @@ function AdminSubmissionCard({
               onClick={onReject}
               className="rounded-full bg-[#e0527b] px-4 py-2 text-xs font-black text-white shadow-[0_3px_0_#b83a5f] disabled:opacity-50"
             >
-              驳回
+              {t('admin.reject')}
             </button>
           </div>
         </div>
@@ -470,7 +496,7 @@ function AdminSubmissionCard({
             onClick={onTakedown}
             className="rounded-full bg-white px-3 py-1.5 text-xs font-black text-[#c0446b] ring-1 ring-[#f2c4d4] hover:bg-[#ffe7ef] disabled:opacity-50"
           >
-            下架线上谱面
+            {t('admin.remove')}
           </button>
         </div>
       )}
@@ -479,6 +505,7 @@ function AdminSubmissionCard({
 }
 
 function AdminSheetAudition({ sheet, bpm }: { sheet: ReturnType<typeof parseSheet>; bpm: number }) {
+  const { t } = useTranslation();
   const slice = useMemo(() => sliceSheetByBars(sheet, null), [sheet]);
   const preview = usePreview(slice, bpm, false);
 
@@ -490,10 +517,10 @@ function AdminSheetAudition({ sheet, bpm }: { sheet: ReturnType<typeof parseShee
           onClick={preview.playing ? preview.stop : preview.start}
           className="rounded-full bg-peach px-4 py-1.5 text-xs font-black text-white shadow-[0_2px_0_#e07f4a]"
         >
-          {preview.playing ? '■ 停止试听' : '▶ 试听谱面'}
+          {preview.playing ? t('player.stopPreview') : t('admin.play')}
         </button>
         <span className="text-xs font-bold text-ink/50">
-          {sheet.bars.length} 小节 · {sheet.notes.length} 个音
+          {t('sheet.barCount', { count: sheet.bars.length })} · {t('sheet.noteCount', { count: sheet.notes.length })}
         </span>
       </div>
       <SheetView sheet={sheet} keyLabel="keyboard" compact activeNoteIndex={preview.activeNoteIndex} />

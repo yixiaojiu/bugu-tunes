@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { isCommunityApiEnabled, logoutAccount, useCurrentUser } from "./api";
 import { AuthDialog } from "./auth-dialog";
 
@@ -10,6 +11,7 @@ import { AuthDialog } from "./auth-dialog";
  * 普通游客不强制登录，创作者可点此登录/登出，管理员登录后直接展示 /admin 审核台入口。
  */
 export function AccountBar() {
+  const { t } = useTranslation();
   const apiEnabled = isCommunityApiEnabled();
   const { user, loaded, error } = useCurrentUser();
   const [loginOpen, setLoginOpen] = useState(false);
@@ -28,7 +30,7 @@ export function AccountBar() {
             onClick={() => setLoginOpen(true)}
             className="inline-flex items-center gap-1 rounded-full bg-white/75 px-3 py-1.5 text-xs font-black text-ink/75 ring-1 ring-white transition hover:bg-white sm:text-sm"
           >
-            创作者登录
+            {t("account.login")}
           </button>
         ) : (
           <>
@@ -36,7 +38,7 @@ export function AccountBar() {
               <span className="truncate">{user.username}</span>
               {user.role === "admin" && (
                 <span className="rounded-full bg-peach/20 px-1.5 py-0.5 text-[10px] text-[#c05921]">
-                  管理
+                  {t("account.admin")}
                 </span>
               )}
             </span>
@@ -46,7 +48,7 @@ export function AccountBar() {
                 prefetch={false}
                 className="inline-flex items-center rounded-full bg-peach px-3 py-1.5 text-xs font-black text-white shadow-[0_2px_0_#e07f4a] transition hover:brightness-105 sm:text-sm"
               >
-                审核台
+                {t("account.review")}
               </Link>
             )}
             <button
@@ -57,7 +59,7 @@ export function AccountBar() {
               }}
               className="inline-flex items-center rounded-full bg-white/60 px-2.5 py-1.5 text-xs font-bold text-ink/55 ring-1 ring-white transition hover:bg-white hover:text-ink"
             >
-              退出
+              {t("account.logout")}
             </button>
           </>
         )}

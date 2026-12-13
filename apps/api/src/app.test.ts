@@ -891,3 +891,27 @@ describe('bugu-tunes community API (账号登录版)', () => {
     expect(await repo.listSubmissionsForAdmin('pending')).toHaveLength(99);
   });
 });
+
+it('每次请求独立选择校验和鉴权报错语言', async () => {
+  const { app, env } = setup();
+  const failures = await Promise.all(
+    ['en', 'ja-JP', 'zh-CN'].map(language =>
+      jsonRequest<{ error: string }>(app, env, '/api/v1/auth/register', {
+        method: 'POST',
+        headers: { 'Accept-Language': language },
+        body: JSON.stringify({ username: 'sample', password: '123456', email: 'bad-address' }),
+      }),
+    ),
+  );
+  expect(failures.map(r => r.data.error)).toEqual([
+    'Invalid email address.',
+    'メールアドレスの形式が正しくありません。',
+    '邮箱格式不正确',
+  ]);
+
+  const guest = await jsonRequest<{ error: string }>(app, env, '/api/v1/my/songs', {
+    headers: { 'Accept-Language': 'ja' },
+  });
+  expect(guest.status).toBe(401);
+  expect(guest.data.error).toBe('ログインしてください。');
+});

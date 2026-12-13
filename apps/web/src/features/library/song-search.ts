@@ -1,7 +1,18 @@
-import { DEFAULT_INSTRUMENT, INSTRUMENT_GUIDES, type InstrumentId } from "@/features/guide/guides";
+import { DEFAULT_INSTRUMENT, type InstrumentId } from "@/features/guide/guides";
+import { resources } from "@/i18n";
 import type { PublishedSongSummary, SongSummary } from "./saved-songs";
 
-export const DIFFICULTIES = { 1: "入门", 2: "进阶", 3: "挑战" } as const;
+export const DIFFICULTIES = { 1: "library.easy", 2: "library.medium", 3: "library.hard" } as const;
+
+const names = Object.values(resources).map(({ translation }) => translation);
+const instruments: Record<InstrumentId, string> = {
+  recorder: names.map((m) => m.recorder.name).join(" "),
+};
+const difficulties = {
+  1: names.map((m) => m.library.easy).join(" "),
+  2: names.map((m) => m.library.medium).join(" "),
+  3: names.map((m) => m.library.hard).join(" "),
+};
 
 export const LATEST_COUNT = 3;
 export const PREVIEW_SIZE = LATEST_COUNT + 9;
@@ -62,8 +73,8 @@ export function searchSongs(
       song.author,
       song.owner_username,
       song.tags?.join(" "),
-      INSTRUMENT_GUIDES[instrument].name,
-      song.difficulty && DIFFICULTIES[song.difficulty],
+      instruments[instrument],
+      song.difficulty && difficulties[song.difficulty],
     ]
       .join(" ")
       .toLowerCase();

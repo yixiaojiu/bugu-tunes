@@ -1,0 +1,119 @@
+import type { LocalizedText } from "@bugu-tunes/shared";
+
+export const messages = {
+  login: {
+    "zh-CN": "请先登录账号",
+    en: "Sign in first.",
+    ja: "ログインしてください。",
+  },
+  admin: {
+    "zh-CN": "当前账号没有管理员审核权限",
+    en: "An administrator account is required.",
+    ja: "審査には管理者権限が必要です。",
+  },
+  origin: {
+    "zh-CN": "不允许该来源访问",
+    en: "This origin is not allowed.",
+    ja: "このサイトからのアクセスは許可されていません。",
+  },
+  body: {
+    "zh-CN": "请求体格式不正确",
+    en: "Invalid request body.",
+    ja: "リクエストの形式が正しくありません。",
+  },
+  username: {
+    "zh-CN": "该用户名已被注册，请换一个或直接登录",
+    en: "This username is taken. Choose another or sign in.",
+    ja: "このユーザー名は登録済みです。別の名前を選ぶかログインしてください。",
+  },
+  email: {
+    "zh-CN": "该邮箱已被注册，请直接登录",
+    en: "This email is already registered. Please sign in.",
+    ja: "このメールアドレスは登録済みです。ログインしてください。",
+  },
+  credentials: {
+    "zh-CN": "请输入用户名或邮箱和密码",
+    en: "Enter your username or email and password.",
+    ja: "ユーザー名またはメールアドレスとパスワードを入力してください。",
+  },
+  incorrect: {
+    "zh-CN": "用户名/邮箱或密码不正确",
+    en: "Incorrect username, email or password.",
+    ja: "ユーザー名・メールアドレスまたはパスワードが違います。",
+  },
+  locked: {
+    "zh-CN": "密码错误次数过多，请 15 分钟后再试",
+    en: "Too many incorrect attempts. Try again in 15 minutes.",
+    ja: "パスワードの入力を何度も間違えました。15分後に再試行してください。",
+  },
+  song: {
+    "zh-CN": "请求体格式不正确，需要包含 song 对象",
+    en: "The request must include a song object.",
+    ja: "リクエストにsongオブジェクトが必要です。",
+  },
+  status: {
+    "zh-CN": "status 参数仅支持 pending / approved / rejected / all",
+    en: "Use pending, approved, rejected or all for status.",
+    ja: "statusには pending / approved / rejected / all のいずれかを指定してください。",
+  },
+  decision: {
+    "zh-CN": "decision 必填，仅支持 approve 或 reject",
+    en: "Specify approve or reject for decision.",
+    ja: "decisionには approve または reject を指定してください。",
+  },
+  note: {
+    "zh-CN": "review_note 需要是字符串",
+    en: "review_note must be a string.",
+    ja: "review_noteは文字列で指定してください。",
+  },
+  noteLimit: {
+    "zh-CN": "review_note 不能超过 200 个字符",
+    en: "Limit review_note to 200 characters.",
+    ja: "review_noteは200文字以内にしてください。",
+  },
+  missing: {
+    "zh-CN": "谱面不存在或已下架",
+    en: "This score does not exist or is no longer published.",
+    ja: "この楽譜は存在しないか、すでに公開を終了しています。",
+  },
+  verify: {
+    "zh-CN": "请先完成人机验证再提交",
+    en: "Complete verification before submitting.",
+    ja: "認証を完了してから送信してください。",
+  },
+  unavailable: {
+    "zh-CN": "人机验证服务暂时不可用，请稍后重试",
+    en: "Verification is unavailable. Try again later.",
+    ja: "認証サービスを利用できません。時間をおいて再試行してください。",
+  },
+  failed: {
+    "zh-CN": "人机验证未通过，请刷新后重试",
+    en: "Verification failed. Refresh the page and try again.",
+    ja: "認証に失敗しました。ページを再読み込みしてお試しください。",
+  },
+  submission: {
+    "zh-CN": "找不到对应的投稿谱面",
+    en: "Submission not found.",
+    ja: "投稿が見つかりません。",
+  },
+  edit: {
+    "zh-CN": "你只能修改自己投稿的谱面",
+    en: "You can only edit your own scores.",
+    ja: "自分の投稿のみ編集できます。",
+  },
+  deleted: {
+    "zh-CN": "这份谱面已下架，如需重新发布请新建投稿",
+    en: "This score was unpublished. Create a new submission to publish it again.",
+    ja: "公開終了した楽譜です。もう一度公開するには新しく投稿してください。",
+  },
+  remove: {
+    "zh-CN": "你只能下架自己投稿的谱面",
+    en: "You can only unpublish your own scores.",
+    ja: "公開を取り下げられるのは自分の投稿だけです。",
+  },
+  changed: {
+    "zh-CN": "投稿已修改、撤回或处理，请刷新列表后重新审核",
+    en: "This submission was edited, withdrawn or reviewed. Refresh the queue.",
+    ja: "投稿が変更、取り消し、または審査済みです。一覧を更新してください。",
+  },
+} satisfies Record<string, LocalizedText>;
