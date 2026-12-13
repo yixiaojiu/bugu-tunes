@@ -7,6 +7,7 @@ import {
   type SongPayload,
   validateSubmissionSong,
 } from "@bugu-tunes/shared";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -907,6 +908,16 @@ export function SongEditor() {
       )}
 
       <Dialog ref={receiptDialogRef}>
+        {submittedReceipt && (
+          <Image
+            src="/yuno/sent.webp"
+            alt=""
+            width={96}
+            height={96}
+            unoptimized
+            className="mx-auto mb-3"
+          />
+        )}
         <h3 className="text-xl font-black">
           {submittedReceipt?.mode === "update" ? t("editor.revised") : t("editor.submitted")}
         </h3>

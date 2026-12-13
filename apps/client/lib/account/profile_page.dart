@@ -256,16 +256,11 @@ extension _Profile on _RecorderPageState {
               padding: const EdgeInsets.all(16),
               children: [
                 if (list.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 40),
-                    child: Text(
-                      t('这里还没有曲目', 'No songs here yet', '曲がありません'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: softInk,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                  _emptySongList(
+                    t('这里还没有曲目', 'No songs here yet', '曲がありません'),
+                    illustration: kind == 'favorites'
+                        ? 'assets/yuno/heart.webp'
+                        : null,
                   ),
                 for (final (i, song) in list.indexed)
                   songTile(

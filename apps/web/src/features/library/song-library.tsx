@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -241,7 +242,15 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
           </div>
         )}
         {searching && !waiting && !results.length && (
-          <p className="rounded-3xl bg-white/60 p-8 text-center font-bold text-ink/70">
+          <p className="rounded-3xl bg-white/60 px-5 py-6 text-center font-bold text-ink/70">
+            <Image
+              src="/yuno/search.webp"
+              alt=""
+              width={96}
+              height={96}
+              unoptimized
+              className="mx-auto mb-3"
+            />
             {t("library.noMatches")}
           </p>
         )}

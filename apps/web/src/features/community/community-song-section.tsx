@@ -2,6 +2,7 @@
 
 import type { AuthUser, CreatorSongItem } from "@bugu-tunes/shared";
 import type { TFunction } from "i18next";
+import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -212,8 +213,16 @@ function CreatorSongs({ user }: { user: AuthUser }) {
         ) : mySongs === null ? (
           <p className="p-4 text-sm text-ink/55">{t("mine.loading")}</p>
         ) : mySongs.length === 0 ? (
-          <div className="rounded-[1.75rem] bg-white/55 p-5 text-sm font-semibold text-ink/55 ring-1 ring-white">
-            {t("mine.empty")}
+          <div className="rounded-3xl bg-white/60 px-5 py-6 text-center">
+            <Image
+              src="/yuno/write.webp"
+              alt=""
+              width={112}
+              height={112}
+              unoptimized
+              className="mx-auto mb-3"
+            />
+            <p className="mx-auto max-w-md text-balance font-bold text-ink/70">{t("mine.empty")}</p>
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">

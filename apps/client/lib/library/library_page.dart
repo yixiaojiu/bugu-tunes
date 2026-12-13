@@ -1,5 +1,28 @@
 part of '../main.dart';
 
+Widget _emptySongList(String message, {String? illustration}) => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 28),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (illustration != null) ...[
+        Image.asset(
+          illustration,
+          height: 104,
+          fit: BoxFit.contain,
+          excludeFromSemantics: true,
+        ),
+        const SizedBox(height: 12),
+      ],
+      Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: softInk, fontWeight: FontWeight.w700),
+      ),
+    ],
+  ),
+);
+
 extension _Library on _RecorderPageState {
   Map<String, String> get sources => {
     'all': t('全部来源', 'All sources', 'すべて'),
@@ -322,22 +345,18 @@ extension _Library on _RecorderPageState {
                       child: Center(child: CircularProgressIndicator()),
                     )
                   else if (results.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Text(
-                        public.isEmpty
-                            ? t(
-                                '联网后可获取曲库。离线也能写谱和导入。',
-                                'Connect to load songs. You can still create and import offline.',
-                                '接続して曲を取得してください。オフラインでも作成・読込できます。',
-                              )
-                            : t('没有匹配的曲谱', 'No matches', '見つかりません'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: softInk,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                    _emptySongList(
+                      public.isEmpty
+                          ? t(
+                              '联网后可获取曲库。离线也能写谱和导入。',
+                              'Connect to load songs. You can still create and import offline.',
+                              '接続して曲を取得してください。オフラインでも作成・読込できます。',
+                            )
+                          : t('没有匹配的曲谱', 'No matches', '見つかりません'),
+                      illustration:
+                          searching && public.isNotEmpty && !syncing && !failed
+                          ? 'assets/yuno/search.webp'
+                          : null,
                     ),
                 ],
               ),
