@@ -7,7 +7,7 @@ export const toriNoUta: PublishedSong = {
   updated_at: "2026-12-13T06:07:21.000Z",
   title: "鸟之诗",
   subtitle: "鳥の詩 · 《AIR》主题曲 · Lia · 作曲 折戸伸治",
-  author: "布谷琴谱",
+  author: "布谷小调",
   notes: "开头人声选段。第 2 小节第二拍的三个音按「长、短、短」来吹，后两个音各占四分之一拍。",
   tags: ["动漫", "Key社", "改编版"],
   difficulty: 3,

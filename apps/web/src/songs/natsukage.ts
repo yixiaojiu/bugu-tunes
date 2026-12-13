@@ -7,7 +7,7 @@ export const natsukage: PublishedSong = {
   updated_at: "2026-12-13T06:26:18.000Z",
   title: "夏影",
   subtitle: "夏影 -summer lights- · 《AIR》· 作曲 麻枝准",
-  author: "布谷琴谱",
+  author: "布谷小调",
   notes: "前四小节是重复的颤音琴动机。想直接练钢琴主题，可以从第 5 小节开始。",
   tags: ["游戏BGM", "Key社", "治愈"],
   difficulty: 2,
