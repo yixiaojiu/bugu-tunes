@@ -7,7 +7,7 @@ export const kangdingLoveSong: PublishedSong = {
   updated_at: "2026-12-09T14:56:37.000Z",
   title: "康定情歌",
   subtitle: "中国四川民谣 · 五声音阶",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["民谣", "国风"],
   difficulty: 2,
   bpm: 100,

@@ -7,7 +7,7 @@ export const shionari: PublishedSong = {
   updated_at: "2026-12-13T06:07:21.000Z",
   title: "潮鸣",
   subtitle: "潮鳴り · 《CLANNAD》· 作曲 折戸伸治",
-  author: "布谷琴谱",
+  author: "布谷小调",
   notes: "开头一拍弱起。主题出现两遍，第二遍结尾逐级上行，再回到长音。",
   tags: ["游戏BGM", "Key社", "治愈"],
   difficulty: 2,

@@ -2,7 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-# ⭐ Bugu Tunes
+<img src="apps/web/public/icons/icon-192.png" alt="Bugu Tunes" width="96" height="96" />
+
+# Bugu Tunes
 
 **Play the recorder in Petit Planet, one key at a time.**
 
@@ -44,7 +46,7 @@ The in-game recorder has seven pitches in one octave. Arrangers transpose melodi
 - **[AI import](https://bugu-tunes.yixiaojiu.top/import)** gives you a prompt in your chosen language. Send it and the song title to an AI assistant. Include the melody if you have it. Paste just the JSON back into the form, then check the result by ear.
 - **Submit to library** from the editor or a local score. A creator account is required for submissions. Email is optional. In **My music → Submissions**, check review status, submit a revision, withdraw a pending submission or unpublish a score. The published version remains available during revision review.
 - Share published scores using `/song?id=xxxxxxxx`. The ID survives title changes. A link to a local score only works in the browser where it was saved.
-- Use **Install on your phone** on the home page. On iOS, use Safari’s Share menu and select **Add to Home Screen**. The installed app may need a separate import. From WeChat or QQ, open the page in a browser first.
+- Visit the [app download page](https://bugu-tunes.yixiaojiu.top/download) for Android release information and download links when available.
 
 ## 📝 Notation and JSON
 
@@ -63,7 +65,7 @@ The importer requires `title`, `bpm` and `sheet`. It generates the ID. Optional 
 {
   "title": "团子大家族",
   "subtitle": "だんご大家族 · 《CLANNAD》· 作曲 麻枝准",
-  "author": "布谷琴谱",
+  "author": "布谷小调",
   "tags": ["动漫", "治愈"],
   "difficulty": 2,
   "bpm": 120,

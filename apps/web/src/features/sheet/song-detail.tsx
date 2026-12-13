@@ -33,6 +33,8 @@ export function SongDetail() {
   const [importedSongs, setImportedSongs] = useState<Song[] | null>(null);
   const [communitySong, setCommunitySong] = useState<CommunitySong | null>(null);
   const [communityChecked, setCommunityChecked] = useState(builtinSong !== undefined || !apiEnabled || id === null);
+  const [android, setAndroid] = useState(false);
+  useEffect(() => setAndroid(/Android/i.test(navigator.userAgent)), []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const { user: currentUser } = useCurrentUser(communitySong !== null);
 
@@ -127,6 +129,11 @@ export function SongDetail() {
             <h1 className="text-3xl font-black wrap-anywhere sm:text-4xl">{song.title}</h1>
             <FavoriteButton song={song} />
           </div>
+          {android && (builtinSong || isCommunitySong) && (
+            <a href={`bugutunes://song?id=${encodeURIComponent(song.id)}`} className={BACK_LINK_CLASS}>
+              {t('sheet.openClient')}
+            </a>
+          )}
           {importedSong !== undefined && (
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
               <Link

@@ -1,0 +1,160 @@
+part of '../main.dart';
+
+class _Bar extends StatelessWidget {
+  const _Bar({
+    required this.beats,
+    required this.index,
+    required this.selected,
+    required this.activeNote,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final List<List<SheetStep>> beats;
+  final int index;
+  final bool selected, compact;
+  final int? activeNote;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = activeNote != null;
+    // 超长小节只在完整的两拍之间换行。
+    final perRow = beats.length > 8 ? 6 : beats.length;
+    final radius = BorderRadius.circular(compact ? 14 : 20);
+    return Container(
+      decoration: BoxDecoration(
+        color: active || selected ? Colors.white : const Color(0xb3ffffff),
+        borderRadius: radius,
+        border: Border.all(
+          color: selected
+              ? peach
+              : active
+              ? const Color(0xffffcda7)
+              : Colors.white,
+          width: selected ? 2.5 : 1.5,
+        ),
+        boxShadow: const [
+          BoxShadow(color: Color(0x12694465), offset: Offset(0, 3)),
+        ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.all(compact ? 6 : 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 4),
+                  child: Text(
+                    '${index + 1}',
+                    key: ValueKey('bar-$index'),
+                    style: TextStyle(
+                      fontSize: compact ? 10 : 12,
+                      height: 1.1,
+                      fontWeight: FontWeight.w900,
+                      color: active || selected
+                          ? orange
+                          : const Color(0x804b3a55),
+                    ),
+                  ),
+                ),
+                for (int i = 0; i < beats.length; i += perRow) ...[
+                  if (i > 0) const SizedBox(height: 5),
+                  Row(
+                    spacing: compact ? 4 : 6,
+                    children: [
+                      for (final beat in beats.skip(i).take(perRow))
+                        Expanded(
+                          child: Row(
+                            spacing: compact ? 2 : 3,
+                            children: [
+                              for (final step in beat)
+                                Expanded(child: cell(step)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 音格按音高染上对应颜色，正在发声的格子填满颜色。
+  Widget cell(SheetStep step) {
+    final active = activeNote != null && step.noteIndex == activeNote;
+    final symbol = step.symbol;
+    final key = noteLetters.indexOf(symbol);
+    final color = key < 0 ? peach : noteColors[key];
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 90),
+      height: compact ? 38 : 54,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: active
+            ? (key < 0 ? color.withValues(alpha: .35) : color)
+            : key < 0
+            ? const Color(0x66fff8ef)
+            : color.withValues(alpha: .16),
+        borderRadius: BorderRadius.circular(compact ? 8 : 12),
+      ),
+      child: switch (symbol) {
+        '-' => FractionallySizedBox(
+          widthFactor: .55,
+          child: Container(
+            height: 4,
+            decoration: const ShapeDecoration(
+              shape: StadiumBorder(),
+              color: Color(0x554b3a55),
+            ),
+          ),
+        ),
+        '0' => Container(
+          width: compact ? 7 : 10,
+          height: compact ? 7 : 10,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0x554b3a55), width: 1.5),
+          ),
+        ),
+        _ => FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${key + 1}',
+                style: TextStyle(
+                  fontSize: compact ? 15 : 20,
+                  height: 1.05,
+                  fontWeight: FontWeight.w900,
+                  color: active ? Colors.white : ink,
+                ),
+              ),
+              if (!compact)
+                Text(
+                  solfege[key],
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1.2,
+                    color: active ? Colors.white : Color.lerp(color, ink, .45),
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      },
+    );
+  }
+}

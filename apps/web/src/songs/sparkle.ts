@@ -7,7 +7,7 @@ export const sparkle: PublishedSong = {
   updated_at: "2026-12-09T14:56:37.000Z",
   title: "Sparkle",
   subtitle: "スパークル · 《你的名字。》· RADWIMPS",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["动漫", "治愈"],
   difficulty: 2,
   bpm: 180,

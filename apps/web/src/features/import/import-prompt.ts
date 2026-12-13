@@ -13,7 +13,7 @@ export const PROMPT_EXAMPLE: Omit<Song, "id"> = {
 /** 玩家复制给其他 AI 的提示词，让 AI 输出符合导入协议的谱面 JSON。 */
 const exampleJson = `\`\`\`json\n${JSON.stringify(PROMPT_EXAMPLE, null, 2)}\n\`\`\``;
 export const IMPORT_PROMPTS: Record<Language, string> = {
-  "zh-CN": `你是一个擅长扒谱和改编旋律的音乐助手。请把我接下来告诉你的歌曲改编成「布谷琴谱」的竖笛按键谱，并按下面的协议输出 JSON。
+  "zh-CN": `你是一个擅长扒谱和改编旋律的音乐助手。请把我接下来告诉你的歌曲改编成「布谷小调」的竖笛按键谱，并按下面的协议输出 JSON。
 
 ## 乐器限制
 游戏里的竖笛只有 7 个音，没有半音，也不能切换八度：
@@ -97,7 +97,7 @@ ${exampleJson}
 
 ## Getting started
 Ask which song I want if I haven’t named one. Prefer any melody or notation I supply. Otherwise look up sheet music or numbered notation if possible. If you work from memory, say that the melody may be inaccurate.`,
-  ja: `あなたは耳コピと編曲が得意な音楽アシスタントです。指定した曲を『プチプラネット』のリコーダーで演奏できるブグ楽譜用のJSONにしてください。
+  ja: `あなたは耳コピと編曲が得意な音楽アシスタントです。指定した曲を『プチプラネット』のリコーダーで演奏できるブグメロディ用のJSONにしてください。
 
 ## 楽器の制約
 音は次の7つだけで、半音やオクターブの切り替えはありません。

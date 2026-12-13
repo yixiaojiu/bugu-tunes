@@ -7,7 +7,7 @@ export const fairyTailTheme: PublishedSong = {
   updated_at: "2026-12-09T14:56:37.000Z",
   title: "妖精的尾巴",
   subtitle: "FAIRY TAIL メインテーマ · 作曲 高梨康治",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["动漫", "燃曲"],
   difficulty: 2,
   bpm: 120,

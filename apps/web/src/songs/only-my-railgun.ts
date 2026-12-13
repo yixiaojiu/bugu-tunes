@@ -7,7 +7,7 @@ export const onlyMyRailgun: PublishedSong = {
   updated_at: "2026-12-06T12:26:08.000Z",
   title: "only my railgun",
   subtitle: "《某科学的超电磁炮》· 作曲 八木沼悟志",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["动漫", "改编版"],
   difficulty: 3,
   bpm: 142,

@@ -17,6 +17,8 @@ import {
   useCurrentUser,
 } from '@/features/community/api';
 import { TurnstileWidget } from '@/features/community/turnstile-widget';
+import { useRecorderSamples } from '@/features/sheet/audio';
+import { SampleNotice } from '@/features/sheet/key-pad';
 import { SheetView } from '@/features/sheet/sheet-view';
 import { usePreview } from '@/features/sheet/use-preview';
 
@@ -508,14 +510,17 @@ function AdminSheetAudition({ sheet, bpm }: { sheet: ReturnType<typeof parseShee
   const { t } = useTranslation();
   const slice = useMemo(() => sliceSheetByBars(sheet, null), [sheet]);
   const preview = usePreview(slice, bpm, false);
+  const samplesReady = useRecorderSamples() === 'ready';
 
   return (
     <div>
+      <SampleNotice />
       <div className="mb-2 flex items-center justify-between gap-2">
         <button
           type="button"
+          disabled={!samplesReady}
           onClick={preview.playing ? preview.stop : preview.start}
-          className="rounded-full bg-peach px-4 py-1.5 text-xs font-black text-white shadow-[0_2px_0_#e07f4a]"
+          className="rounded-full bg-peach px-4 py-1.5 text-xs font-black text-white shadow-[0_2px_0_#e07f4a] disabled:opacity-50"
         >
           {preview.playing ? t('player.stopPreview') : t('admin.play')}
         </button>

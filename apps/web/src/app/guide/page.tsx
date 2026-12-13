@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { GuideDetail } from "@/features/guide/guide-detail";
 import { DynamicPage } from "@/i18n/provider";
-import { OG_IMAGE_PATH } from "@/lib/site";
+import { OG_IMAGE_PATH, SITE_NAME } from "@/lib/site";
 
-const GUIDE_TITLE = "竖笛弹奏小技巧 · 布谷琴谱";
+const GUIDE_TITLE = `竖笛弹奏小技巧 · ${SITE_NAME}`;
 const GUIDE_DESCRIPTION =
   "星布谷地 7 音竖笛弹奏指南与实用小技巧，包含左右手分区指法、单音切键、延音断奏与慢速分段练习方法。";
 

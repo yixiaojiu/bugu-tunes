@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchCommunitySongs, isCommunityApiEnabled } from "@/features/community/api";
+import { loadRecorderSamples } from "@/features/sheet/audio";
 import { INSTRUMENTS, type InstrumentId } from "@/features/sheet/notation";
 import { SongCard } from "@/features/sheet/song-card";
 import { RecentSongs } from "./recent-songs";
@@ -43,6 +44,11 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
   const [community, setCommunity] = useState<PublishedSongSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [day, setDay] = useState(0);
+
+  // 不阻塞曲库渲染，进入曲谱时可直接复用已解码的音色。
+  useEffect(() => {
+    void loadRecorderSamples();
+  }, []);
 
   // 静态导出的页面在浏览器中按北京时间确定当天的展示顺序，浏览期间不重排。
   useLayoutEffect(() => {

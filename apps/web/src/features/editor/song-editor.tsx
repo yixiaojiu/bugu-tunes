@@ -41,7 +41,8 @@ import {
   saveLocalSong,
   validateSongRecord,
 } from "@/features/import/imported-songs";
-import { playTone, prepareAudio } from "@/features/sheet/audio";
+import { playTone, prepareAudio, useRecorderSamples } from "@/features/sheet/audio";
+import { SampleNotice } from "@/features/sheet/key-pad";
 import {
   type BarRange,
   type KeyLabel,
@@ -79,6 +80,7 @@ const SAMPLE_SHEET = "A A J J | K K J - |\nF F D D | S S A - |";
 export function SongEditor() {
   const { t, i18n } = useTranslation();
   const language = i18n.language as Language;
+  const samplesReady = useRecorderSamples() === "ready";
   const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string }[] = [
     { keyLabel: "keyboard", text: "ASD", description: t("player.letters") },
     { keyLabel: "number", text: "123", description: t("player.numbers") },
@@ -682,13 +684,15 @@ export function SongEditor() {
 
         {/* 发声快捷录入键盘：点按即插记号并播放短竖笛音 */}
         <div className="mb-3 rounded-2xl bg-cream/80 p-3">
+          <SampleNotice />
           <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
             {NOTE_KEYS.map(({ key, degree, solfege }) => (
               <button
                 key={key}
                 type="button"
+                disabled={!samplesReady}
                 onClick={() => handleInsertNote(key)}
-                className="flex flex-col items-center justify-center rounded-2xl bg-white py-2 shadow-[0_3px_0_#f0d9c8] transition hover:bg-[#fffaf5] active:translate-y-0.5 active:shadow-[0_1px_0_#f0d9c8]"
+                className="flex flex-col items-center justify-center rounded-2xl bg-white py-2 shadow-[0_3px_0_#f0d9c8] transition hover:bg-[#fffaf5] active:translate-y-0.5 active:shadow-[0_1px_0_#f0d9c8] disabled:opacity-50"
               >
                 <span className="text-lg leading-none font-black sm:text-xl">
                   {keyLabel === "keyboard" ? key : degree}
@@ -1053,6 +1057,7 @@ function EditorPreviewPlayerInner({
 }) {
   const { t } = useTranslation();
   const preview = usePreview(slice, bpm, loop);
+  const samplesReady = useRecorderSamples() === "ready";
   const hasNotes = slice.notes.length > 0;
 
   return (
@@ -1065,7 +1070,7 @@ function EditorPreviewPlayerInner({
         ) : (
           <button
             type="button"
-            disabled={!hasNotes}
+            disabled={!samplesReady || !hasNotes}
             onClick={preview.start}
             className={PRIMARY_BUTTON}
           >

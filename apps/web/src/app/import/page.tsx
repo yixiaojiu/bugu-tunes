@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { ImportForm } from "@/features/import/import-form";
-import { OG_IMAGE_PATH } from "@/lib/site";
+import { OG_IMAGE_PATH, SITE_NAME } from "@/lib/site";
 
-const IMPORT_TITLE = "导入谱面 · 布谷琴谱";
+const IMPORT_TITLE = `导入谱面 · ${SITE_NAME}`;
 const IMPORT_DESCRIPTION =
   "复制提示词让 AI 把任意歌曲改编成星布谷地竖笛按键谱 JSON，一键导入在线试听、跟弹、节奏练习并投稿到官方曲库。";
 

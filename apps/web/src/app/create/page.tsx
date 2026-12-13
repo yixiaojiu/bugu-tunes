@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { SongEditor } from "@/features/editor/song-editor";
 import { DynamicPage } from "@/i18n/provider";
-import { OG_IMAGE_PATH } from "@/lib/site";
+import { OG_IMAGE_PATH, SITE_NAME } from "@/lib/site";
 
-const CREATE_TITLE = "自己写谱 · 布谷琴谱";
+const CREATE_TITLE = `自己写谱 · ${SITE_NAME}`;
 const CREATE_DESCRIPTION =
   "在线编写星布谷地竖笛按键谱：点按发声键盘快捷录入或手敲记号，实时预览谱面、选小节试听，保存至本机并支持投稿进官方曲库。";
 

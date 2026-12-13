@@ -7,7 +7,7 @@ export const duskPath: PublishedSong = {
   updated_at: "2026-12-06T12:26:08.000Z",
   title: "黄昏田埂",
   subtitle: "原创 · 日式都节音阶",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["原创", "和风", "抒情"],
   difficulty: 2,
   bpm: 72,

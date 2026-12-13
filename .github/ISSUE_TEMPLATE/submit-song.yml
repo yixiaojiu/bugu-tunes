@@ -1,12 +1,12 @@
 name: 谱面投稿
-description: 向布谷琴谱官方曲库投稿一份星布谷地竖笛按键谱
+description: 向布谷小调官方曲库投稿一份星布谷地竖笛按键谱
 title: "[投稿谱面] "
 body:
   - type: markdown
     attributes:
       value: |
         感谢分享你的竖笛谱面！
-        建议先在布谷琴谱的「导入谱面」页面校验并试听通过，再把 JSON 贴到下面。如果你熟悉 GitHub，也欢迎按 [CONTRIBUTING.md](https://github.com/yixiaojiu/bugu-tunes/blob/main/CONTRIBUTING.md) 直接提交 PR。
+        建议先在布谷小调的「导入谱面」页面校验并试听通过，再把 JSON 贴到下面。如果你熟悉 GitHub，也欢迎按 [CONTRIBUTING.md](https://github.com/yixiaojiu/bugu-tunes/blob/main/CONTRIBUTING.md) 直接提交 PR。
 
   - type: textarea
     id: song_json

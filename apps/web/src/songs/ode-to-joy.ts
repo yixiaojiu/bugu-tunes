@@ -7,7 +7,7 @@ export const odeToJoy: PublishedSong = {
   updated_at: "2026-12-09T14:56:37.000Z",
   title: "欢乐颂",
   subtitle: "Ode to Joy · 贝多芬",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["古典", "入门"],
   difficulty: 1,
   bpm: 108,

@@ -45,7 +45,7 @@ export async function notifySubmission(
       title: {
         tag: "plain_text",
         content:
-          submission.action === "create" ? "布谷琴谱 · 新投稿待审核" : "布谷琴谱 · 修订待审核",
+          submission.action === "create" ? "布谷小调 · 新投稿待审核" : "布谷小调 · 修订待审核",
       },
     },
     body: {

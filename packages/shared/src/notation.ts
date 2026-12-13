@@ -31,7 +31,7 @@ export interface Song {
   /* subtitle、author、author_url、notes、tags、difficulty 均为可选，不填时页面上不显示。 */
   /** 原名或出处，例如日文曲名、「原创」。 */
   subtitle?: string;
-  /** 谱面整理者；内置谱面为「布谷琴谱」，玩家导入或投稿的谱面为玩家昵称。 */
+  /** 谱面整理者；内置谱面为「布谷小调」，玩家导入或投稿的谱面为玩家昵称。 */
   author?: string;
   /** 整理者的个人主页链接（如 GitHub、B 站主页），仅支持 http:// 或 https://。 */
   author_url?: string;

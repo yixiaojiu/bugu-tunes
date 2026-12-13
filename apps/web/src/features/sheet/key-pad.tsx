@@ -2,9 +2,32 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { loadRecorderSamples, useRecorderSamples } from "@/features/sheet/audio";
 import { type KeyLabel, NOTE_KEYS, type NoteKey } from "@/features/sheet/notation";
 
 const NOTE_COLORS = ["#ff8fb1", "#ff9f68", "#f2b636", "#7fd6a4", "#7cc2ff", "#9b8cf0", "#e889d8"];
+
+/** 只在音色不可用时提示，加载成功后不占用界面。 */
+export function SampleNotice() {
+  const { t } = useTranslation();
+  const status = useRecorderSamples();
+  if (status === "ready") return null;
+  return (
+    <div role="status" className="py-1.5 text-center text-sm font-bold text-ink/75">
+      {status === "loading" ? (
+        t("player.sampleLoading")
+      ) : (
+        <button
+          type="button"
+          className="text-[#a84c1a] underline underline-offset-4"
+          onClick={loadRecorderSamples}
+        >
+          {t("player.sampleError")}
+        </button>
+      )}
+    </div>
+  );
+}
 
 interface KeyPadProps {
   onPress: (key: NoteKey) => void;
@@ -24,6 +47,7 @@ interface KeyPadProps {
  */
 export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = false }: KeyPadProps) {
   const { t } = useTranslation();
+  const ready = useRecorderSamples() === "ready";
   /** 用于显示按下效果。 */
   const [pressedKeys, setPressedKeys] = useState<NoteKey[]>([]);
   /**
@@ -54,6 +78,7 @@ export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = fals
 
   // 不写依赖数组：每次渲染重新订阅，监听函数总能拿到最新的 onPress / onRelease。
   useEffect(() => {
+    if (!ready) return;
     // 用 event.code 而不是 event.key，中文输入法开启时也能识别物理按键。
     const findNoteKey = (event: KeyboardEvent) =>
       NOTE_KEYS.find((noteKey) => `Key${noteKey.key}` === event.code)?.key;
@@ -109,15 +134,20 @@ export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = fals
             <button
               key={key}
               type="button"
+              disabled={!ready}
               aria-label={t("sheet.key", { note: solfege, letter: key })}
-              onPointerDown={(event) => {
-                event.preventDefault();
-                pressDown(key);
-              }}
+              onPointerDown={
+                ready
+                  ? (event) => {
+                      event.preventDefault();
+                      pressDown(key);
+                    }
+                  : undefined
+              }
               onPointerUp={() => pressUp(key)}
               onPointerLeave={() => pressUp(key)}
               onPointerCancel={() => pressUp(key)}
-              className="relative flex flex-1 touch-manipulation select-none flex-col items-center gap-1 outline-none"
+              className="relative flex flex-1 touch-manipulation select-none flex-col items-center gap-1 outline-none disabled:opacity-50"
             >
               <span
                 className={`flex aspect-square w-full flex-col items-center justify-center rounded-full transition-transform duration-75 ${

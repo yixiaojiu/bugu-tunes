@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">布谷小调</string>
+    <string-array name="recorder_targets" translatable="false">
+        <item>com.miHoYo.Planet</item>
+        <item>com.miHoYo.Planet.bilibili</item>
+    </string-array>
+    <string name="recorder_description">全局悬浮球仅在你手动播放后向《星布谷地》发送按键。为避免误触，使用窗口包名、焦点和位置判断能否演奏。切出游戏或键位被遮挡会暂停，锁屏会停止。不读取文字、不截屏、不上传。自动操作存在封号风险。</string>
+</resources>

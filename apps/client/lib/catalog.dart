@@ -1,0 +1,221 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'songs.dart';
+
+const site = 'https://bugu-tunes.yixiaojiu.top';
+const webOrigin = kDebugMode ? 'http://localhost:3721' : site;
+const apiOrigin = kDebugMode ? 'http://localhost:8787' : site;
+
+enum Feed {
+  builtin('/client/songs.json', Duration(minutes: 15)),
+  community('/api/v1/songs', Duration(minutes: 15)),
+  version('/client/version.json', Duration(hours: 24));
+
+  const Feed(this.path, this.ttl);
+  final String path;
+  final Duration ttl;
+}
+
+class ClientRelease {
+  final int code, size;
+  final DateTime publishedAt;
+  final String version, notes, sha256;
+  final List<({String name, String url, String? password})> sources;
+  ClientRelease(Map<String, dynamic> data)
+    : code = data['versionCode'] as int,
+      version = data['versionName'] as String,
+      size = data['size'] as int,
+      publishedAt = DateTime.parse(data['publishedAt'] as String),
+      notes = data['notes'] as String,
+      sha256 = data['sha256'] as String,
+      sources = [
+        for (final s in data['sources'] as List)
+          (
+            name: s['name'] as String,
+            url: s['url'] as String,
+            password: s['password'] as String?,
+          ),
+      ] {
+    if (code < 1 ||
+        size < 1 ||
+        !publishedAt.isUtc ||
+        version.trim().isEmpty ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(sha256) ||
+        sources.isEmpty) {
+      throw const FormatException('version.json');
+    }
+    for (final s in sources) {
+      final uri = Uri.parse(s.url);
+      if (s.name.trim().isEmpty ||
+          s.password?.trim().isEmpty == true ||
+          uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty) {
+        throw const FormatException('sources');
+      }
+    }
+  }
+}
+
+Future<void> saveJson(File file, Object value) async {
+  final tmp = File('${file.path}.tmp');
+  await tmp.writeAsString(jsonEncode(value), flush: true);
+  await tmp.rename(file.path);
+}
+
+// 内置谱面、已发布投稿和版本清单各自按 ETag 更新，一处失败不覆盖其他数据。
+class Catalog {
+  Catalog(
+    this.dir, {
+    this.origin = webOrigin,
+    this.api = apiOrigin,
+    this.localDir,
+  });
+  final Directory dir;
+  final String? localDir;
+  final String origin, api;
+  final _cache = <Feed, Map<String, dynamic>>{};
+  final _pending = <Feed, Future<bool>>{};
+  final _attempt = <Feed, DateTime>{};
+  final errors = <Feed>{};
+  List<Song> builtIn = [], community = [];
+  List<Map<String, dynamic>> imports = [];
+  ClientRelease? release;
+  int? seenVersion;
+  File get _seen => File('${dir.path}/seen-version.json');
+  File get panel => File('${dir.path}/panel.json');
+  File get local => File('${localDir ?? dir.path}/imports.json');
+  File _file(Feed feed) => File('${dir.path}/${feed.name}.json');
+  List<Song> get songs =>
+      mergeSongs(builtIn, community, imports.map(Song.new).toList());
+
+  bool get complete =>
+      _cache.containsKey(Feed.builtin) && _cache.containsKey(Feed.community);
+  Future<void> load() async {
+    if (await _seen.exists()) {
+      seenVersion = jsonDecode(await _seen.readAsString()) as int;
+    }
+    if (await local.exists()) {
+      imports = (jsonDecode(await local.readAsString()) as List)
+          .cast<Map<String, dynamic>>()
+          .toList();
+    }
+    for (final feed in Feed.values) {
+      final file = _file(feed);
+      if (!await file.exists()) continue;
+      final saved =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      _apply(feed, saved['data']);
+      _cache[feed] = saved;
+    }
+  }
+
+  Future<void> markReleaseSeen(int code) {
+    seenVersion = code;
+    return saveJson(_seen, code);
+  }
+
+  void _apply(Feed feed, Map<String, dynamic> data) {
+    if (feed == Feed.version) {
+      final platform = defaultTargetPlatform.name.toLowerCase();
+      if (!data.containsKey(platform)) throw FormatException(platform);
+      release = data[platform] == null ? null : ClientRelease(data[platform]);
+      return;
+    }
+    final items = readSongs(data);
+    if (feed == Feed.builtin && items.isEmpty) {
+      throw const FormatException('Empty catalog');
+    }
+    mergeSongs(items, feed == Feed.builtin ? community : builtIn, const []);
+    if (feed == Feed.builtin) {
+      builtIn = items;
+    } else {
+      community = items;
+    }
+  }
+
+  Future<void> removePublished(String id) async {
+    final snapshot = _cache[Feed.community];
+    if (snapshot == null) return;
+    final list = snapshot['data']['songs'] as List;
+    list.removeWhere((s) => s['id'] == id);
+    snapshot.remove('etag');
+    _apply(Feed.community, snapshot['data']);
+    await saveJson(_file(Feed.community), snapshot);
+  }
+
+  Future<bool> update(Feed feed, {bool force = false}) {
+    final saved = _cache[feed];
+    if (!force &&
+        errors.contains(feed) &&
+        DateTime.now().difference(_attempt[feed]!) < feed.ttl) {
+      return Future.value(false);
+    }
+    if (!force &&
+        saved != null &&
+        DateTime.now().millisecondsSinceEpoch < saved['expires']) {
+      return Future.value(false);
+    }
+    return _pending.putIfAbsent(
+      feed,
+      () => _fetch(feed).whenComplete(() {
+        _pending.remove(feed);
+      }),
+    );
+  }
+
+  Future<bool> _fetch(Feed feed) async {
+    final saved = _cache[feed];
+    _attempt[feed] = DateTime.now();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final host = feed == Feed.community ? api : origin;
+      final request = await client.getUrl(Uri.parse(host + feed.path));
+      request.followRedirects = false;
+      if (saved?['etag'] != null) {
+        request.headers.set(HttpHeaders.ifNoneMatchHeader, saved!['etag']);
+      }
+      final response = await request.close().timeout(
+        const Duration(seconds: 12),
+      );
+      final changed = response.statusCode == 200;
+      final Map<String, dynamic> next;
+      if (changed) {
+        final text = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(const Duration(seconds: 15));
+        final data = jsonDecode(text) as Map<String, dynamic>;
+        _apply(feed, data);
+        next = {
+          'data': data,
+          'etag': response.headers.value(HttpHeaders.etagHeader),
+        };
+      } else if (response.statusCode == 304 && saved != null) {
+        await response.drain<void>();
+        next = {...saved};
+      } else {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      final expires = DateTime.now().add(feed.ttl);
+      final edge = response.headers.expires;
+      next['expires'] =
+          (feed == Feed.community && edge != null && edge.isBefore(expires)
+                  ? edge
+                  : expires)
+              .millisecondsSinceEpoch;
+      await saveJson(_file(feed), next);
+      _cache[feed] = next;
+      errors.remove(feed);
+      return changed;
+    } catch (error) {
+      errors.add(feed);
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

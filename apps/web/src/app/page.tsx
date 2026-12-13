@@ -1,4 +1,3 @@
-import { InstallButton } from "@/features/install/install-button";
 import { HomeHeader } from "@/features/library/home-header";
 import { songSummary } from "@/features/library/saved-songs";
 import { SongLibrary } from "@/features/library/song-library";
@@ -47,9 +46,6 @@ export default function HomePage() {
       />
       <HomeHeader />
       <SongLibrary staticSongs={songList.map(songSummary)} />
-      <div className="mt-6 text-center">
-        <InstallButton />
-      </div>
     </main>
   );
 }
