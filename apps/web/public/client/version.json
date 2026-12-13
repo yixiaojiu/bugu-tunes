@@ -1,3 +1,24 @@
 {
-  "android": null
+  "android": {
+    "versionCode": 3,
+    "versionName": "0.1.0",
+    "publishedAt": "2026-12-13T13:34:39.000Z",
+    "notes": "布谷小调 Android 首个公开版本。\n• 支持曲库搜索、收藏、离线看谱和试听。\n• 支持本机写谱、AI 导入和投稿。\n• 支持官服和 B 服的竖笛自动演奏，可校准键位、调整速度。\n\n游戏内自动演奏可能违反游戏规则，存在封号风险。",
+    "size": 19507757,
+    "sha256": "fc5305cb73c165c1249586ee627c5070786b38ecf8cd67a53969862de1188b04",
+    "sources": [
+      {
+        "name": "GitHub 中国加速",
+        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/android-v0.1.0/bugu-tunes-0.1.0-android-arm64.apk"
+      },
+      {
+        "name": "GitHub",
+        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/android-v0.1.0/bugu-tunes-0.1.0-android-arm64.apk"
+      },
+      {
+        "name": "蓝奏云",
+        "url": "https://yixiaojiu.lanzouw.com/iqFBR4jl1uef"
+      }
+    ]
+  }
 }
