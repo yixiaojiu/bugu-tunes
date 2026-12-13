@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { GuideDetail } from "@/features/guide/guide-detail";
+import { DynamicPage } from "@/i18n/provider";
 import { OG_IMAGE_PATH } from "@/lib/site";
 
 const GUIDE_TITLE = "竖笛弹奏小技巧 · 布谷琴谱";
@@ -8,7 +8,6 @@ const GUIDE_DESCRIPTION =
   "星布谷地 7 音竖笛弹奏指南与实用小技巧，包含左右手分区指法、单音切键、延音断奏与慢速分段练习方法。";
 
 export const metadata: Metadata = {
-  title: GUIDE_TITLE,
   description: GUIDE_DESCRIPTION,
   alternates: { canonical: "/guide" },
   openGraph: {
@@ -28,8 +27,8 @@ export const metadata: Metadata = {
 /** 弹奏指南页：/guide?instrument=recorder。静态导出下读取查询参数的组件必须包在 Suspense 里。 */
 export default function GuidePage() {
   return (
-    <Suspense>
+    <DynamicPage title={GUIDE_TITLE}>
       <GuideDetail />
-    </Suspense>
+    </DynamicPage>
   );
 }

@@ -48,6 +48,32 @@ describe("社区 API", () => {
     vi.unstubAllEnvs();
   });
 
+  it("语言切换仅改变已有账号请求的请求头，曲库缓存继续复用", async () => {
+    const { i18n } = await import("@/i18n");
+    const { fetchCommunitySongs, fetchMySongs } = await import("./api");
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          { songs: [], generated_at: "2026-12-12T00:00:00.000Z" },
+          { headers: { Expires: "Sat, 12 Dec 2026 00:15:00 GMT" } },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ items: [] }));
+    vi.stubGlobal("fetch", fetch);
+    await fetchCommunitySongs();
+    await i18n.changeLanguage("ja");
+    await fetchMySongs(user.id);
+    await i18n.changeLanguage("en");
+    await fetchMySongs(user.id);
+    await fetchCommunitySongs();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenNthCalledWith(2, "/api/v1/my/songs", {
+      credentials: "include",
+      headers: { "Accept-Language": "ja" },
+    });
+  });
+
   it("公开曲库合并请求，沿用边缘剩余有效期，过期由浏览器校验 ETag", async () => {
     const { fetchCommunitySongs, findCommunitySongById } = await import("./api");
     vi.setSystemTime(new Date("2026-12-12T00:14:00Z"));
@@ -386,7 +412,10 @@ describe("社区 API", () => {
       admin,
       admin,
     ]);
-    expect(fetch).toHaveBeenCalledWith("/api/v1/auth/me", { credentials: "include" });
+    expect(fetch).toHaveBeenCalledWith("/api/v1/auth/me", {
+      credentials: "include",
+      headers: { "Accept-Language": "zh-CN" },
+    });
     expect(await fetchCurrentUser()).toEqual(admin);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(await fetchCurrentUser("server")).toEqual(user);

@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   DEFAULT_INSTRUMENT,
   getInstrumentGuide,
-  INSTRUMENT_GUIDE_LIST,
+  instrumentGuides,
   LAST_SONG_URL_STORAGE_KEY,
 } from "@/features/guide/guides";
+import { usePageTitle } from "@/i18n/provider";
 
 const BACK_LINK_CLASS =
   "inline-flex items-center gap-1 rounded-full bg-white/60 px-3 py-1.5 text-sm font-bold text-ink/70 ring-1 ring-white transition hover:bg-white";
@@ -18,11 +20,14 @@ const STEP_BADGE_CLASS =
 
 /**
  * 乐器弹奏指南页主体：按 ?instrument= 匹配对应乐器指南，未传参数时默认展示竖笛。
- * 未来游戏新增乐器时，在 INSTRUMENT_GUIDES 中追加配置即可自动扩展与展示切换条。
+ * 未来游戏新增乐器时，在 instrumentGuides 中追加配置即可自动扩展与展示切换条。
  */
 export function GuideDetail() {
+  const { t } = useTranslation();
   const instrument = useSearchParams().get("instrument");
-  const guide = getInstrumentGuide(instrument);
+  const guides = useMemo(() => instrumentGuides(t), [t]);
+  const guide = getInstrumentGuide(instrument, guides);
+  const guideList = Object.values(guides);
   const [backSongUrl, setBackSongUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,25 +37,19 @@ export function GuideDetail() {
     }
   }, []);
 
-  useEffect(() => {
-    if (guide !== undefined) {
-      document.title = `${guide.title} · 布谷琴谱`;
-    }
-  }, [guide]);
+  usePageTitle(guide ? t("guide.pageTitle", { title: guide.title }) : t("guide.missing"));
 
   if (guide === undefined) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-16 text-center">
-        <h1 className="text-2xl font-black">暂未收录该乐器的指南</h1>
-        <p className="mt-2 font-semibold text-ink/55">
-          目前仅支持星布谷地竖笛，更多乐器会在后续版本陆续补充。
-        </p>
+        <h1 className="text-2xl font-black">{t("guide.missing")}</h1>
+        <p className="mt-2 font-semibold text-ink/55">{t("guide.soon")}</p>
         <div className="mt-6 flex justify-center gap-3">
           <Link href={`/guide?instrument=${DEFAULT_INSTRUMENT}`} className={BACK_LINK_CLASS}>
-            查看竖笛指南
+            {t("guide.open")}
           </Link>
           <Link href="/" className={BACK_LINK_CLASS}>
-            ← 回到曲库
+            {t("site.goBack")}
           </Link>
         </div>
       </main>
@@ -62,11 +61,11 @@ export function GuideDetail() {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {backSongUrl !== null && (
           <Link href={backSongUrl} className={BACK_LINK_CLASS}>
-            ← 返回谱面
+            {t("site.backSong")}
           </Link>
         )}
         <Link href="/" className={BACK_LINK_CLASS}>
-          {backSongUrl !== null ? "曲库" : "← 曲库"}
+          {backSongUrl !== null ? t("library.title") : t("site.back")}
         </Link>
       </div>
 
@@ -81,9 +80,9 @@ export function GuideDetail() {
         <p className="mt-3 text-sm font-semibold text-ink/70">{guide.intro}</p>
       </header>
 
-      {INSTRUMENT_GUIDE_LIST.length > 1 && (
-        <nav aria-label="切换乐器指南" className="mb-5 flex flex-wrap gap-2">
-          {INSTRUMENT_GUIDE_LIST.map((item) => (
+      {guideList.length > 1 && (
+        <nav aria-label={t("guide.switch")} className="mb-5 flex flex-wrap gap-2">
+          {guideList.map((item) => (
             <Link
               key={item.id}
               href={`/guide?instrument=${item.id}`}

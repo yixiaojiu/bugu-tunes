@@ -1,19 +1,26 @@
 "use client";
 
-import { type CreatorSongItem, type SongPayload, validateSubmissionSong } from "@bugu-tunes/shared";
+import {
+  type CreatorSongItem,
+  errorMessage,
+  type Language,
+  type SongPayload,
+  validateSubmissionSong,
+} from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { StarIcon } from "@/components/decorations";
 import { Dialog } from "@/components/dialog";
 import {
-  useCurrentUser,
   fetchMySongs,
   isCommunityApiEnabled,
   PUBLIC_CACHE_MINUTES,
   submitNewSong,
   submitSongRevision,
   TURNSTILE_SITE_KEY,
+  useCurrentUser,
 } from "@/features/community/api";
 import { AuthDialog } from "@/features/community/auth-dialog";
 import { TurnstileWidget } from "@/features/community/turnstile-widget";
@@ -46,6 +53,7 @@ import {
 } from "@/features/sheet/notation";
 import { SheetView } from "@/features/sheet/sheet-view";
 import { usePreview } from "@/features/sheet/use-preview";
+import { usePageTitle } from "@/i18n/provider";
 
 const KEY_LABEL_STORAGE_KEY = "bugu-tunes:key-label";
 
@@ -64,16 +72,17 @@ const TOOL_BUTTON_CLASS =
 const BPM_PRESETS = [80, 100, 120, 140];
 const SAMPLE_SHEET = "A A J J | K K J - |\nF F D D | S S A - |";
 
-const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string }[] = [
-  { keyLabel: "keyboard", text: "ASD", description: "显示键盘字母（PC 版游戏）" },
-  { keyLabel: "number", text: "123", description: "显示数字（手机版游戏）" },
-];
-
 /**
  * 混合谱面编辑器：支持新建（/create）、编辑本机谱面（/create?id=xxx）与修订已投稿社区谱面（/create?communityId=xxx）。
  * 顶部填基础信息，中间提供发声快捷按键与文本双向录入，下方实时渲染谱面并支持选小节试听。
  */
 export function SongEditor() {
+  const { t, i18n } = useTranslation();
+  const language = i18n.language as Language;
+  const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string }[] = [
+    { keyLabel: "keyboard", text: "ASD", description: t("player.letters") },
+    { keyLabel: "number", text: "123", description: t("player.numbers") },
+  ];
   const searchParams = useSearchParams();
   const editId = searchParams.get("id");
   const communityId = searchParams.get("communityId");
@@ -82,8 +91,15 @@ export function SongEditor() {
   const router = useRouter();
 
   const [loadedEdit, setLoadedEdit] = useState(editId === null && communityId === null);
-  const [missingEdit, setMissingEdit] = useState(false);
-  const [missingReason, setMissingReason] = useState<string | null>(null);
+  const [missingReason, setMissingReason] = useState<
+    | "editor.offline"
+    | "editor.notOwned"
+    | "editor.removed"
+    | "editor.notEditable"
+    | "editor.deleted"
+    | Error
+    | null
+  >(null);
   const { user: currentUser, loaded: authLoaded, error: authError } = useCurrentUser();
   const [loginOpen, setLoginOpen] = useState(false);
   const [communityItem, setCommunityItem] = useState<CreatorSongItem | null>(null);
@@ -104,7 +120,7 @@ export function SongEditor() {
   const [insideBracket, setInsideBracket] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<Error | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | undefined>(undefined);
   const [showVerification, setShowVerification] = useState(false);
@@ -146,11 +162,10 @@ export function SongEditor() {
     setIsTouchDevice(coarse);
     setKeyLabel(resolvedKeyLabel);
 
-    setMissingEdit(false);
+    setMissingReason(null);
     if (communityId !== null) {
       if (!apiEnabled) {
-        setMissingEdit(true);
-        setMissingReason("当前未配置社区投稿后端，暂无法编辑投稿谱面。");
+        setMissingReason("editor.offline");
         setLoadedEdit(true);
         return;
       }
@@ -165,21 +180,20 @@ export function SongEditor() {
       void fetchMySongs(editingUserId)
         .then((items) => {
           if (cancelled) return;
+          setLoadedEdit(true);
           const found = items.find((item) => item.song_id === communityId);
-          if (found === undefined) throw new Error("找不到这份投稿，或它不属于当前登录账号。");
-          if (found.deleted) throw new Error("这份谱面已下架，如需重新发布请新建投稿。");
+          if (found === undefined) return setMissingReason("editor.notOwned");
+          if (found.deleted) return setMissingReason("editor.removed");
           const latest = found.latest_submission;
           const draft =
             latest !== null && latest.status !== "approved" ? latest.payload : found.song;
-          if (draft === null) throw new Error("找不到可编辑的谱面内容。");
+          if (draft === null) return setMissingReason("editor.notEditable");
           applyLoadedSong(draft, resolvedKeyLabel);
           setCommunityItem(found);
-          setLoadedEdit(true);
         })
         .catch((err) => {
           if (cancelled) return;
-          setMissingEdit(true);
-          setMissingReason(err.message);
+          setMissingReason(err);
           setLoadedEdit(true);
         });
       return () => {
@@ -190,8 +204,7 @@ export function SongEditor() {
     if (editId !== null) {
       const existing = findImportedSong(editId);
       if (existing === undefined) {
-        setMissingEdit(true);
-        setMissingReason("它可能已被删除，或者保存在另一台设备的浏览器里。");
+        setMissingReason("editor.deleted");
       } else {
         applyLoadedSong(existing, resolvedKeyLabel);
       }
@@ -199,13 +212,11 @@ export function SongEditor() {
     setLoadedEdit(true);
   }, [apiEnabled, applyLoadedSong, communityId, editId, editingUserId, communityItem]);
 
-  useEffect(() => {
-    if ((editId !== null || communityId !== null) && title.trim() !== "") {
-      document.title = `编辑「${title.trim()}」 · 布谷琴谱`;
-    } else {
-      document.title = "自己写谱 · 布谷琴谱";
-    }
-  }, [communityId, editId, title]);
+  usePageTitle(
+    (editId !== null || communityId !== null) && title.trim() !== ""
+      ? t("editor.editing", { title: title.trim() })
+      : t("editor.pageTitle"),
+  );
 
   function changeKeyLabel(next: KeyLabel) {
     setKeyLabel(next);
@@ -291,13 +302,13 @@ export function SongEditor() {
     try {
       const parsed = parseSheet(normalizedSheet);
       if (parsed.notes.length === 0) {
-        return { sheet: null, error: "谱面里还没有音符，请至少添加一个音（A–L / 1–7）" };
+        return { sheet: null, error: t("editor.empty") };
       }
       return { sheet: parsed, error: null };
     } catch (parseError) {
-      return { sheet: null, error: (parseError as Error).message };
+      return { sheet: null, error: errorMessage(parseError as Error, language) };
     }
-  }, [normalizedSheet]);
+  }, [normalizedSheet, t, language]);
 
   const parsedBpm = Number.parseInt(bpmText, 10);
   const previewBpm = Number.isInteger(parsedBpm) && parsedBpm > 0 ? parsedBpm : 100;
@@ -323,7 +334,7 @@ export function SongEditor() {
       const saved = saveLocalSong(buildRecord(), editId ?? undefined);
       router.push(`/song?id=${saved.id}`);
     } catch (saveError) {
-      setSubmitError((saveError as Error).message);
+      setSubmitError(saveError as Error);
     }
   }
 
@@ -334,7 +345,7 @@ export function SongEditor() {
       setSubmitError(null);
       setCopiedJson(true);
     } catch (validateError) {
-      setSubmitError((validateError as Error).message);
+      setSubmitError(validateError as Error);
     }
   }
 
@@ -353,7 +364,7 @@ export function SongEditor() {
       }
       validatedSong = validateSubmissionSong(record);
     } catch (validateError) {
-      setSubmitError((validateError as Error).message);
+      setSubmitError(validateError as Error);
       return;
     }
 
@@ -375,7 +386,7 @@ export function SongEditor() {
       });
       receiptDialogRef.current?.showModal();
     } catch (error) {
-      setSubmitError((error as Error).message);
+      setSubmitError(error as Error);
     } finally {
       setTurnstileToken(undefined);
       setShowVerification(false);
@@ -387,16 +398,14 @@ export function SongEditor() {
   if (isCommunityEdit && apiEnabled && currentUser === null) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-16 text-center">
-        <h1 className="text-2xl font-black">请先登录创作者账号</h1>
-        <p className="mt-2 font-semibold text-ink/55">
-          {authError ?? "登录后才能加载并修订你名下已投稿的谱面。"}
-        </p>
+        <h1 className="text-2xl font-black">{t("editor.login")}</h1>
+        <p className="mt-2 font-semibold text-ink/55">{authError ?? t("editor.loginHint")}</p>
         <div className="mt-6 flex justify-center gap-3">
           <button type="button" onClick={() => setLoginOpen(true)} className={PRIMARY_BUTTON}>
-            登录 / 注册
+            {t("editor.loginButton")}
           </button>
           <Link href="/" className={BACK_LINK_CLASS}>
-            ← 回到曲库
+            {t("site.goBack")}
           </Link>
         </div>
         {loginOpen && <AuthDialog onClose={() => setLoginOpen(false)} />}
@@ -406,21 +415,21 @@ export function SongEditor() {
 
   if (!loadedEdit) return null;
 
-  if (missingEdit) {
+  if (missingReason !== null) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-16 text-center">
         <h1 className="text-2xl font-black">
-          {isCommunityEdit ? "无法加载这份投稿谱面" : "找不到这份本机谱面"}
+          {isCommunityEdit ? t("editor.missing") : t("editor.localMissing")}
         </h1>
         <p className="mt-2 font-semibold text-ink/55">
-          {missingReason ?? "它可能已被删除，或者保存在另一台设备的浏览器里。"}
+          {missingReason instanceof Error ? missingReason.message : t(missingReason)}
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Link href="/create" className={BACK_LINK_CLASS}>
-            新建一份谱面
+            {t("editor.new")}
           </Link>
           <Link href="/" className={BACK_LINK_CLASS}>
-            ← 回到曲库
+            {t("site.goBack")}
           </Link>
         </div>
       </main>
@@ -441,40 +450,42 @@ export function SongEditor() {
           className={BACK_LINK_CLASS}
         >
           {editId !== null || (communityId !== null && communityItem?.song !== null)
-            ? "← 返回谱面"
-            : "← 曲库"}
+            ? t("site.backSong")
+            : t("site.back")}
         </Link>
         <Link href="/import" className={BACK_LINK_CLASS}>
-          用 AI 生成谱面 →
+          {t("editor.ai")}
         </Link>
       </div>
 
       <header className="mb-5">
         <h1 className="text-3xl font-black sm:text-4xl">
-          {isCommunityEdit ? "修订投稿谱面" : editId !== null ? "编辑谱面" : "自己写谱"}
+          {isCommunityEdit
+            ? t("editor.revision")
+            : editId !== null
+              ? t("editor.edit")
+              : t("site.create")}
         </h1>
         <p className="mt-1 font-semibold text-ink/55">
-          {isCommunityEdit
-            ? "修改提交后将重新进入审核队列；审核通过前，线上已发布的旧版本会继续正常展示"
-            : "点下方音符按钮可边听竖笛音边录入，也可以直接手敲字母；支持保存到本机或登录账号投稿到公共曲库"}
+          {isCommunityEdit ? t("editor.revisionHint") : t("editor.intro")}
         </p>
         {isCommunityEdit && communityItem?.latest_submission?.status === "rejected" && (
           <p className="mt-2 rounded-2xl bg-[#ffe7ef] px-4 py-2 text-xs font-bold text-[#c0446b]">
-            上次审核未通过
+            {t("editor.rejected")}
             {communityItem.latest_submission.review_note
               ? `：${communityItem.latest_submission.review_note}`
               : ""}
-            ，修改后提交将重新进入审核。
+            {t("editor.resubmit")}
           </p>
         )}
       </header>
 
       <section className={CARD_CLASS}>
-        <h2 className="mb-3 text-base font-black">基本信息</h2>
+        <h2 className="mb-3 text-base font-black">{t("editor.info")}</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="song-title" className="mb-1.5 block text-xs font-black text-ink/65">
-              曲名 *
+              {t("editor.title")}
             </label>
             <input
               id="song-title"
@@ -484,13 +495,13 @@ export function SongEditor() {
                 setTitle(event.target.value);
                 setSubmitError(null);
               }}
-              placeholder="例如：小星星"
+              placeholder={t("editor.titleHint")}
               className={INPUT_CLASS}
             />
           </div>
           <div>
             <label htmlFor="song-bpm" className="mb-1.5 block text-xs font-black text-ink/65">
-              速度（BPM）*
+              {t("editor.bpm")}
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -527,13 +538,13 @@ export function SongEditor() {
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <span className="text-xs font-black text-ink/65">难度（可选）</span>
+          <span className="text-xs font-black text-ink/65">{t("editor.difficulty")}</span>
           <div className="flex items-center gap-1">
             {([1, 2, 3] as const).map((level) => (
               <button
                 key={level}
                 type="button"
-                aria-label={`难度 ${level} 星`}
+                aria-label={t("sheet.level", { level })}
                 aria-pressed={difficulty === level}
                 onClick={() => setDifficulty((prev) => (prev === level ? null : level))}
                 className="rounded-lg p-1 transition hover:bg-white/80"
@@ -543,7 +554,11 @@ export function SongEditor() {
             ))}
             {difficulty !== null && (
               <span className="ml-1 text-xs font-bold text-ink/50">
-                {difficulty === 1 ? "简单" : difficulty === 2 ? "中等" : "较难"}
+                {difficulty === 1
+                  ? t("editor.easy")
+                  : difficulty === 2
+                    ? t("editor.medium")
+                    : t("editor.hard")}
               </span>
             )}
           </div>
@@ -555,71 +570,71 @@ export function SongEditor() {
           className="mt-4 rounded-2xl bg-cream/70 p-3"
         >
           <summary className="cursor-pointer select-none text-xs font-black text-ink/65">
-            更多信息（出处、整理者、主页链接、标签，均可选）
+            {t("editor.more")}
           </summary>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="song-subtitle" className="mb-1 block text-xs font-bold text-ink/60">
-                副标题 / 出处
+                {t("editor.subtitle")}
               </label>
               <input
                 id="song-subtitle"
                 type="text"
                 value={subtitle}
                 onChange={(event) => setSubtitle(event.target.value)}
-                placeholder="例如：法国民谣 / 《某动漫》插曲"
+                placeholder={t("editor.subtitleHint")}
                 className={INPUT_CLASS}
               />
             </div>
             <div>
               <label htmlFor="song-tags" className="mb-1 block text-xs font-bold text-ink/60">
-                标签（用逗号或空格分隔）
+                {t("editor.tags")}
               </label>
               <input
                 id="song-tags"
                 type="text"
                 value={tagsText}
                 onChange={(event) => setTagsText(event.target.value)}
-                placeholder="例如：民谣, 治愈"
+                placeholder={t("editor.tagsHint")}
                 className={INPUT_CLASS}
               />
             </div>
             <div>
               <label htmlFor="song-author" className="mb-1 block text-xs font-bold text-ink/60">
-                整理者昵称
+                {t("editor.author")}
               </label>
               <input
                 id="song-author"
                 type="text"
                 value={author}
                 onChange={(event) => setAuthor(event.target.value)}
-                placeholder="投稿收录后会展示你的署名"
+                placeholder={t("editor.authorHint")}
                 className={INPUT_CLASS}
               />
             </div>
             <div>
               <label htmlFor="song-author-url" className="mb-1 block text-xs font-bold text-ink/60">
-                个人主页链接（需先填昵称）
+                {t("editor.link")}
               </label>
               <input
                 id="song-author-url"
                 type="url"
                 value={authorUrl}
                 onChange={(event) => setAuthorUrl(event.target.value)}
-                placeholder="https://github.com/... 或 B 站主页"
+                placeholder={t("editor.linkHint")}
                 className={INPUT_CLASS}
               />
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="song-notes" className="mb-1 block text-xs font-bold text-ink/60">
-                改编说明 / 备注（可选）
+                {t("editor.notes")}
               </label>
               <input
                 id="song-notes"
                 type="text"
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
-                placeholder="例如：参考的简谱出处、移调或演奏提醒"
+                placeholder={t("editor.notesHint")}
                 className={INPUT_CLASS}
               />
             </div>
@@ -630,7 +645,7 @@ export function SongEditor() {
       <section className={CARD_CLASS}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-black">编写谱面 *</h2>
+            <h2 className="text-base font-black">{t("editor.sheet")}</h2>
             <button
               type="button"
               aria-expanded={guideOpen}
@@ -641,7 +656,7 @@ export function SongEditor() {
                   : "bg-cream text-[#d46f38] ring-1 ring-peach/40 hover:bg-white"
               }`}
             >
-              {guideOpen ? "收起写谱说明" : "? 怎么写谱"}
+              {guideOpen ? t("editor.hide") : t("editor.help")}
             </button>
           </div>
           <div className="flex items-center gap-1 rounded-full bg-cream/90 p-1">
@@ -688,31 +703,31 @@ export function SongEditor() {
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              title="把上一个音再延长 1 拍（连写多个可延长多拍）"
+              title={t("editor.holdHint")}
               onClick={() => handleInsertSymbol("-")}
               className={TOOL_BUTTON_CLASS}
             >
-              — 延音
+              {t("editor.hold")}
             </button>
             <button
               type="button"
-              title="停顿 1 拍不发声"
+              title={t("editor.restHint")}
               onClick={() => handleInsertSymbol("0")}
               className={TOOL_BUTTON_CLASS}
             >
-              ○ 休止
+              {t("editor.rest")}
             </button>
             <button
               type="button"
-              title="分隔小节（通常每 4 拍或 3 拍放一个）"
+              title={t("editor.barHint")}
               onClick={handleInsertBar}
               className={TOOL_BUTTON_CLASS}
             >
-              | 小节线
+              {t("editor.bar")}
             </button>
             <button
               type="button"
-              title="把多个音放进方括号里平分 1 拍，例如两个半拍"
+              title={t("editor.groupHint")}
               onClick={handleInsertBracket}
               className={
                 insideBracket
@@ -720,13 +735,13 @@ export function SongEditor() {
                   : TOOL_BUTTON_CLASS
               }
             >
-              {insideBracket ? "退出半拍 ]" : "[ ] 半拍分组"}
+              {insideBracket ? t("editor.endGroup") : t("editor.group")}
             </button>
             <button type="button" onClick={handleInsertNewLine} className={TOOL_BUTTON_CLASS}>
-              ↵ 换行
+              {t("editor.newline")}
             </button>
             <button type="button" onClick={handleDeleteBackward} className={TOOL_BUTTON_CLASS}>
-              ⌫ 退格
+              {t("editor.backspace")}
             </button>
             {sheetText.trim() === "" && (
               <button
@@ -737,14 +752,12 @@ export function SongEditor() {
                 }}
                 className="ml-auto rounded-xl bg-white/75 px-3 py-2 text-xs font-bold text-ink/60 ring-1 ring-white transition hover:bg-white hover:text-ink"
               >
-                填入示例
+                {t("editor.sample")}
               </button>
             )}
           </div>
           {insideBracket && (
-            <p className="mt-2 text-xs font-bold text-[#d46f38]">
-              正在半拍分组 […] 内：继续点音符将紧密拼在同一拍里，点「退出半拍 ]」或「| 小节线」结束
-            </p>
+            <p className="mt-2 text-xs font-bold text-[#d46f38]">{t("editor.grouping")}</p>
           )}
         </div>
 
@@ -766,7 +779,7 @@ export function SongEditor() {
           onKeyUp={syncSelectionFromTextarea}
           placeholder={convertSheetDisplay(SAMPLE_SHEET, keyLabel)}
           spellCheck={false}
-          aria-label="谱面文本输入框"
+          aria-label={t("editor.input")}
           className="h-44 w-full rounded-2xl bg-white p-3.5 font-mono text-sm leading-relaxed text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach"
         />
 
@@ -779,18 +792,21 @@ export function SongEditor() {
 
       <section className={CARD_CLASS}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-black">实时预览与试听</h2>
+          <h2 className="text-base font-black">{t("editor.preview")}</h2>
           {parsedPreview.sheet !== null && (
             <span className="text-xs font-bold text-ink/50">
-              {parsedPreview.sheet.bars.length} 小节 · {parsedPreview.sheet.notes.length} 个音 · 约{" "}
-              {((parsedPreview.sheet.totalBeats * 60) / previewBpm).toFixed(1)} 秒
+              {t("sheet.barCount", { count: parsedPreview.sheet.bars.length })} ·{" "}
+              {t("sheet.noteCount", { count: parsedPreview.sheet.notes.length })} ·{" "}
+              {t("editor.duration", {
+                seconds: ((parsedPreview.sheet.totalBeats * 60) / previewBpm).toFixed(1),
+              })}
             </span>
           )}
         </div>
 
         {parsedPreview.sheet === null ? (
           <p className="rounded-2xl bg-cream/70 p-6 text-center text-sm font-semibold text-ink/50">
-            在上方录入几个音符后，这里会实时渲染谱面并支持一键试听
+            {t("editor.enter")}
           </p>
         ) : (
           <EditorPreviewPlayer
@@ -804,14 +820,14 @@ export function SongEditor() {
 
       {showVerification && (
         <div className="mb-3">
-          <p className="text-sm font-bold text-ink/70">完成人机验证后，请再次点击提交。</p>
+          <p className="text-sm font-bold text-ink/70">{t("editor.verify")}</p>
           <TurnstileWidget onTokenChange={setTurnstileToken} />
         </div>
       )}
 
       {submitError !== null && (
         <p className="mb-4 rounded-2xl bg-[#ffe7ef] px-4 py-2.5 text-sm font-bold text-[#c0446b]">
-          {submitError}
+          {errorMessage(submitError, language)}
         </p>
       )}
 
@@ -829,7 +845,7 @@ export function SongEditor() {
             }
             className={PRIMARY_BUTTON}
           >
-            {submittingCommunity ? "提交中…" : "提交修订审核"}
+            {submittingCommunity ? t("editor.submitting") : t("editor.submitRevision")}
           </button>
         ) : (
           <>
@@ -839,7 +855,7 @@ export function SongEditor() {
               disabled={title.trim() === "" || sheetText.trim() === ""}
               className={PRIMARY_BUTTON}
             >
-              {editId !== null ? "保存修改并打开" : "保存到本机并打开"}
+              {editId !== null ? t("editor.save") : t("editor.saveNew")}
             </button>
             {apiEnabled && (
               <button
@@ -855,10 +871,10 @@ export function SongEditor() {
                 className="rounded-full bg-[#2f9e66] px-6 py-2.5 font-black text-white shadow-[0_4px_0_#22794d] transition active:translate-y-0.5 active:shadow-[0_2px_0_#22794d] disabled:opacity-50"
               >
                 {submittingCommunity
-                  ? "投稿中…"
+                  ? t("editor.sending")
                   : currentUser !== null
-                    ? "投稿到公共曲库"
-                    : "登录并投稿到公共曲库"}
+                    ? t("editor.submit")
+                    : t("editor.signIn")}
               </button>
             )}
           </>
@@ -869,7 +885,7 @@ export function SongEditor() {
           disabled={title.trim() === "" || sheetText.trim() === ""}
           className={SECONDARY_BUTTON}
         >
-          {copiedJson ? "已复制 JSON ✓" : "复制 JSON"}
+          {copiedJson ? t("editor.copied") : t("editor.copy")}
         </button>
         {sheetText.trim() !== "" && (
           <button
@@ -877,25 +893,22 @@ export function SongEditor() {
             onClick={() => applyEdit({ text: "", cursor: 0 })}
             className="ml-auto text-xs font-bold text-ink/45 transition hover:text-ink"
           >
-            清空谱面
+            {t("editor.clear")}
           </button>
         )}
       </div>
 
       {loginOpen && (
-        <AuthDialog
-          onClose={() => setLoginOpen(false)}
-          description="登录后请再次点击投稿。已填写的谱面内容会保留。"
-        />
+        <AuthDialog onClose={() => setLoginOpen(false)} description={t("editor.afterLogin")} />
       )}
 
       <Dialog ref={receiptDialogRef}>
         <h3 className="text-xl font-black">
-          {submittedReceipt?.mode === "update" ? "修订已提交审核" : "投稿已提交审核"}
+          {submittedReceipt?.mode === "update" ? t("editor.revised") : t("editor.submitted")}
         </h3>
         <p className="mt-2 text-sm font-semibold text-ink/65 wrap-anywhere">
-          《{submittedReceipt?.title}》已进入审核队列。你可以在「我的投稿」查看进度。
-          审核通过后，曲库更新可能需要 {PUBLIC_CACHE_MINUTES} 分钟。
+          {submittedReceipt &&
+            t("editor.receipt", { title: submittedReceipt.title, minutes: PUBLIC_CACHE_MINUTES })}
         </p>
         <div className="mt-5 flex justify-center gap-2">
           <button
@@ -906,7 +919,7 @@ export function SongEditor() {
             }}
             className="rounded-full bg-peach px-5 py-2 text-xs font-black text-white shadow-[0_3px_0_#e07f4a]"
           >
-            查看我的投稿
+            {t("editor.view")}
           </button>
         </div>
       </Dialog>
@@ -916,40 +929,42 @@ export function SongEditor() {
 
 /** 写谱速查说明：按当前 ASD / 123 模式动态展示例子，方便新手边看边写。 */
 function NotationQuickGuide({ keyLabel }: { keyLabel: KeyLabel }) {
+  const { t } = useTranslation();
   const fmt = (raw: string) => convertSheetDisplay(raw, keyLabel);
   const items = [
     {
-      name: "1 拍音符",
+      name: t("editor.beat"),
       code: fmt("A A J J"),
-      desc: "用空格隔开的每一块占 1 拍，支持直接输入字母 A–L 或数字 1–7。",
+      desc: t("editor.beatHint"),
     },
     {
-      name: "延音 -",
-      code: `${fmt("J -")}（2 拍） / ${fmt("J - - -")}（4 拍）`,
-      desc: "接在音后面，每加一个 - 就把上一个音多按住 1 拍。",
+      name: t("editor.sustain"),
+      code: t("editor.holdExample", { short: fmt("J -"), long: fmt("J - - -") }),
+      desc: t("editor.sustainHint"),
     },
     {
-      name: "休止 0",
-      code: "0（停 1 拍） / 0 -（停 2 拍）",
-      desc: "这一拍不发声留白；0 后面接 - 会延长休止。",
+      name: t("editor.silence"),
+      code: t("editor.restExample"),
+      desc: t("editor.silenceHint"),
     },
     {
-      name: "半拍分组 [ ]",
-      code: `${fmt("[AS]")}（两个半拍） / ${fmt("D [-S]")}（附点 1.5+0.5 拍）`,
-      desc: "方括号里的记号平分 1 拍（括号内不加空格）。点「[ ] 半拍分组」后直接连点音符，写完点「退出半拍 ]」即可。",
+      name: t("editor.split"),
+      code: t("editor.example", { halves: fmt("[AS]"), dotted: fmt("D [-S]") }),
+      desc: t("editor.splitHint"),
     },
     {
-      name: "小节线 |",
+      name: t("editor.divider"),
       code: fmt("A A J J | K K J - |"),
-      desc: "用来划分小节，常见 4/4 拍每小节写 4 拍，三拍子（3/4 拍）每小节写 3 拍。",
+      desc: t("editor.dividerHint"),
     },
   ];
 
   return (
     <div className="mb-3 rounded-2xl bg-white/85 p-3.5 ring-1 ring-[#f0d9c8]">
       <p className="mb-2.5 text-xs font-bold text-ink/65">
-        核心规则：<strong className="font-black text-ink">空格隔开的每一块占 1 拍</strong>
-        ，下面这些例子可以直接照着点按或手敲：
+        {t("editor.rule")}
+        <strong className="font-black text-ink">{t("editor.oneBeat")}</strong>
+        {t("editor.try")}
       </p>
       <div className="grid gap-2 sm:grid-cols-2">
         {items.map((item) => (
@@ -1036,6 +1051,7 @@ function EditorPreviewPlayerInner({
   onClearBarRange: () => void;
   keyLabel: KeyLabel;
 }) {
+  const { t } = useTranslation();
   const preview = usePreview(slice, bpm, loop);
   const hasNotes = slice.notes.length > 0;
 
@@ -1044,7 +1060,7 @@ function EditorPreviewPlayerInner({
       <div className="mb-3 flex flex-wrap items-center gap-3">
         {preview.playing ? (
           <button type="button" onClick={preview.stop} className={SECONDARY_BUTTON}>
-            ■ 停止试听
+            {t("player.stopPreview")}
           </button>
         ) : (
           <button
@@ -1053,7 +1069,7 @@ function EditorPreviewPlayerInner({
             onClick={preview.start}
             className={PRIMARY_BUTTON}
           >
-            ▶ 试听当前谱面
+            {t("editor.play")}
           </button>
         )}
         <label className={`flex items-center gap-2 ${preview.playing ? "opacity-50" : ""}`}>
@@ -1064,22 +1080,22 @@ function EditorPreviewPlayerInner({
             onChange={(event) => onLoopChange(event.target.checked)}
             className="size-4 accent-peach"
           />
-          <span className="text-sm font-bold">循环试听</span>
+          <span className="text-sm font-bold">{t("editor.loop")}</span>
         </label>
         {barRange !== null && (
           <div className="flex items-center gap-2 text-xs font-bold">
             <span className="rounded-full bg-peach/15 px-3 py-1 font-black text-[#d46f38]">
-              试听区间：
+              {t("editor.range")}
               {barRange[0] === barRange[1]
-                ? `第 ${barRange[0] + 1} 小节`
-                : `第 ${barRange[0] + 1}–${barRange[1] + 1} 小节`}
+                ? t("player.bar", { start: barRange[0] + 1 })
+                : t("player.bars", { start: barRange[0] + 1, end: barRange[1] + 1 })}
             </span>
             <button
               type="button"
               onClick={onClearBarRange}
               className="rounded-full bg-white px-2.5 py-1 font-black text-ink/70 ring-1 ring-[#f0d9c8] hover:bg-cream"
             >
-              全曲
+              {t("player.whole")}
             </button>
           </div>
         )}

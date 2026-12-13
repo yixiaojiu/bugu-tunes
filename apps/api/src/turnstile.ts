@@ -1,9 +1,9 @@
+import type { LocalizedText } from "@bugu-tunes/shared";
+import { messages } from "./messages";
+
 const TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
-export interface TurnstileVerificationResult {
-  ok: boolean;
-  error?: string;
-}
+export type TurnstileVerificationResult = { ok: true } | { ok: false; error: LocalizedText };
 
 /**
  * 校验 Cloudflare Turnstile 令牌。
@@ -19,7 +19,7 @@ export async function verifyTurnstileToken(
     return { ok: true };
   }
   if (token === undefined || token.trim() === "") {
-    return { ok: false, error: "请先完成人机验证再提交" };
+    return { ok: false, error: messages.verify };
   }
 
   const form = new URLSearchParams();
@@ -35,12 +35,12 @@ export async function verifyTurnstileToken(
     body: form.toString(),
   });
   if (!response.ok) {
-    return { ok: false, error: "人机验证服务暂时不可用，请稍后重试" };
+    return { ok: false, error: messages.unavailable };
   }
 
   const data = (await response.json()) as { success?: boolean };
   if (data.success !== true) {
-    return { ok: false, error: "人机验证未通过，请刷新后重试" };
+    return { ok: false, error: messages.failed };
   }
   return { ok: true };
 }

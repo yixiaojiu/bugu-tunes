@@ -140,3 +140,9 @@ describe("曲库搜索", () => {
     expect(searchSongs(songs, "   ", { instrument: "recorder" })).toEqual(songs);
   });
 });
+
+it("切换界面语言不影响中英日难度与乐器关键词搜索", () => {
+  for (const query of ["竖笛 入门", "Recorder Easy", "リコーダー 入門"]) {
+    expect(searchSongs(songs, query, {}).map((song) => song.id)).toEqual(["3"]);
+  }
+});

@@ -1,3 +1,4 @@
+import { errorMessage, ValidationError } from "./language";
 import {
   INSTRUMENTS,
   type InstrumentId,
@@ -38,26 +39,46 @@ function isOmitted(value: unknown) {
 export function validateSongRecord(record: Record<string, unknown>): Omit<Song, "id"> {
   for (const field of Object.keys(record)) {
     if (!ALLOWED_SONG_FIELDS.has(field)) {
-      throw new Error(`多出了字段「${field}」`);
+      throw new ValidationError({
+        "zh-CN": `多出了字段「${field}」`,
+        en: `Unknown field “${field}”.`,
+        ja: `「${field}」は未対応の項目です。`,
+      });
     }
   }
 
   for (const field of ["title", "sheet"]) {
     const value = record[field];
     if (typeof value !== "string" || value.trim() === "") {
-      throw new Error(`字段「${field}」必填，需要是非空字符串`);
+      throw new ValidationError({
+        "zh-CN": `字段「${field}」必填，需要是非空字符串`,
+        en: `“${field}” is required and must be a nonempty string.`,
+        ja: `「${field}」には空でない文字列を入力してください。`,
+      });
     }
   }
   if (!Number.isInteger(record.bpm) || (record.bpm as number) <= 0) {
-    throw new Error("字段「bpm」必填，需要是正整数");
+    throw new ValidationError({
+      "zh-CN": "字段「bpm」必填，需要是正整数",
+      en: "“bpm” must be a positive integer.",
+      ja: "「bpm」には正の整数を入力してください。",
+    });
   }
   const rawSheet = (record.sheet as string).trim();
   try {
     if (parseSheet(rawSheet).notes.length === 0) {
-      throw new Error("谱面里没有任何音");
+      throw new ValidationError({
+        "zh-CN": "谱面里没有任何音",
+        en: "The score contains no notes.",
+        ja: "楽譜に音符がありません。",
+      });
     }
   } catch (error) {
-    throw new Error(`字段「sheet」有误：${(error as Error).message}`);
+    throw new ValidationError({
+      "zh-CN": `字段「sheet」有误：${errorMessage(error as Error, "zh-CN")}`,
+      en: `Invalid “sheet” field. ${errorMessage(error as Error, "en")}`,
+      ja: `「sheet」の内容に誤りがあります。${errorMessage(error as Error, "ja")}`,
+    });
   }
   const sheet = normalizeSheetToLetters(rawSheet);
 
@@ -73,7 +94,11 @@ export function validateSongRecord(record: Record<string, unknown>): Omit<Song, 
       typeof instrument !== "string" ||
       !INSTRUMENTS.includes(instrument.trim() as InstrumentId)
     ) {
-      throw new Error(`字段「instrument」暂仅支持：${INSTRUMENTS.join("、")}`);
+      throw new ValidationError({
+        "zh-CN": `字段「instrument」暂仅支持：${INSTRUMENTS.join("、")}`,
+        en: `Supported instruments for “instrument” · ${INSTRUMENTS.join("、")}`,
+        ja: `「instrument」で使用できる楽器は ${INSTRUMENTS.join("、")} です。`,
+      });
     }
     song.instrument = instrument.trim() as InstrumentId;
   }
@@ -84,21 +109,37 @@ export function validateSongRecord(record: Record<string, unknown>): Omit<Song, 
       continue;
     }
     if (typeof value !== "string") {
-      throw new Error(`字段「${field}」需要是字符串`);
+      throw new ValidationError({
+        "zh-CN": `字段「${field}」需要是字符串`,
+        en: `“${field}” must be a string.`,
+        ja: `「${field}」は文字列で入力してください。`,
+      });
     }
     song[field] = value.trim();
   }
   if (!isOmitted(record.author_url)) {
     const authorUrl = record.author_url;
     if (typeof authorUrl !== "string") {
-      throw new Error("字段「author_url」需要是字符串");
+      throw new ValidationError({
+        "zh-CN": "字段「author_url」需要是字符串",
+        en: "“author_url” must be a string.",
+        ja: "「author_url」は文字列で入力してください。",
+      });
     }
     const trimmedUrl = authorUrl.trim();
     if (!isHttpUrl(trimmedUrl)) {
-      throw new Error("字段「author_url」需要是 http:// 或 https:// 开头的合法链接");
+      throw new ValidationError({
+        "zh-CN": "字段「author_url」需要是 http:// 或 https:// 开头的合法链接",
+        en: "Enter a valid http:// or https:// link for “author_url”.",
+        ja: "「author_url」は http:// または https:// で始まる有効なURLを指定してください。",
+      });
     }
     if (song.author === undefined) {
-      throw new Error("填写「author_url」时需要同时填写「author」");
+      throw new ValidationError({
+        "zh-CN": "填写「author_url」时需要同时填写「author」",
+        en: "Include “author” when specifying “author_url”.",
+        ja: "「author_url」を指定する場合は「author」も入力してください。",
+      });
     }
     song.author_url = trimmedUrl;
   }
@@ -107,13 +148,21 @@ export function validateSongRecord(record: Record<string, unknown>): Omit<Song, 
       !Array.isArray(record.tags) ||
       !record.tags.every((tag) => typeof tag === "string" && tag.trim() !== "")
     ) {
-      throw new Error("字段「tags」需要是由非空字符串组成的数组");
+      throw new ValidationError({
+        "zh-CN": "字段「tags」需要是由非空字符串组成的数组",
+        en: "“tags” must be an array of nonempty strings.",
+        ja: "「tags」は空でない文字列の配列にしてください。",
+      });
     }
     song.tags = record.tags.map((tag) => tag.trim());
   }
   if (!isOmitted(record.difficulty)) {
     if (record.difficulty !== 1 && record.difficulty !== 2 && record.difficulty !== 3) {
-      throw new Error("字段「difficulty」只能是 1、2、3");
+      throw new ValidationError({
+        "zh-CN": "字段「difficulty」只能是 1、2、3",
+        en: "“difficulty” must be 1, 2 or 3.",
+        ja: "「difficulty」は1、2、3のいずれかにしてください。",
+      });
     }
     song.difficulty = record.difficulty;
   }
@@ -130,10 +179,18 @@ export function parseSongJson(text: string): Omit<Song, "id"> {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error("不是合法的 JSON，请只粘贴 AI 给出的那段 JSON");
+    throw new ValidationError({
+      "zh-CN": "不是合法的 JSON，请只粘贴 AI 给出的那段 JSON",
+      en: "Invalid JSON. Paste only the JSON provided by the AI.",
+      ja: "JSONの形式が正しくありません。AIが返したJSONだけを貼り付けてください。",
+    });
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    throw new Error("需要一个 JSON 对象，一次导入一首");
+    throw new ValidationError({
+      "zh-CN": "需要一个 JSON 对象，一次导入一首",
+      en: "Import one song at a time as a single JSON object.",
+      ja: "1曲ずつ、JSONオブジェクトを1つだけ貼り付けてください。",
+    });
   }
   return validateSongRecord(data as Record<string, unknown>);
 }
@@ -149,5 +206,9 @@ export function generateSongId(existingIds: ReadonlySet<string> = new Set()): st
       return id;
     }
   }
-  throw new Error("生成谱面 ID 失败，请重试");
+  throw new ValidationError({
+    "zh-CN": "生成谱面 ID 失败，请重试",
+    en: "Could not generate a score ID. Please try again.",
+    ja: "楽譜IDを生成できませんでした。もう一度お試しください。",
+  });
 }

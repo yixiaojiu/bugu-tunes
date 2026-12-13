@@ -1,3 +1,4 @@
+import type { LocalizedText } from "@bugu-tunes/shared";
 import {
   type AdminSubmissionItem,
   type AuthUser,
@@ -13,6 +14,7 @@ import {
   type UserRole,
 } from "@bugu-tunes/shared";
 import { generateSubmissionId, generateUserId } from "./crypto";
+import { messages } from "./messages";
 
 interface UserRow {
   id: string;
@@ -385,16 +387,16 @@ export class CommunityRepository {
     maxPending: number | null;
   }): Promise<
     | { ok: true; submission: SubmissionRecord; enteredPending: boolean }
-    | { ok: false; status: 403 | 404 | 409 | 429; error: string }
+    | { ok: false; status: 403 | 404 | 409 | 429; error: LocalizedText }
   > {
     const { ownerUserId, payload, now, maxPending } = params;
     if (params.songId !== null) {
       const owner = await this.findSongOwner(params.songId);
       if (owner === null) {
-        return { ok: false, status: 404, error: "找不到对应的投稿谱面" };
+        return { ok: false, status: 404, error: messages.submission };
       }
       if (owner !== ownerUserId) {
-        return { ok: false, status: 403, error: "你只能修改自己投稿的谱面" };
+        return { ok: false, status: 403, error: messages.edit };
       }
     }
 
@@ -457,12 +459,16 @@ export class CommunityRepository {
         .bind(songId)
         .first())
     ) {
-      return { ok: false, status: 409, error: "这份谱面已下架，如需重新发布请新建投稿" };
+      return { ok: false, status: 409, error: messages.deleted };
     }
     return {
       ok: false,
       status: 429,
-      error: `待审核投稿已达上限（最多同时 ${maxPending} 条），请等待审核完成或撤回旧投稿后再提交`,
+      error: {
+        "zh-CN": `待审核投稿已达上限（最多同时 ${maxPending} 条），请等待审核完成或撤回旧投稿后再提交`,
+        en: `You can have up to ${maxPending} pending submissions. Wait for a review or withdraw an earlier submission.`,
+        ja: `審査待ちは最大${maxPending}件です。審査が終わるまで待つか、以前の投稿を取り消してください。`,
+      },
     };
   }
 
@@ -470,14 +476,16 @@ export class CommunityRepository {
     songId: string;
     ownerUserId: string;
     now: string;
-  }): Promise<{ ok: true; unpublished: boolean } | { ok: false; status: 403 | 404; error: string }> {
+  }): Promise<
+    { ok: true; unpublished: boolean } | { ok: false; status: 403 | 404; error: LocalizedText }
+  > {
     const { songId, ownerUserId, now } = params;
     const owner = await this.findSongOwner(songId);
     if (owner === null) {
-      return { ok: false, status: 404, error: "找不到对应的投稿谱面" };
+      return { ok: false, status: 404, error: messages.submission };
     }
     if (owner !== ownerUserId) {
-      return { ok: false, status: 403, error: "你只能下架自己投稿的谱面" };
+      return { ok: false, status: 403, error: messages.remove };
     }
 
     const [unpublished] = await this.db.batch([
@@ -537,7 +545,7 @@ export class CommunityRepository {
     now: string;
   }): Promise<
     | { ok: true; submission: SubmissionRecord; song: CommunitySong | null }
-    | { ok: false; status: 409; error: string }
+    | { ok: false; status: 409; error: LocalizedText }
   > {
     const { submissionId, decision, reviewNote, now } = params;
     let row: SubmissionRow | undefined | null;
@@ -580,7 +588,7 @@ export class CommunityRepository {
       row = reviewed.results[0];
     }
     if (!row) {
-      return { ok: false, status: 409, error: "投稿已修改、撤回或处理，请刷新列表后重新审核" };
+      return { ok: false, status: 409, error: messages.changed };
     }
     const song = await this.findPublishedSong(row.song_id);
     return { ok: true, submission: rowToSubmission(row), song };

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Dialog } from "@/components/dialog";
 import { deleteImportedSong } from "@/features/import/imported-songs";
 import type { Song } from "@/features/sheet/notation";
@@ -18,6 +19,7 @@ export function DeleteImportedSongButton({
   song: Song;
   onDeleted: (remainingSongs: Song[]) => void;
 }) {
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   return (
@@ -38,16 +40,14 @@ export function DeleteImportedSongButton({
         >
           <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.8v4M9.2 6.8v4" />
         </svg>
-        删除
+        {t("local.delete")}
       </button>
       <Dialog ref={dialogRef}>
-        <h2 className="text-xl font-black">要删除「{song.title}」吗？</h2>
-        <p className="mt-2 text-sm font-semibold text-ink/60">
-          这份谱面只保存在这台设备上，删除后找不回来，不过可以用原来的 JSON 重新导入。
-        </p>
+        <h2 className="text-xl font-black">{t("local.confirm", { title: song.title })}</h2>
+        <p className="mt-2 text-sm font-semibold text-ink/60">{t("local.warning")}</p>
         <div className="mt-5 flex justify-center gap-3">
           <button onClick={() => dialogRef.current!.close()} className={SECONDARY_BUTTON}>
-            再想想
+            {t("local.keep")}
           </button>
           <button
             onClick={() => {
@@ -56,7 +56,7 @@ export function DeleteImportedSongButton({
             }}
             className={DANGER_BUTTON}
           >
-            删除
+            {t("local.delete")}
           </button>
         </div>
       </Dialog>

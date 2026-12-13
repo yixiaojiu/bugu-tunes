@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { type KeyLabel, NOTE_KEYS, type NoteKey } from "@/features/sheet/notation";
 
 const NOTE_COLORS = ["#ff8fb1", "#ff9f68", "#f2b636", "#7fd6a4", "#7cc2ff", "#9b8cf0", "#e889d8"];
@@ -22,6 +23,7 @@ interface KeyPadProps {
  * 同时接收触屏点按和实体键盘 A S D F J K L，两种输入都走 onPress / onRelease。
  */
 export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = false }: KeyPadProps) {
+  const { t } = useTranslation();
   /** 用于显示按下效果。 */
   const [pressedKeys, setPressedKeys] = useState<NoteKey[]>([]);
   /**
@@ -107,7 +109,7 @@ export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = fals
             <button
               key={key}
               type="button"
-              aria-label={`${solfege}，键盘 ${key}`}
+              aria-label={t("sheet.key", { note: solfege, letter: key })}
               onPointerDown={(event) => {
                 event.preventDefault();
                 pressDown(key);

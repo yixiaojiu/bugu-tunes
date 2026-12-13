@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Dialog } from "@/components/dialog";
 import { loginAccount, registerAccount, TURNSTILE_SITE_KEY } from "./api";
 import { TurnstileWidget } from "./turnstile-widget";
@@ -23,6 +24,7 @@ export function AuthDialog({
   initialMode?: AuthMode;
   description?: string;
 }) {
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialogRef.current!.showModal();
@@ -47,7 +49,7 @@ export function AuthDialog({
     setError(null);
 
     if (TURNSTILE_SITE_KEY !== "" && !turnstileToken) {
-      setError("请先完成下方人机验证");
+      setError(t("account.verify"));
       return;
     }
 
@@ -82,7 +84,7 @@ export function AuthDialog({
             mode === "login" ? "bg-peach text-white" : "text-ink/60 hover:text-ink"
           }`}
         >
-          登录账号
+          {t("account.signInTab")}
         </button>
         <button
           type="button"
@@ -94,19 +96,19 @@ export function AuthDialog({
             mode === "register" ? "bg-peach text-white" : "text-ink/60 hover:text-ink"
           }`}
         >
-          注册新账号
+          {t("account.signUpTab")}
         </button>
       </div>
 
-      <h3 className="text-lg font-black">{mode === "login" ? "创作者登录" : "注册创作者账号"}</h3>
-      <p className="mt-1 text-xs font-semibold text-ink/60">
-        {description ?? "登录后可在任意设备管理你投稿的谱面（普通听谱练琴无需登录）"}
-      </p>
+      <h3 className="text-lg font-black">
+        {mode === "login" ? t("account.login") : t("account.register")}
+      </h3>
+      <p className="mt-1 text-xs font-semibold text-ink/60">{description ?? t("account.why")}</p>
 
       <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 space-y-2.5 text-left">
         <div>
           <label htmlFor="auth-username" className="mb-1 block text-xs font-bold text-ink/65">
-            {mode === "register" ? "用户名 *" : "用户名或邮箱"}
+            {mode === "register" ? t("account.username") : t("account.identifier")}
           </label>
           <input
             id="auth-username"
@@ -115,7 +117,7 @@ export function AuthDialog({
             value={username}
             onChange={(event) => setUsername(event.target.value)}
             placeholder={
-              mode === "register" ? "2–24 位中英文、数字或下划线" : "输入用户名或注册邮箱"
+              mode === "register" ? t("account.usernameHint") : t("account.identifierHint")
             }
             className={INPUT_CLASS}
           />
@@ -123,7 +125,7 @@ export function AuthDialog({
         {mode === "register" && (
           <div>
             <label htmlFor="auth-email" className="mb-1 block text-xs font-bold text-ink/65">
-              邮箱（选填，可用于登录，不公开）
+              {t("account.email")}
             </label>
             <input
               id="auth-email"
@@ -131,14 +133,14 @@ export function AuthDialog({
               autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              placeholder="例如：name@qq.com"
+              placeholder={t("account.emailHint")}
               className={INPUT_CLASS}
             />
           </div>
         )}
         <div>
           <label htmlFor="auth-password" className="mb-1 block text-xs font-bold text-ink/65">
-            密码 *
+            {t("account.password")}
           </label>
           <input
             id="auth-password"
@@ -146,15 +148,13 @@ export function AuthDialog({
             autoComplete={mode === "register" ? "new-password" : "current-password"}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            placeholder="至少 6 位字符"
+            placeholder={t("account.passwordHint")}
             className={INPUT_CLASS}
           />
         </div>
 
         {mode === "register" && (
-          <p className="text-xs font-semibold text-ink/65">
-            暂不支持找回密码，请妥善保存用户名和密码。
-          </p>
+          <p className="text-xs font-semibold text-ink/65">{t("account.recovery")}</p>
         )}
 
         <TurnstileWidget key={turnstileResetKey} onTokenChange={setTurnstileToken} />
@@ -167,14 +167,18 @@ export function AuthDialog({
             onClick={() => dialogRef.current?.close()}
             className="rounded-full bg-white px-4 py-2 text-xs font-black text-ink/70 ring-1 ring-[#e8d2c3]"
           >
-            取消
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
             disabled={busy || username.trim() === "" || password === ""}
             className="rounded-full bg-peach px-6 py-2 text-xs font-black text-white shadow-[0_3px_0_#e07f4a] disabled:opacity-50"
           >
-            {busy ? "处理中…" : mode === "login" ? "登录" : "注册并登录"}
+            {busy
+              ? t("common.busy")
+              : mode === "login"
+                ? t("account.signInTab")
+                : t("account.signUp")}
           </button>
         </div>
       </form>

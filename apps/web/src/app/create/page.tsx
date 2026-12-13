@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { SongEditor } from "@/features/editor/song-editor";
+import { DynamicPage } from "@/i18n/provider";
 import { OG_IMAGE_PATH } from "@/lib/site";
 
 const CREATE_TITLE = "自己写谱 · 布谷琴谱";
@@ -8,7 +8,6 @@ const CREATE_DESCRIPTION =
   "在线编写星布谷地竖笛按键谱：点按发声键盘快捷录入或手敲记号，实时预览谱面、选小节试听，保存至本机并支持投稿进官方曲库。";
 
 export const metadata: Metadata = {
-  title: CREATE_TITLE,
   description: CREATE_DESCRIPTION,
   alternates: { canonical: "/create" },
   openGraph: {
@@ -28,8 +27,8 @@ export const metadata: Metadata = {
 /** 自己写谱页：/create（新建）或 /create?id=xxx（编辑已有本机谱面）。静态导出下需包在 Suspense 里。 */
 export default function CreatePage() {
   return (
-    <Suspense>
+    <DynamicPage title={CREATE_TITLE}>
       <SongEditor />
-    </Suspense>
+    </DynamicPage>
   );
 }

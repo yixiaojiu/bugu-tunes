@@ -1,3 +1,4 @@
+import { ValidationError } from "./language";
 /** 当前支持的乐器标识，未来游戏上线新乐器时在此扩展。 */
 export const INSTRUMENTS = ["recorder"] as const;
 
@@ -183,7 +184,11 @@ export function parseSheet(sheet: string): ParsedSheet {
         } else {
           const noteKey = SYMBOL_TO_NOTE_KEY[symbol];
           if (noteKey === undefined) {
-            throw new Error(`无法识别的谱面记号「${symbol}」，出现在第 ${barIndex + 1} 小节`);
+            throw new ValidationError({
+              "zh-CN": `无法识别的谱面记号「${symbol}」，出现在第 ${barIndex + 1} 小节`,
+              en: `Unknown symbol “${symbol}” in bar ${barIndex + 1}.`,
+              ja: `第${barIndex + 1}小節の「${symbol}」は使えない記号です。`,
+            });
           }
           notes.push({ key: noteKey, start: beatCursor, duration: stepLength, barIndex });
           heldNoteIndex = notes.length - 1;

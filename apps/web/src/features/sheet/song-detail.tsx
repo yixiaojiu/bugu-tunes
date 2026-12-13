@@ -3,16 +3,18 @@
 import type { CommunitySong } from '@bugu-tunes/shared';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { StarIcon } from '@/components/decorations';
 import { findCommunitySongById, isCommunityApiEnabled, useCurrentUser } from '@/features/community/api';
-import { DEFAULT_INSTRUMENT, INSTRUMENT_GUIDES, LAST_SONG_URL_STORAGE_KEY } from '@/features/guide/guides';
+import { DEFAULT_INSTRUMENT, LAST_SONG_URL_STORAGE_KEY } from '@/features/guide/guides';
 import { DeleteImportedSongButton } from '@/features/import/delete-imported-song-button';
 import { loadImportedSongs } from '@/features/import/imported-songs';
 import { FavoriteButton } from '@/features/library/favorite-button';
 import { recordRecentSong } from '@/features/library/saved-songs';
 import { isHttpUrl, parseSheet, type Song } from '@/features/sheet/notation';
 import { SongPlayer } from '@/features/sheet/song-player';
+import { usePageTitle } from '@/i18n/provider';
 import { songList } from '@/songs/song-list';
 
 const BACK_LINK_CLASS =
@@ -22,6 +24,7 @@ const BACK_LINK_CLASS =
  * 谱面页主体：按 ?id= 依次查找内置曲库 -> 本机导入 -> 缓存的全量社区曲库，在浏览器里解析渲染。
  */
 export function SongDetail() {
+  const { t } = useTranslation();
   const id = useSearchParams().get('id');
   const router = useRouter();
   const apiEnabled = isCommunityApiEnabled();
@@ -73,31 +76,32 @@ export function SongDetail() {
     };
   }, [apiEnabled, builtinSong, id]);
 
+  const sheet = useMemo(() => song && parseSheet(song.sheet), [song]);
   useEffect(() => {
-    if (song !== undefined) {
-      const instrument = INSTRUMENT_GUIDES[song.instrument ?? DEFAULT_INSTRUMENT];
-      document.title = `${song.title} ${instrument.name}按键谱 · 布谷琴谱`;
-      recordRecentSong(song);
-    }
+    if (song) recordRecentSong(song);
   }, [song]);
+  usePageTitle(
+    song
+      ? t('sheet.title', { title: song.title, instrument: t(`${song.instrument ?? DEFAULT_INSTRUMENT}.name`) })
+      : t('site.song'),
+  );
 
   if (song === undefined && (importedSongs === null || !communityChecked)) {
     return null;
   }
 
-  if (song === undefined) {
+  if (song === undefined || sheet === undefined) {
     return (
       <main className="mx-auto max-w-5xl px-4 py-16 text-center">
-        <h1 className="text-2xl font-black">{loadError ? '谱面加载失败' : '谱面不存在'}</h1>
-        <p className="mt-2 font-semibold text-ink/55">{loadError ?? '链接可能写错了，或者这份谱面已经下架。'}</p>
+        <h1 className="text-2xl font-black">{loadError ? t('sheet.failed') : t('sheet.missing')}</h1>
+        <p className="mt-2 font-semibold text-ink/55">{loadError ?? t('sheet.missingHint')}</p>
         <Link href="/" className={`mt-6 ${BACK_LINK_CLASS}`}>
-          ← 回到曲库
+          {t('site.goBack')}
         </Link>
       </main>
     );
   }
 
-  const sheet = parseSheet(song.sheet);
   const isCommunitySong = builtinSong === undefined && importedSong === undefined && communitySong !== null;
   const canEditCommunity = isCommunitySong && currentUser !== null && communitySong.owner_user_id === currentUser.id;
 
@@ -105,7 +109,7 @@ export function SongDetail() {
     <main className="mx-auto max-w-5xl px-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <Link href="/" className={BACK_LINK_CLASS}>
-          ← 曲库
+          {t('site.back')}
         </Link>
         <Link
           href={`/guide?instrument=${song.instrument ?? DEFAULT_INSTRUMENT}`}
@@ -114,7 +118,7 @@ export function SongDetail() {
           }}
           className={BACK_LINK_CLASS}
         >
-          弹奏小技巧 →
+          {t('sheet.tips')}
         </Link>
       </div>
       <header className="mb-5">
@@ -130,7 +134,7 @@ export function SongDetail() {
                 prefetch={false}
                 className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-ink/75 ring-1 ring-[#e8d2c3] transition hover:bg-cream"
               >
-                ✎ 编辑
+                {t('sheet.edit')}
               </Link>
               {apiEnabled && (
                 <Link
@@ -138,7 +142,7 @@ export function SongDetail() {
                   prefetch={false}
                   className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#d46f38] ring-1 ring-peach/60 transition hover:bg-peach hover:text-white"
                 >
-                  投稿到公共曲库 →
+                  {t('sheet.submit')}
                 </Link>
               )}
               <DeleteImportedSongButton song={importedSong} onDeleted={() => router.replace('/my?tab=local')} />
@@ -151,7 +155,7 @@ export function SongDetail() {
                 prefetch={false}
                 className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#d46f38] ring-1 ring-peach/60 transition hover:bg-peach hover:text-white"
               >
-                ✎ 修订我的谱面
+                {t('sheet.revise')}
               </Link>
             </div>
           )}
@@ -166,10 +170,10 @@ export function SongDetail() {
             </span>
           )}
           {importedSong !== undefined && (
-            <span className="rounded-full bg-lilac/30 px-2.5 py-0.5 text-ink/70">本机谱面 · 仅存在本设备浏览器</span>
+            <span className="rounded-full bg-lilac/30 px-2.5 py-0.5 text-ink/70">{t('sheet.local')}</span>
           )}
           {(isCommunitySong || builtinSong?.source === 'player') && (
-            <span className="rounded-full bg-[#dff5e8] px-2.5 py-0.5 text-[#1f7a4c]">玩家投稿</span>
+            <span className="rounded-full bg-[#dff5e8] px-2.5 py-0.5 text-[#1f7a4c]">{t('library.player')}</span>
           )}
           {song.tags?.map(tag => (
             <span key={tag} className="rounded-full bg-white/70 px-2.5 py-0.5 text-ink/70">
@@ -177,10 +181,11 @@ export function SongDetail() {
             </span>
           ))}
           <span className="text-ink/50">
-            {song.bpm} BPM · {sheet.bars.length} 小节 · {sheet.notes.length} 个音
+            {song.bpm} BPM · {t('sheet.barCount', { count: sheet.bars.length })} ·{' '}
+            {t('sheet.noteCount', { count: sheet.notes.length })}
             {song.author !== undefined && (
               <>
-                {builtinSong?.source === 'player' ? ' · 投稿：' : ' · 整理：'}
+                {builtinSong?.source === 'player' ? t('sheet.creditPlayer') : t('sheet.creditAuthor')}
                 {song.author_url !== undefined && isHttpUrl(song.author_url) ? (
                   <a
                     href={song.author_url}
@@ -199,7 +204,8 @@ export function SongDetail() {
         </div>
         {song.notes !== undefined && (
           <p className="mt-2.5 rounded-2xl bg-white/55 px-3.5 py-2 text-xs font-semibold text-ink/65 ring-1 ring-white">
-            说明：{song.notes}
+            {t('sheet.notes')}
+            {song.notes}
           </p>
         )}
       </header>
