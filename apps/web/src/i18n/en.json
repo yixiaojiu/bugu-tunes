@@ -138,6 +138,7 @@
     "failed": "Could not load this score",
     "missing": "Score not found",
     "missingHint": "Check the link. This score may have been unpublished.",
+    "openClient": "Open in app",
     "tips": "Playing tips →",
     "edit": "✎ Edit",
     "submit": "Submit to library →",
@@ -197,6 +198,8 @@
     "confirm": "Delete “{{title}}”?"
   },
   "player": {
+    "sampleLoading": "Loading sounds…",
+    "sampleError": "Couldn’t load sounds. Tap to retry.",
     "listen": "Listen",
     "listenHint": "Listen and watch the keys light up",
     "playAlong": "Play along",

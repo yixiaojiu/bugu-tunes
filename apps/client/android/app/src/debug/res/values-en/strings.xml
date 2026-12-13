@@ -1,0 +1,3 @@
+<resources>
+    <string name="recorder_description">Test mode sends taps only to the recorder simulator after manual playback. Checks window package, focus and bounds to pause on app switches or covered keys. Stops on lock. No text reading, screenshots or uploads.</string>
+</resources>

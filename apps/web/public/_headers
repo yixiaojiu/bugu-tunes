@@ -1,0 +1,5 @@
+/client/version.json
+  Cache-Control: public, max-age=300, must-revalidate
+
+/client/songs.json
+  Cache-Control: public, max-age=900, must-revalidate

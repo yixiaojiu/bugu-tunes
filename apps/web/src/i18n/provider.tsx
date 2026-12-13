@@ -7,8 +7,12 @@ import { LANGUAGE_KEY, LanguageSelect } from "@/components/language-select";
 import { browserLanguage, i18n } from "./index";
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
+  const verification = usePathname() === "/client/turnstile";
   useEffect(() => {
-    const language = localStorage.getItem(LANGUAGE_KEY) ?? browserLanguage(navigator.languages);
+    const lang = verification ? new URLSearchParams(location.search).get("lang") : null;
+    const language = lang === "zh-CN" || lang === "en" || lang === "ja"
+      ? lang
+      : localStorage.getItem(LANGUAGE_KEY) ?? browserLanguage(navigator.languages);
     const setLang = (code: string) => {
       document.documentElement.lang = code;
     };
@@ -17,12 +21,12 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     return () => {
       i18n.off("languageChanged", setLang);
     };
-  }, []);
+  }, [verification]);
 
   return (
     <I18nextProvider i18n={i18n}>
       {children}
-      <SiteFooter />
+      {!verification && <SiteFooter />}
     </I18nextProvider>
   );
 }

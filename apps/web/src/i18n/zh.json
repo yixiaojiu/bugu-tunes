@@ -134,6 +134,7 @@
     "failed": "谱面加载失败",
     "missing": "谱面不存在",
     "missingHint": "链接可能写错了，或者这份谱面已经下架。",
+    "openClient": "在客户端打开",
     "tips": "弹奏小技巧 →",
     "edit": "✎ 编辑",
     "submit": "投稿到公共曲库 →",
@@ -189,6 +190,8 @@
     "confirm": "要删除「{{title}}」吗？"
   },
   "player": {
+    "sampleLoading": "音色加载中…",
+    "sampleError": "音色加载失败，点击重试",
     "listen": "试听",
     "listenHint": "先听一遍，键位会跟着亮",
     "playAlong": "跟弹",

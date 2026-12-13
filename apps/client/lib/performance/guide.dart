@@ -1,0 +1,368 @@
+part of '../main.dart';
+
+extension _PlaybackGuide on _RecorderPageState {
+  Future<void> guide() {
+    var expandedSection = 0;
+    final topics = [
+      (
+        Icons.accessibility_new_rounded,
+        t('开启无障碍服务', 'Enable accessibility', 'ユーザー補助をオンにする'),
+      ),
+      (Icons.piano_rounded, t('校准与演奏', 'Align and play', '調整と演奏')),
+      (
+        Icons.help_outline,
+        t('服务经常断开？', 'Service keeps disconnecting?', '接続がよく切れる場合'),
+      ),
+    ];
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (page) => Scaffold(
+          appBar: AppBar(
+            title: Text(t('自动演奏指南', 'Auto-play guide', '自動演奏ガイド')),
+            backgroundColor: const Color(0xfffff8f4),
+            foregroundColor: ink,
+          ),
+          body: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: StatefulBuilder(
+                  builder: (context, update) => SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < topics.length; i++) ...[
+                          panel([
+                            ListTile(
+                              leading: Icon(topics[i].$1, color: orange),
+                              title: Text(
+                                topics[i].$2,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              trailing: Icon(
+                                expandedSection == i
+                                    ? Icons.expand_less
+                                    : Icons.expand_more,
+                              ),
+                              onTap: () => update(
+                                () => expandedSection = expandedSection == i
+                                    ? -1
+                                    : i,
+                              ),
+                            ),
+                            if (expandedSection == i)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  18,
+                                ),
+                                child: i == 0
+                                    ? accessibilitySteps(page)
+                                    : playbackTips(i),
+                              ),
+                          ]),
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget accessibilitySteps(BuildContext page) {
+    final steps = [
+      t(
+        '在无障碍设置里找「已下载的应用」，有些手机叫「已安装的服务」。',
+        'In Accessibility, find Downloaded apps or Installed services.',
+        'ユーザー補助で「ダウンロードしたアプリ」または「インストール済みのサービス」を探します。',
+      ),
+      t('在列表里点「布谷琴谱」。', 'Select Bugu Tunes from the list.', '一覧から「布谷楽譜」を選びます。'),
+      t(
+        '打开服务开关，阅读系统提示，同意后再允许。',
+        'Turn on the service. Read the system prompt and allow access only if you agree.',
+        'サービスをオンにし、説明を読んで同意する場合のみ許可します。',
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          t(
+            '仅自动演奏需要此服务，用于检查目标窗口并模拟按键。',
+            'Only auto-play uses this service to check the target window and simulate taps.',
+            '自動演奏で対象画面の確認とタップの送信に使います。',
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          t(
+            '以下为示意图，菜单名称因机型而异。',
+            'These are examples. Menus vary by device.',
+            '図は一例です。項目名は機種によって異なります。',
+          ),
+          style: const TextStyle(color: softInk, fontSize: 13),
+        ),
+        for (var i = 0; i < steps.length; i++) ...[
+          const SizedBox(height: 18),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                radius: 12,
+                backgroundColor: ink,
+                foregroundColor: Colors.white,
+                child: Text(
+                  '${i + 1}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  steps[i],
+                  style: const TextStyle(
+                    height: 1.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _settingsIllustration(i),
+        ],
+        const SizedBox(height: 16),
+        Text(
+          t(
+            '回到「自动演奏」，看到「服务已开启」就设置好了。开启服务不会自动播放。',
+            'Back in Auto-play, look for “Service connected”. Playback won’t start automatically.',
+            '「自動演奏」に戻り「サービス接続済み」と表示されたら完了です。演奏は自動では始まりません。',
+          ),
+        ),
+        const SizedBox(height: 14),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(page);
+            controls.invokeMethod<void>('settings');
+          },
+          child: Text(t('打开无障碍设置', 'Open Accessibility', 'ユーザー補助を開く')),
+        ),
+      ],
+    );
+  }
+
+  Widget playbackTips(int topic) {
+    final items = topic == 1
+        ? [
+            (
+              Icons.warning_amber_rounded,
+              t(
+                '自动演奏可能违反游戏规则，导致封号。',
+                'Auto-play may lead to an account ban.',
+                '自動演奏はアカウント停止につながるおそれがあります。',
+              ),
+            ),
+            (
+              Icons.music_note_rounded,
+              t(
+                '在「自动演奏」选曲，点 BPM 调速或设置循环，再开启悬浮球。',
+                'Choose a song in Auto-play. Tap BPM for tempo or repeat, then show the floating ball.',
+                '「自動演奏」で選曲し、BPM でテンポやリピートを設定してボールを表示します。',
+              ),
+            ),
+            (
+              Icons.touch_app_outlined,
+              t(
+                '横屏打开$target，点悬浮球里的「校准」。先对齐第 1 和第 7 键，再微调中间的键并保存。',
+                'Open $target in landscape. Tap the ball, then Align. Position keys 1 and 7 first, adjust the middle keys and save.',
+                '横向きで$targetを開き、ボールから「調整」を選択。1 と 7 を合わせてから中央のキーを調整し保存します。',
+              ),
+            ),
+            (
+              Icons.tune_rounded,
+              t(
+                '点曲名换歌，点「⋯」调整速度、起始小节或重新校准。',
+                'Tap the title to change songs or ⋯ for tempo, start bar and alignment.',
+                '曲名で選曲、「⋯」でテンポ・開始小節の設定や再調整ができます。',
+              ),
+            ),
+            (
+              Icons.play_circle_outline,
+              t(
+                '点播放后倒数 3 秒开始。切出会暂停，回来后手动继续。锁屏会停止。',
+                'Play starts after 3 seconds. Switching apps pauses playback. Resume manually. Locking the screen stops playback.',
+                '再生は3秒後に開始。画面切替で一時停止し、手動で再開します。ロックで停止します。',
+              ),
+            ),
+          ]
+        : [
+            (
+              Icons.layers_outlined,
+              t(
+                '切换应用时别划掉布谷琴谱。只想隐藏悬浮球，在面板点关闭即可。',
+                'Keep Bugu Tunes in Recents. To hide the ball, close it from the panel.',
+                '履歴から布谷楽譜を消さず、ボールだけを隠すときはパネルから閉じます。',
+              ),
+            ),
+            (
+              Icons.lock_outline,
+              t(
+                '经常一键清理后台？可以在最近任务中锁定布谷琴谱。',
+                'If you use Clear all, try locking Bugu Tunes in Recents.',
+                '履歴を一括消去する場合は布谷楽譜を履歴にロックします。',
+              ),
+            ),
+            (
+              Icons.battery_saver_outlined,
+              t(
+                '仍然断开时，可尝试允许自启动或将省电策略设为「无限制」。这可能增加耗电，找不到选项可以跳过。',
+                'If it still disconnects, try auto-start or unrestricted battery use if available. This may use more power.',
+                '改善しない場合は自動起動の許可や電池の「制限なし」をお試しください。消費電力が増える場合があります。設定がない場合はスキップできます。',
+              ),
+            ),
+            (
+              Icons.accessibility_new_rounded,
+              t(
+                '系统开关已关闭时，按上方「开启无障碍服务」图解重新开启。',
+                'If the switch is off, follow Enable accessibility above to turn it back on.',
+                'オフの場合は上の「ユーザー補助をオンにする」の手順で再度オンにします。',
+              ),
+            ),
+          ];
+    return Column(
+      children: [
+        for (final (icon, text) in items)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 21, color: softInk),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(text, style: const TextStyle(height: 1.5)),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  // 图中只展示系统菜单的关键区域，读屏使用上方对应的步骤说明。
+  Widget _settingsIllustration(int step) {
+    final menus = [
+      t('无障碍', 'Accessibility', 'ユーザー補助'),
+      t('已下载的应用', 'Downloaded apps', 'ダウンロードしたアプリ'),
+      t('布谷琴谱', 'Bugu Tunes', '布谷楽譜'),
+      t('使用服务', 'Use service', 'サービスを使用'),
+    ];
+    return ExcludeSemantics(
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xfff3f3f7),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.arrow_back_rounded, size: 16, color: softInk),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    menus[step],
+                    style: const TextStyle(fontSize: 13, color: softInk),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border.all(color: const Color(0xfff28b43), width: 2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  if (step != 2) ...[
+                    Container(
+                      decoration: BoxDecoration(
+                        color: step == 0
+                            ? const Color(0xffe4ecff)
+                            : const Color(0xffffe2cb),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        step == 0
+                            ? Icons.accessibility_new_rounded
+                            : Icons.music_note_rounded,
+                        color: step == 0 ? const Color(0xff476acf) : ink,
+                        size: 19,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Text(
+                      menus[step + 1],
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (step == 2)
+                    Container(
+                      width: 42,
+                      height: 25,
+                      padding: const EdgeInsets.all(3),
+                      alignment: Alignment.centerRight,
+                      decoration: const ShapeDecoration(
+                        shape: StadiumBorder(),
+                        color: Color(0xff3979eb),
+                      ),
+                      child: const CircleAvatar(
+                        radius: 9.5,
+                        backgroundColor: Colors.white,
+                      ),
+                    )
+                  else ...[
+                    if (step == 1)
+                      Text(
+                        t('关闭', 'Off', 'オフ'),
+                        style: const TextStyle(fontSize: 12, color: softInk),
+                      ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 21,
+                      color: softInk,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

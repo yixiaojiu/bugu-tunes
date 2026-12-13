@@ -1,0 +1,24 @@
+name: bugu_tunes
+description: "布谷琴谱 Android 竖笛演奏客户端"
+publish_to: none
+version: 0.2.0+2
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  webview_flutter: ^4.14.1
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/recorder.wav
+    - assets/import-prompts.json

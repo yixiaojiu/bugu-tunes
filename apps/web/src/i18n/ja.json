@@ -134,6 +134,7 @@
     "failed": "楽譜を読み込めませんでした",
     "missing": "楽譜が見つかりません",
     "missingHint": "リンクが間違っているか、楽譜の公開が終了している可能性があります。",
+    "openClient": "アプリで開く",
     "tips": "演奏のコツ →",
     "edit": "✎ 編集",
     "submit": "曲一覧に投稿 →",
@@ -189,6 +190,8 @@
     "confirm": "「{{title}}」を削除しますか？"
   },
   "player": {
+    "sampleLoading": "音色を読み込み中…",
+    "sampleError": "音色の読み込みに失敗しました。タップして再試行",
     "listen": "試聴",
     "listenHint": "音に合わせてキーが光ります",
     "playAlong": "演奏",

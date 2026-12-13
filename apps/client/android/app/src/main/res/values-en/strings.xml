@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Bugu Tunes</string>
+    <string name="recorder_description">Floating controls send taps to the game only after you start playback. Window package, focus and bounds are checked to pause when you switch apps or keys are covered. Locking the screen stops playback. No text reading, screenshots or uploads. Automation can lead to an account ban.</string>
+</resources>

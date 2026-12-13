@@ -1,0 +1,4 @@
+<resources>
+    <string name="recorder_target" translatable="false">top.yixiaojiu.recorder_sim</string>
+    <string name="recorder_description">仅向竖笛模拟台发送按键。手动播放后根据包名、焦点和窗口位置检查目标，切出模拟台或键位被遮挡会暂停，锁屏会停止。不读取文字、不截屏、不上传。</string>
+</resources>

@@ -1,0 +1,139 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bugu_tunes/catalog.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final item = {
+    'id': 'abcdefgh',
+    'title': 'song',
+    'bpm': 120,
+    'sheet': 'ASDF'.split('').join(' '),
+    'published_at': '2026-12-12T00:00:00Z',
+  };
+  final release = {
+    'versionCode': 3,
+    'versionName': '0.3',
+    'notes': 'test',
+    'sha256': 'a' * 64,
+    'sources': [
+      {'name': 'one', 'url': 'https://one.example/a.apk'},
+      {'name': 'two', 'url': 'https://two.example/a.apk'},
+    ],
+  };
+  late Directory dir;
+  late HttpServer server;
+  late Catalog catalog;
+  late List<String?> tags;
+  late int status;
+  late Object payload;
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('bugu-cache');
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    tags = [];
+    status = 200;
+    payload = {
+      'songs': [item],
+    };
+    server.listen((req) async {
+      tags.add(req.headers.value('if-none-match'));
+      req.response.statusCode = status;
+      req.response.headers.set('etag', '"abc"');
+      if (status != 304) req.response.write(jsonEncode(payload));
+      await req.response.close();
+    });
+    catalog = Catalog(
+      dir,
+      origin: 'http://127.0.0.1:${server.port}',
+      api: 'http://127.0.0.1:${server.port}',
+    );
+    await catalog.load();
+  });
+  tearDown(() async {
+    await server.close(force: true);
+    await dir.delete(recursive: true);
+  });
+  test('15 分钟缓存，去重、重启、304、下架同步', () async {
+    expect(Feed.community.ttl, const Duration(minutes: 15));
+    await Future.wait(List.generate(6, (_) => catalog.update(Feed.community)));
+    expect(tags, [null]);
+    expect(catalog.community.single.id, 'abcdefgh');
+    final reopened = Catalog(dir, origin: catalog.origin, api: catalog.api);
+    await reopened.load();
+    expect(await reopened.update(Feed.community), false);
+    expect(tags, hasLength(1));
+    status = 304;
+    expect(await reopened.update(Feed.community, force: true), false);
+    expect(tags.last, '"abc"');
+    expect(reopened.community.single.id, 'abcdefgh');
+    status = 200;
+    payload = {'songs': []};
+    expect(await reopened.update(Feed.community, force: true), true);
+    expect(reopened.community, isEmpty);
+  });
+  test('失败不覆盖可用离线谱面，不在短时间内重复请求', () async {
+    await catalog.update(Feed.community);
+    payload = {
+      'songs': [
+        {...item, 'sheet': '?'},
+      ],
+    };
+    await catalog.update(Feed.community, force: true);
+    expect(catalog.errors, contains(Feed.community));
+    expect(catalog.community.single.title, 'song');
+    status = 503;
+    await catalog.update(Feed.builtin);
+    await catalog.update(Feed.builtin);
+    expect(tags, hasLength(3));
+    final offline = Catalog(dir);
+    await offline.load();
+    expect(offline.community.single.title, 'song');
+    expect(offline.builtIn, isEmpty);
+  });
+  test('版本独立缓存一天，未发布不提示，支持多个 HTTPS 下载源', () async {
+    expect(Feed.version.ttl, const Duration(days: 1));
+    payload = {'android': null};
+    await catalog.update(Feed.version);
+    expect(catalog.release, isNull);
+    payload = {'android': release};
+    await catalog.update(Feed.version);
+    expect(tags, hasLength(1));
+    await catalog.update(Feed.version, force: true);
+    expect(catalog.release!.sources, hasLength(2));
+    expect(catalog.release!.code, 3);
+    expect(
+      () => AndroidRelease({
+        ...release,
+        'sources': [
+          {'name': 'x', 'url': 'file:///bad'},
+        ],
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => AndroidRelease({...release, 'sha256': 'bad'}),
+      throwsFormatException,
+    );
+  });
+  test('无 APK 曲库，首次离线为空，联网成功后离线重启可用', () async {
+    expect(catalog.songs, isEmpty);
+    status = 503;
+    await catalog.update(Feed.builtin);
+    expect(catalog.songs, isEmpty);
+    status = 200;
+    await catalog.update(Feed.builtin, force: true);
+    final reopened = Catalog(dir);
+    await reopened.load();
+    expect(reopened.builtIn.single.id, 'abcdefgh');
+    expect(reopened.complete, isFalse);
+  });
+  test('本人下架即时移除本机缓存记录，重新打开也不显示', () async {
+    await catalog.update(Feed.community);
+    await catalog.removePublished('abcdefgh');
+    expect(catalog.community, isEmpty);
+    final reopened = Catalog(dir);
+    await reopened.load();
+    expect(reopened.community, isEmpty);
+  });
+}

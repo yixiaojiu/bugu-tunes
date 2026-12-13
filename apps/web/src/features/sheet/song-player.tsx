@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StarIcon } from "@/components/decorations";
-import { pressKeyTone, releaseKeyTone } from "@/features/sheet/audio";
-import { KeyPad } from "@/features/sheet/key-pad";
+import { pressKeyTone, releaseKeyTone, useRecorderSamples } from "@/features/sheet/audio";
+import { KeyPad, SampleNotice } from "@/features/sheet/key-pad";
 import {
   type BarRange,
   type KeyLabel,
@@ -204,6 +204,7 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
 
   const panelContent = keyLabel !== null && (
     <>
+      {mode !== "sheet" && <SampleNotice />}
       {mode === "preview" && (
         <PreviewPanel
           key={rangeKey}
@@ -542,6 +543,7 @@ function PreviewPanel({
 }: TempoPanelProps & { loop: boolean; onLoopChange: (loop: boolean) => void }) {
   const { t } = useTranslation();
   const preview = usePreview(slice, bpm, loop);
+  const ready = useRecorderSamples() === "ready";
   const hasNotes = slice.notes.length > 0;
 
   const sheetNode = (
@@ -578,7 +580,7 @@ function PreviewPanel({
             ) : (
               <button
                 type="button"
-                disabled={!hasNotes}
+                disabled={!ready || !hasNotes}
                 onClick={preview.start}
                 className={COMPACT_PRIMARY_BUTTON}
               >
@@ -623,7 +625,7 @@ function PreviewPanel({
         ) : (
           <button
             type="button"
-            disabled={!hasNotes}
+            disabled={!ready || !hasNotes}
             onClick={preview.start}
             className={PRIMARY_BUTTON}
           >
@@ -794,6 +796,7 @@ function RhythmPanel({
 }: TempoPanelProps) {
   const { t } = useTranslation();
   const rhythm = useRhythmPractice(slice, bpm);
+  const ready = useRecorderSamples() === "ready";
   const hasNotes = slice.notes.length > 0;
   const counts = {
     perfect: rhythm.judgments.filter((judgment) => judgment === "perfect").length,
@@ -872,7 +875,7 @@ function RhythmPanel({
             ) : (
               <button
                 type="button"
-                disabled={!hasNotes}
+                disabled={!ready || !hasNotes}
                 onClick={rhythm.start}
                 className={COMPACT_PRIMARY_BUTTON}
               >
@@ -924,7 +927,7 @@ function RhythmPanel({
         ) : (
           <button
             type="button"
-            disabled={!hasNotes}
+            disabled={!ready || !hasNotes}
             onClick={rhythm.start}
             className={PRIMARY_BUTTON}
           >

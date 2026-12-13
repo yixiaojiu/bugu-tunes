@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">布谷楽譜</string>
+    <string name="recorder_description">手動で再生するとゲームへタップを送ります。パッケージ名、フォーカス、位置を確認し、画面切替やキーの遮りで一時停止します。ロック時は停止します。テキストの読み取り、画面収録、送信は行いません。アカウント停止のリスクがあります。</string>
+</resources>

@@ -1,4 +1,5 @@
-import type { NoteKey } from "@/features/sheet/notation";
+import { useEffect, useSyncExternalStore } from "react";
+import { NOTE_KEYS, type NoteKey } from "@/features/sheet/notation";
 
 /** do 到 ti 对应 C5–B5，即高音竖笛最低的一个八度；再低的音区在电脑扬声器上会发闷。 */
 const NOTE_FREQUENCIES: Record<NoteKey, number> = {
@@ -12,6 +13,50 @@ const NOTE_FREQUENCIES: Record<NoteKey, number> = {
 };
 
 let audioContext: AudioContext | null = null;
+type SampleStatus = "loading" | "ready" | "error";
+let sampleStatus: SampleStatus = "loading";
+let sampleBuffer: AudioBuffer | null = null;
+let sampleRequest: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  return () => listeners.delete(onChange);
+}
+
+function setSampleStatus(next: SampleStatus) {
+  sampleStatus = next;
+  for (const notify of listeners) notify();
+}
+
+// 首页预加载与直接进入曲谱共用一次下载、解码。失败后由用户主动重试。
+export function loadRecorderSamples(): Promise<void> {
+  if (sampleRequest) return sampleRequest;
+  setSampleStatus("loading");
+  sampleRequest = fetch("/audio/recorder.wav")
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`recorder.wav: HTTP ${response.status}`);
+      const decoder = new OfflineAudioContext(1, 1, 24000);
+      sampleBuffer = await decoder.decodeAudioData(await response.arrayBuffer());
+      setSampleStatus("ready");
+    })
+    .catch(() => {
+      sampleRequest = null;
+      setSampleStatus("error");
+    });
+  return sampleRequest;
+}
+
+export function useRecorderSamples(): SampleStatus {
+  useEffect(() => {
+    if (sampleStatus === "loading") void loadRecorderSamples();
+  }, []);
+  return useSyncExternalStore(
+    subscribe,
+    () => sampleStatus,
+    () => "loading" as const,
+  );
+}
 
 /**
  * 取得全站共用的 AudioContext。
@@ -60,11 +105,32 @@ interface FluteVoice {
   release: (time: number) => void;
 }
 
+// WAV 依照 NOTE_KEYS 排列，每音 1.6 秒。起音只播放一次，循环结束后留 40ms 重采样余量。
+function startFluteVoice(context: AudioContext, key: NoteKey, time: number): FluteVoice {
+  const offset = NOTE_KEYS.findIndex((note) => note.key === key) * 1.6;
+  const source = context.createBufferSource();
+  source.buffer = sampleBuffer;
+  source.loop = true;
+  source.loopStart = offset + 0.4;
+  source.loopEnd = offset + 1.56;
+  const volume = context.createGain();
+  source.connect(volume).connect(context.destination);
+  source.start(time, offset);
+
+  return {
+    release(releaseTime) {
+      volume.gain.setValueAtTime(1, releaseTime);
+      volume.gain.linearRampToValueAtTime(0, releaseTime + 0.08);
+      source.stop(releaseTime + 0.08);
+    },
+  };
+}
+
 /**
  * 在音频时钟的 `time` 秒处开始吹一个竖笛音，持续到调用 release 为止。
  * 声音由三部分组成：带颤音的基音与泛音、起音瞬间的气声、贯穿全程的轻微气息。
  */
-function startFluteVoice(context: AudioContext, key: NoteKey, time: number): FluteVoice {
+export function startSynthVoice(context: AudioContext, key: NoteKey, time: number): FluteVoice {
   const frequency = NOTE_FREQUENCIES[key];
 
   const output = context.createGain();

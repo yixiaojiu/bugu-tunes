@@ -1,0 +1,380 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:webview_flutter/webview_flutter.dart';
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import 'catalog.dart';
+import 'songs.dart';
+
+part 'settings.dart';
+part 'home.dart';
+part 'library/library_page.dart';
+part 'library/guide_page.dart';
+part 'performance/performance_page.dart';
+part 'performance/guide.dart';
+part 'sheet/song_page.dart';
+part 'sheet/sheet_view.dart';
+part 'sheet/preview.dart';
+part 'editor/creation_page.dart';
+part 'editor/song_editor.dart';
+part 'account/profile_page.dart';
+part 'account/auth_page.dart';
+part 'account/submissions_page.dart';
+part 'account/community_api.dart';
+part 'account/turnstile.dart';
+
+const ink = Color(0xff493954);
+const peach = Color(0xffffad76);
+const orange = Color(0xffa54618);
+const controls = MethodChannel('top.yixiaojiu.bugu_tunes/recorder');
+
+void main() => runApp(const BuguTunes());
+
+Locale preferredLocale(List<Locale> locales) {
+  if (locales.any((l) => l.languageCode == 'zh')) return const Locale('zh');
+  for (final locale in locales) {
+    if (['en', 'ja'].contains(locale.languageCode)) {
+      return Locale(locale.languageCode);
+    }
+  }
+  return const Locale('zh');
+}
+
+class BuguTunes extends StatefulWidget {
+  const BuguTunes({super.key});
+  @override
+  State<BuguTunes> createState() => _BuguTunesState();
+}
+
+class _BuguTunesState extends State<BuguTunes> {
+  String language = 'auto';
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'Bugu Tunes',
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    supportedLocales: const [Locale('zh'), Locale('en'), Locale('ja')],
+    locale: language == 'auto' ? null : Locale(language),
+    localeListResolutionCallback: (locales, _) => preferredLocale(locales!),
+    theme: ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: ink,
+        primary: ink,
+        secondary: orange,
+        surface: const Color(0xfffff9f7),
+      ),
+      textTheme: ThemeData.light().textTheme.apply(
+        bodyColor: ink,
+        displayColor: ink,
+      ),
+      scaffoldBackgroundColor: const Color(0xfffff8f4),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(22),
+          borderSide: BorderSide.none,
+        ),
+      ),
+      filledButtonTheme: const FilledButtonThemeData(
+        style: ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(48, 50))),
+      ),
+    ),
+    home: RecorderPage(
+      onLanguage: (value) {
+        if (language != value) setState(() => language = value);
+      },
+    ),
+  );
+}
+
+class RecorderPage extends StatefulWidget {
+  const RecorderPage({super.key, required this.onLanguage});
+  final ValueChanged<String> onLanguage;
+  @override
+  State<RecorderPage> createState() => _RecorderPageState();
+}
+
+class _RecorderPageState extends State<RecorderPage>
+    with WidgetsBindingObserver {
+  final changes = ValueNotifier<int>(0);
+  final search = TextEditingController();
+  final scroll = ScrollController();
+  late Catalog catalog;
+  late String version;
+  late int code;
+  Map<String, dynamic> player = {};
+  List<Song> songs = [];
+  int section = 0;
+  String source = 'all';
+  String? tag;
+  int? difficulty;
+  bool expanded = false;
+  late final CommunityApi api;
+  final audio = PreviewAudio();
+  String? link;
+  bool busy = false;
+  bool syncing = false;
+  Future<void> pendingPublish = Future.value();
+  bool ready = false;
+  String get lang => Localizations.localeOf(context).languageCode;
+  String t(String zh, String en, String ja) => switch (lang) {
+    'en' => en,
+    'ja' => ja,
+    _ => zh,
+  };
+  List<String> ids(String key) => List<String>.from(player[key]);
+  bool get enabled => player['connected'] == true;
+  bool get floating => player['floating'] == true;
+  bool get updateAvailable => (catalog.release?.code ?? 0) > code;
+  Song? get current => songs.where((s) => s.id == player['song']).firstOrNull;
+  String get target => kDebugMode
+      ? t('竖笛模拟台', 'Recorder simulator', 'リコーダーシミュレーター')
+      : t('游戏竖笛', 'the recorder in game', 'ゲーム内のリコーダー');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    controls.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'connection':
+          if (ready) await action('status');
+        case 'position':
+          audio.position.value = call.arguments as int;
+        case 'playerChanged':
+          if (ready) apply(Map<String, dynamic>.from(call.arguments as Map));
+        case 'openSong':
+          link = call.arguments as String;
+          if (ready) await resolveLink();
+        default:
+          throw MissingPluginException();
+      }
+    });
+    initialize();
+  }
+
+  @override
+  void dispose() {
+    changes.dispose();
+    search.dispose();
+    scroll.dispose();
+    controls.setMethodCallHandler(null);
+    audio.position.dispose();
+    audio.ready.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) audio.stop();
+    if (state == AppLifecycleState.resumed && ready) {
+      action('status');
+      sync();
+    }
+  }
+
+  void apply(Map<String, dynamic> value) {
+    if (!mounted) return;
+    widget.onLanguage(value['language'] as String);
+    setState(() => player = value);
+    changes.value++;
+  }
+
+  Future<void> action(String method, [Object? args]) async {
+    final result = await controls.invokeMapMethod<String, dynamic>(
+      method,
+      args,
+    );
+    apply(result!);
+  }
+
+  Future<void> initialize() async {
+    final info = (await controls.invokeMapMethod<String, dynamic>(
+      'initialize',
+    ))!;
+    version = info['version'];
+    code = info['code'];
+    link ??= info['link'];
+    catalog = Catalog(Directory(info['dir']), localDir: info['localDir']);
+    api = CommunityApi(() => lang, () {
+      if (mounted) setState(() {});
+    });
+    await Future.wait([catalog.load(), api.restore()]);
+    unawaited(audio.prepare());
+    await action('status');
+    await publish();
+    if (!mounted) return;
+    setState(() => ready = true);
+    await resolveLink();
+  }
+
+  // 只有快照实际发生变化才更新悬浮球。曲库新增其他曲目时保留当前曲目的进度。
+  Future<void> publish() {
+    pendingPublish = pendingPublish.then((_) => writePanel());
+    return pendingPublish;
+  }
+
+  Future<void> writePanel() async {
+    final next = catalog.songs;
+    final bytes = jsonEncode(next);
+    final file = catalog.panel;
+    final previous = await file.exists() ? await file.readAsString() : null;
+    final selected = next.where((s) => s.id == player['song']).firstOrNull;
+    if (bytes != previous || selected == null) {
+      final old = previous == null
+          ? null
+          : (jsonDecode(previous) as List)
+                .where((s) => s['id'] == player['song'])
+                .firstOrNull;
+      final chosen = selected ?? next.firstOrNull;
+      final reset = selected == null || jsonEncode(old) != jsonEncode(selected);
+      if (bytes != previous) await saveJson(file, next);
+      if (!mounted) return;
+      final state = await controls.invokeMapMethod<String, dynamic>('catalog', {
+        'complete': catalog.complete,
+        'ids': next.map((s) => s.id).toList(),
+        'song': chosen?.id,
+        'bpm': chosen?.bpm,
+        'reset': reset,
+      });
+      if (!mounted) return;
+      songs = next;
+      apply(state!);
+    } else if (mounted) {
+      setState(() => songs = next);
+      changes.value++;
+    }
+  }
+
+  Future<void> sync({bool manual = false}) async {
+    if (syncing) return;
+    syncing = true;
+    try {
+      final checks = Future.wait([
+        for (final feed in [Feed.builtin, Feed.community])
+          catalog.update(feed, force: manual).then((changed) async {
+            if (changed && mounted) await publish();
+          }),
+      ]);
+      unawaited(
+        catalog.update(Feed.version).then((_) {
+          if (mounted) refreshVersion();
+        }),
+      );
+      await checks;
+    } finally {
+      syncing = false;
+      if (mounted) setState(() {});
+    }
+    if (mounted && link != null) await openLink();
+  }
+
+  Future<void> resolveLink() async {
+    if (link != null && songs.any((s) => s.id == link)) await openLink();
+    await sync(manual: link != null);
+  }
+
+  Future<void> openLink() async {
+    final id = link;
+    link = null;
+    final song = songs.where((s) => s.id == id).firstOrNull;
+    if (song == null) {
+      notice(t('未找到这首曲谱', 'Song unavailable', '曲が見つかりません'));
+      return;
+    }
+    unawaited(detail(song));
+  }
+
+  void notice(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> select(
+    Song song, {
+    int? speed,
+    int bar = 0,
+    bool repeat = false,
+  }) => action('select', {
+    'song': song.id,
+    'bpm': speed ?? song.bpm,
+    'bar': bar,
+    'repeat': repeat,
+  });
+
+  void refreshVersion() => setState(() {});
+
+  Future<void> changeImports(List<Map<String, dynamic>> imports) async {
+    setState(() => busy = true);
+    try {
+      await saveJson(catalog.local, imports);
+      catalog.imports = imports;
+      await publish();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> toggle() async {
+    if (floating) {
+      await action('disable');
+      return;
+    }
+    if (!enabled) {
+      await controls.invokeMethod<void>('settings');
+      return;
+    }
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(
+          t('开启全局悬浮球？', 'Enable floating controls?', 'フローティングボタンを有効にしますか？'),
+        ),
+        content: Text(
+          t(
+            '悬浮球会出现在其他应用上。仅在手动播放后，向$target发送按键。通过无障碍服务检查窗口包名、焦点和位置，不读取文字、不截屏、不上传。\n\n切出或遮挡按键会暂停，返回后手动继续。在游戏内切换界面时，自动按键可能继续。\n\n自动演奏可能违反游戏规则，导致账号受限或封禁。',
+            'Controls appear over other apps. Only manual playback sends taps to $target. Accessibility checks package, focus and window bounds. No text is read, captured or uploaded.\n\nSwitching apps or covering keys pauses playback. Resume manually. Taps may continue when you change screens within the game.\n\nAutomation may violate game rules and result in an account ban.',
+            'ほかのアプリにも表示されます。手動で再生すると、$targetにタップを送ります。ユーザー補助でパッケージ名、フォーカス、位置だけを確認します。テキストの読み取り、画面収録、送信はしません。\n\nアプリの切り替えやキーの遮りで一時停止し、手動で再開します。ゲーム内で画面を切り替えてもタップが続く場合があります。\n\n自動演奏は規約違反やアカウント停止につながる可能性があります。',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(t('取消', 'Cancel', 'キャンセル')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(t('了解风险，继续', 'Accept and continue', 'リスクを理解して続行')),
+          ),
+        ],
+      ),
+    );
+    if (yes == true && mounted) {
+      await action('enable');
+      if (mounted && !floating) {
+        notice(t('请重新连接无障碍服务', 'Reconnect accessibility', 'ユーザー補助を再接続してください'));
+      }
+    }
+  }
+
+  void change(VoidCallback update) => setState(update);
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return home();
+  }
+}
