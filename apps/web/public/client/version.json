@@ -1,19 +1,24 @@
 {
   "android": {
-    "versionCode": 3,
-    "versionName": "0.1.0",
-    "publishedAt": "2026-12-13T13:34:39.000Z",
-    "notes": "布谷小调 Android 首个公开版本。\n• 支持曲库搜索、收藏、离线看谱和试听。\n• 支持本机写谱、AI 导入和投稿。\n• 支持官服和 B 服的竖笛自动演奏，可校准键位、调整速度。\n\n游戏内自动演奏可能违反游戏规则，存在封号风险。",
-    "size": 19507757,
-    "sha256": "fc5305cb73c165c1249586ee627c5070786b38ecf8cd67a53969862de1188b04",
+    "versionCode": 4,
+    "versionName": "0.1.1",
+    "publishedAt": "2026-12-13T15:58:30.000Z",
+    "notes": "搜索没有匹配的曲谱、收藏夹为空或还没有投稿时，会看到雨泽悠乃的三幅新插图。",
+    "size": 19585852,
+    "sha256": "e06d63f0c3635ddbc05e77a4a66b3f8357061ffa1fce31ea1fe114f489193e98",
     "sources": [
       {
         "name": "GitHub 中国加速",
-        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/android-v0.1.0/bugu-tunes-0.1.0-android-arm64.apk"
+        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/android-v0.1.1/bugu-tunes-0.1.1-android-arm64.apk"
       },
       {
         "name": "GitHub",
-        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/android-v0.1.0/bugu-tunes-0.1.0-android-arm64.apk"
+        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/android-v0.1.1/bugu-tunes-0.1.1-android-arm64.apk"
+      },
+      {
+        "name": "百度网盘",
+        "url": "https://pan.baidu.com/s/1rTCX1kxKcyBt-RHIRrlnNg?pwd=9pk9",
+        "password": "9pk9"
       }
     ]
   }
