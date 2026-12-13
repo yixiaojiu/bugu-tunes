@@ -90,7 +90,7 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
         params.y = prefs.getInt("ballY_${screen.slot}", dp(112))
         val icon = ImageView(service).apply {
             setImageResource(R.drawable.recorder_icon)
-            contentDescription = t("展开布谷琴谱，拖动可移动","Open Bugu Tunes, drag to move","開く・ドラッグで移動")
+            contentDescription = t("展开布谷小调，拖动可移动","Open Bugu Tunes, drag to move","開く・ドラッグで移動")
             setOnClickListener { service.openPanel() }
         }
         bar.clipToOutline = true

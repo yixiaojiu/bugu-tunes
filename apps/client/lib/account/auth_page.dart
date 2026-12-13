@@ -61,8 +61,22 @@ class _AuthPageState extends State<_AuthPage> {
       body: ListView(
         padding: const EdgeInsets.all(22),
         children: [
-          const Icon(Icons.star_rounded, color: peach, size: 60),
-          const SizedBox(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 8,
+            children: [
+              for (final color in noteColors.take(5))
+                Container(
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 28),
           TextField(
             controller: username,
             autocorrect: false,
@@ -95,7 +109,9 @@ class _AuthPageState extends State<_AuthPage> {
           const SizedBox(height: 18),
           if (error != null)
             Text(error!, style: const TextStyle(color: orange)),
-          FilledButton(onPressed: waiting ? null : submit, child: Text(title)),
+          const SizedBox(height: 6),
+          Chunky(label: title, onPressed: waiting ? null : submit),
+          const SizedBox(height: 6),
           TextButton(
             onPressed: waiting
                 ? null

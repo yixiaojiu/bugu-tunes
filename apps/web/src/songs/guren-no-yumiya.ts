@@ -7,7 +7,7 @@ export const gurenNoYumiya: PublishedSong = {
   updated_at: "2026-12-09T14:56:37.000Z",
   title: "红莲的弓矢",
   subtitle: "紅蓮の弓矢 · 《进击的巨人》· Linked Horizon",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["动漫", "燃曲", "改编版"],
   difficulty: 3,
   bpm: 180,

@@ -7,7 +7,7 @@ export const ohSusanna: PublishedSong = {
   updated_at: "2026-12-09T14:56:37.000Z",
   title: "噢！苏珊娜",
   subtitle: "Oh! Susanna · 美国民谣",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["民谣", "欢快"],
   difficulty: 2,
   bpm: 116,

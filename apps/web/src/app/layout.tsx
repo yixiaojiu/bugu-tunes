@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   keywords: [
     "星布谷地",
-    "布谷琴谱",
+    SITE_NAME,
     "星布谷地工具",
     "星布谷地玩家自制工具",
     "星布谷地竖笛",
@@ -46,8 +46,6 @@ export const metadata: Metadata = {
   verification: {
     google: "VdQNdHv1F7TldHMacAzYfIZterxxT5BpyTRXn5U0cjI",
   },
-  // iOS「添加到主屏幕」后全屏打开，主屏幕上显示的名字。
-  appleWebApp: { capable: true, title: SITE_NAME },
 };
 
 export const viewport: Viewport = {

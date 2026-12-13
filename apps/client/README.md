@@ -1,4 +1,4 @@
-# 布谷琴谱 · Android
+# 布谷小调 · Android
 
 客户端使用 Flutter 构建页面。Kotlin 负责本机采样发声、系统分享、会话加密和游戏内按键演奏。当前支持竖笛，支持简体中文、英语和日语。
 
@@ -36,7 +36,19 @@ APK 不含预置曲库。首次联网并行下载两份数据，后续先读磁�
 | `/api/v1/my/songs` | 按账号在内存缓存，操作后失效 | 5 分钟 |
 | `/client/version.json` | 版本清单 | 24 小时 |
 
-仅在检查到更新时展示新版本。可在「我的 → 设置」手动检查，按清单中的 HTTPS 来源在浏览器下载并核对摘要。
+启动和回到前台时静默检查，24 小时内使用缓存。可在「我的 → 设置 → 检查更新」手动刷新。检测到更高的 `versionCode` 后，「我的」和设置图标显示红点。打开更新详情会在本机记下已读的构建号并清除红点。「我的」页面仍保留更新卡片，直到安装新版或撤下更新。不会自动弹窗或下载。
+
+每个平台在同一份清单中保留一个最新版本。客户端按系统读取对应字段，例如 `android`、`windows`、`macos`。目前只有 Android，未发布时使用 `{"android": null}`。各平台的数据结构见 [ClientRelease](lib/catalog.dart)。
+
+| 字段 | JSON 类型 | 含义 |
+| --- | --- | --- |
+| `versionCode`、`versionName` | 整数、字符串 | 用于比较的构建号和展示的版本号 |
+| `publishedAt` | 字符串 | 生成发布清单时的 UTC 时间（ISO 8601），客户端显示本地日期 |
+| `notes` | 字符串 | 更新说明，可换行 |
+| `size`、`sha256` | 整数、字符串 | 签名 APK 的字节数、64 位小写十六进制摘要 |
+| `sources` | 对象数组 | 至少一个下载源，按数组顺序展示。每项包含字符串 `name`、HTTPS 地址 `url` 和可选字符串 `password`（公开提取码） |
+
+点击下载源会交给浏览器打开。可单独点击提取码复制，展开「文件校验」查看 SHA-256。客户端不自动验证浏览器下载的文件。
 
 ## 本地联调
 
@@ -51,12 +63,13 @@ adb reverse tcp:8787 tcp:8787
 
 ## 本机构建与测试
 
-使用项目已有的 pnpm、Flutter、JDK 21（Android 编译目标仍为 Java 17）、Android SDK 36 和 Build Tools 36.0.0。在仓库根目录执行以下命令。音色或 AI 提示词变化时用第一条命令同步静态资源。
+使用 Node 24、pnpm、Flutter 3.50.3、JDK 21（Android 编译目标仍为 Java 17）、Android SDK 36、Build Tools 36.0.0 和 NDK 28.2.13676358。JDK 17 下 WebView 插件的 Release Lint 会失败。在仓库根目录执行以下命令。音色或 AI 提示词变化时用第一条命令同步静态资源。
 
 ```sh
 pnpm --filter @bugu-tunes/web assets:android
 cd apps/client
-flutter pub get
+node --test test/release.test.mjs
+flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
 flutter build apk --debug --target-platform android-arm64
@@ -66,26 +79,68 @@ flutter build apk --debug --target-platform android-arm64
 | 构建 | 目标应用 | APK |
 | --- | --- | --- |
 | Debug | [竖笛模拟台](../recorder-sim/README.md) `top.yixiaojiu.recorder_sim` | `build/app/outputs/flutter-apk/app-debug.apk` |
-| Release | 国服游戏 `com.miHoYo.Planet` | 签名后位于仓库的 `output/android/` |
+| Release | 官服 `com.miHoYo.Planet`、B 服 `com.miHoYo.Planet.bilibili` | 签名后位于仓库的 `output/android/` |
 
 两个构建共用包名 `top.yixiaojiu.bugu_tunes`，不提供运行时切换。调试证书和正式证书不同，两个版本不能直接覆盖安装。日常测试使用调试版，保留相同调试密钥。同一正式版后续升级必须使用原发行密钥，请妥善备份。
 
-## 生成正式包和更新清单
+## GitHub Actions 发版
 
-以下步骤只生成本地文件。每次发行先递增 `pubspec.yaml` 中的版本名及 `+` 后的构建号，完成资源同步与测试。当前构建目标是 ARM64。签名工具使用别名 `bugu-tunes`，密钥和口令文件均保存在仓库外。
+[Client CI](../../.github/workflows/client-ci.yml) 在面向 main 的 PR 和 main 推送涉及客户端或相关资源时运行，检查发版脚本、同步资源、运行 Flutter 静态分析和测试、构建 ARM64 调试包并执行 Kotlin 测试。合并 main 不会发版。
+
+首次发版前，在 GitHub 仓库 Settings → Environments 创建 `android-release`，将部署范围限制到可信的客户端发行 Tag，配置两个 Environment secrets。只允许可信维护者创建这些 Tag。
+
+| 名称 | 值 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | 现有发行证书文件 `release.p12` 的单行 Base64，密钥别名为 `bugu-tunes` |
+| `ANDROID_KEYSTORE_PASSWORD` | 该密钥库的口令 |
+
+版本来自 [pubspec.yaml](pubspec.yaml)。例如 `0.3.0+3` 表示版本名 `0.3.0`、构建号 `3`。先通过 PR 更新版本，在合并后的提交上选一个 Tag。Tag 版本名必须与该提交一致，构建号必须高于网站清单中对应平台的构建号。
+
+| Tag 示例 | 目标 |
+| --- | --- |
+| `client-v0.3.0` | 全部已接入平台，目前仅 Android |
+| `client-android-v0.3.0` | 仅 Android |
+| `client-windows-v0.3.0` | 尚未接入，会在检查阶段报错 |
+
+以下命令在仓库根目录执行。第一条只检查当前版本和目标，最后一条才会触发远端构建。
+
+```sh
+node apps/client/scripts/release.mjs plan client-v0.3.0
+git tag client-v0.3.0
+git push origin refs/tags/client-v0.3.0
+```
+
+[Client release](../../.github/workflows/client-release.yml) 检查新建 Tag 后，复用 CI 构建未签名 Release 包。独立任务从环境密钥签名并验证 APK，创建 GitHub Release **草稿**。不会发布草稿、修改网站或部署更新清单。
+
+1. 从 Release 草稿下载签名 APK，例如 `bugu-tunes-0.3.0-android-arm64.apk`。从同一次 Actions 运行的 `android-metadata` 产物解压 `version.draft.json`。将两者放在仓库根目录的 `output/android/`。
+2. 验收后编辑发布说明并手动发布草稿。将同一份 APK 放到其他下载源，核对各源下载文件的 SHA-256 与草稿一致。
+3. 按下文生成网站清单并提交网站 PR。只有网站部署新清单后，客户端才会提示更新。
+
+## 本地签名
+
+使用 Actions 的签名包时跳过本节。需要本地构建时，先完成版本更新、资源同步与测试。设置好 `ANDROID_HOME`，密钥和口令文件保存在仓库外。
 
 ```sh
 cd apps/client
 flutter build apk --release --target-platform android-arm64
-node android/package-release.mjs "$HOME/.android/bugu-tunes/release.p12" "$HOME/.android/bugu-tunes/password" "本版更新说明"
+node android/package-release.mjs "$HOME/.android/bugu-tunes/release.p12" "$HOME/.android/bugu-tunes/password"
 ```
 
-脚本使用 `ANDROID_HOME` 下的 `apksigner` 签名并校验，写入仓库的 `output/android/`。先保留签名后的 APK 与 `version.draft.json`。草稿的 `sources` 为空，不能作为线上清单。
+脚本校验包名、版本和架构，使用 `apksigner` 签名并验证，将 APK 与 `version.draft.json` 写入仓库的 `output/android/`。草稿只记录文件名、版本、字节数和 SHA-256，不能直接作为网站清单。
 
-准备好一个或多个真实 HTTPS 地址后，将同一份已签名 APK 放在各下载源，核对下载文件的 SHA-256 与草稿一致。使用下列命令补齐清单，示例中的地址须替换为实际链接。
+## 生成网站更新清单
+
+基于最新 main 创建网站 PR 分支。在仓库根目录执行以下命令，按展示顺序填写真实的 HTTPS 地址和本版更新说明。
 
 ```sh
-node android/package-release.mjs --sources "主下载源=https://downloads.example/bugu.apk" "备用下载源=https://mirror.example/bugu.apk"
+node apps/client/scripts/release.mjs manifest android "本版更新说明" --sources \
+  "GitHub 中国加速=https://mirror.example/bugu.apk" \
+  "GitHub=https://downloads.example/bugu.apk" \
+  "蓝奏云=https://share.example/bugu" --password "0023"
 ```
 
-第二步复核签名、版本和哈希，不重新签名。产物为 `output/android/version.json`。待发布时再把它放入 `apps/web/public/client/version.json`，随网站正常发布。正式发布前在模拟台验证手动启用、暂停、续播、单曲循环、换曲后单次播放，并验证新旧正式签名包升级。
+`--password` 只作用于紧邻它之前的下载源，写入公开清单，仅填写网盘分享提取码。没有提取码时省略此选项。
+
+脚本核对签名包的大小和哈希，读取 `apps/web/public/client/version.json`，只替换 Android 字段。检查生成的 `output/android/version.json` 后，将它复制到 `apps/web/public/client/version.json`，通过 PR 随网站发布。若期间有其他平台发版，合并最新清单后重新生成。
+
+正式发布前在模拟台验证手动启用、暂停、续播、单曲循环、换曲后单次播放，并验证新旧正式签名包升级。

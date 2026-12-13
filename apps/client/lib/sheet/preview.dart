@@ -44,15 +44,10 @@ List<List<int>> previewNotes(Song song, int bpm, int start, int end) {
 }
 
 class _Preview extends StatefulWidget {
-  const _Preview(
-    this.home,
-    this.song, {
-    this.readOnly = false,
-    this.letters = false,
-  });
+  const _Preview(this.home, this.song, {this.readOnly = false});
   final _RecorderPageState home;
   final Song song;
-  final bool readOnly, letters;
+  final bool readOnly;
   @override
   State<_Preview> createState() => _PreviewState();
 }
@@ -145,7 +140,7 @@ class _PreviewState extends State<_Preview> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) => SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -153,16 +148,24 @@ class _PreviewState extends State<_Preview> {
                 Text(
                   t('试听速度', 'Preview tempo', '試聴テンポ'),
                   style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  '$selected BPM',
+                const SizedBox(height: 14),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: '$selected'),
+                      const TextSpan(
+                        text: ' BPM',
+                        style: TextStyle(fontSize: 16, color: softInk),
+                      ),
+                    ],
+                  ),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 26,
+                    fontSize: 40,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -183,17 +186,16 @@ class _PreviewState extends State<_Preview> {
                       (t('原速', 'Original', '原速'), base),
                     ])
                       ChoiceChip(
-                        showCheckmark: false,
                         selected: selected == tempo,
                         label: Text(label),
                         onSelected: (_) => update(() => selected = tempo),
                       ),
                   ],
                 ),
-                const SizedBox(height: 14),
-                FilledButton(
+                const SizedBox(height: 20),
+                Chunky(
+                  label: t('完成', 'Done', '完了'),
                   onPressed: () => Navigator.pop(ctx, selected),
-                  child: Text(t('完成', 'Done', '完了')),
                 ),
               ],
             ),
@@ -236,11 +238,19 @@ class _PreviewState extends State<_Preview> {
         if (!widget.readOnly && !compact && first != null)
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(minimumSize: const Size(40, 34)),
-              icon: const Icon(Icons.close_rounded, size: 16),
-              label: Text('${first! + 1} – ${last! + 1}'),
-              onPressed: clearRange,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: InputChip(
+                avatar: const Icon(
+                  Icons.repeat_rounded,
+                  size: 16,
+                  color: orange,
+                ),
+                label: Text('${first! + 1} – ${last! + 1}'),
+                onPressed: clearRange,
+                onDeleted: clearRange,
+                deleteIconColor: ink,
+              ),
             ),
           ),
         Expanded(
@@ -250,56 +260,73 @@ class _PreviewState extends State<_Preview> {
               final columns = smallCells
                   ? (bounds.maxWidth >= 600 ? 4 : 2)
                   : (bounds.maxWidth >= 600 ? 2 : 1);
-              final gap = smallCells ? 7.0 : 10.0;
-              final width = (bounds.maxWidth + gap) / columns;
-              double barWidth(List<List<SheetStep>> bar) {
+              final gap = smallCells ? 8.0 : 10.0;
+              final unit = (bounds.maxWidth + gap) / columns;
+              int span(List<List<SheetStep>> bar) {
                 final divisions = bar.fold(
                   0,
                   (maxCount, beat) => math.max(maxCount, beat.length),
                 );
                 final wide =
                     bar.length > 6 ||
-                    bar.length * divisions * 12 > width - gap - 10;
-                final span = bar.length > 10
+                    bar.length * divisions * 12 > unit - gap - 10;
+                return bar.length > 10
                     ? columns
                     : wide
                     ? math.min(2, columns)
                     : 1;
-                return (width * span - gap).floorToDouble();
               }
+
+              // 按列数把小节排成整行，行内按占位比例拉满，不留空洞。
+              final rows = <List<int>>[[]];
+              var used = 0;
+              for (var i = 0; i < song.measures.length; i++) {
+                final width = span(song.measures[i]);
+                if (used + width > columns) {
+                  rows.add([]);
+                  used = 0;
+                }
+                rows.last.add(i);
+                used += width;
+              }
+              Widget bar(int i) => ValueListenableBuilder(
+                key: keys[i],
+                valueListenable: highlights[i],
+                builder: (_, int? note, _) => _Bar(
+                  beats: song.measures[i],
+                  index: i,
+                  compact: smallCells,
+                  selected:
+                      !widget.readOnly &&
+                      first != null &&
+                      i >= first! &&
+                      i <= last!,
+                  activeNote: note,
+                  onTap: widget.readOnly ? null : () => range(i),
+                ),
+              );
 
               return SingleChildScrollView(
                 controller: scroll,
-                padding: EdgeInsets.symmetric(vertical: compact ? 4 : 9),
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      for (int i = 0; i < song.measures.length; i++)
-                        SizedBox(
-                          key: keys[i],
-                          width: barWidth(song.measures[i]),
-                          child: ValueListenableBuilder(
-                            valueListenable: highlights[i],
-                            builder: (_, int? note, _) => _Bar(
-                              beats: song.measures[i],
-                              index: i,
-                              letters: widget.letters,
-                              compact: smallCells,
-                              selected:
-                                  !widget.readOnly &&
-                                  first != null &&
-                                  i >= first! &&
-                                  i <= last!,
-                              activeNote: note,
-                              onTap: widget.readOnly ? null : () => range(i),
-                            ),
-                          ),
+                padding: EdgeInsets.fromLTRB(0, compact ? 6 : 12, 0, 16),
+                child: Column(
+                  spacing: gap,
+                  children: [
+                    for (final row in rows)
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: gap,
+                          children: [
+                            for (final i in row)
+                              Expanded(
+                                flex: span(song.measures[i]),
+                                child: bar(i),
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               );
             },
@@ -310,108 +337,120 @@ class _PreviewState extends State<_Preview> {
             valueListenable: audio.position,
             builder: (_, int pos, _) {
               final running = pos >= 0;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  LinearProgressIndicator(
-                    minHeight: 3,
-                    borderRadius: BorderRadius.circular(3),
-                    value: running
-                        ? ((pos - from) / (to - from)).clamp(0.0, 1.0)
-                        : 0,
-                    color: orange,
-                    backgroundColor: const Color(0xffebdfe6),
-                  ),
-                  if (!compact) const SizedBox(height: 5),
-                  ValueListenableBuilder(
-                    valueListenable: audio.ready,
-                    builder: (_, bool? ready, child) => Row(
-                      children: [
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(44, 42),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            foregroundColor: Colors.white,
-                            backgroundColor: ink,
-                          ),
-                          onPressed: ready == null
-                              ? null
-                              : ready == false
-                              ? audio.prepare
-                              : running
-                              ? audio.stop
-                              : play,
-                          icon: Icon(
-                            ready == false
-                                ? Icons.refresh
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x1a694465), offset: Offset(0, 4)),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ValueListenableBuilder(
+                      valueListenable: audio.ready,
+                      builder: (_, bool? ready, child) => Row(
+                        children: [
+                          Chunky(
+                            height: 46,
+                            fontSize: 15,
+                            icon: ready == false
+                                ? Icons.refresh_rounded
                                 : running
                                 ? Icons.stop_rounded
                                 : Icons.play_arrow_rounded,
-                          ),
-                          label: Text(
-                            ready == null
+                            label: ready == null
                                 ? t('加载中', 'Loading', '読込中')
                                 : ready == false
                                 ? t('重试', 'Retry', '再試行')
                                 : running
                                 ? t('停止', 'Stop', '停止')
                                 : t('播放', 'Play', '再生'),
+                            onPressed: ready == null
+                                ? null
+                                : ready == false
+                                ? audio.prepare
+                                : running
+                                ? audio.stop
+                                : play,
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Center(
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                foregroundColor: ink,
-                                backgroundColor: const Color(0xbfffffff),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Center(
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: ink,
+                                  backgroundColor: cream,
+                                  minimumSize: const Size(0, 42),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                  ),
                                 ),
-                              ),
-                              onPressed: chooseTempo,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '$bpm BPM',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
+                                onPressed: chooseTempo,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '$bpm BPM',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    const Icon(
-                                      Icons.expand_more_rounded,
-                                      size: 18,
-                                    ),
-                                  ],
+                                      const SizedBox(width: 2),
+                                      const Icon(
+                                        Icons.expand_more_rounded,
+                                        size: 18,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        if (compact && first != null)
-                          TextButton(
-                            onPressed: clearRange,
-                            child: Text('${first! + 1} – ${last! + 1} ×'),
+                          if (compact && first != null)
+                            TextButton(
+                              onPressed: clearRange,
+                              child: Text('${first! + 1} – ${last! + 1} ×'),
+                            ),
+                          IconButton(
+                            tooltip: t('循环试听', 'Loop preview', '反復'),
+                            style: IconButton.styleFrom(
+                              backgroundColor: loop
+                                  ? const Color(0xffffe4d3)
+                                  : Colors.transparent,
+                            ),
+                            onPressed: () {
+                              audio.stop();
+                              setState(() => loop = !loop);
+                            },
+                            icon: Icon(
+                              Icons.repeat_rounded,
+                              color: loop ? orange : softInk,
+                            ),
                           ),
-                        IconButton(
-                          tooltip: t('循环试听', 'Loop preview', '反復'),
-                          onPressed: () {
-                            audio.stop();
-                            setState(() => loop = !loop);
-                          },
-                          icon: Icon(
-                            Icons.repeat_rounded,
-                            color: loop ? orange : softInk,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: LinearProgressIndicator(
+                        minHeight: 4,
+                        borderRadius: BorderRadius.circular(4),
+                        value: running
+                            ? ((pos - from) / (to - from)).clamp(0.0, 1.0)
+                            : 0,
+                        color: peach,
+                        backgroundColor: const Color(0xfff6ece9),
+                      ),
+                    ),
+                  ],
+                ),
               );
             },
           ),

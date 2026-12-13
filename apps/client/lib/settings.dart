@@ -63,8 +63,6 @@ extension _Settings on _RecorderPageState {
               t('设置', 'Settings', '設定'),
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
-            backgroundColor: const Color(0xfffff8f4),
-            foregroundColor: ink,
           ),
           body: SafeArea(
             child: Align(
@@ -172,7 +170,7 @@ extension _Settings on _RecorderPageState {
                     ]),
                     const SizedBox(height: 24),
                     Text(
-                      t('关于布谷琴谱', 'About Bugu Tunes', '布谷楽譜について'),
+                      t('关于布谷小调', 'About Bugu Tunes', 'ブグメロディについて'),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 8),
@@ -200,27 +198,90 @@ extension _Settings on _RecorderPageState {
 
   Future<void> showRelease() {
     final release = catalog.release!;
-    return showPanel('${t('新版本', 'Update', '新バージョン')}  ${release.version}', [
-      Text(release.notes),
-      const SizedBox(height: 14),
+    if (unreadUpdate) {
+      unawaited(catalog.markReleaseSeen(release.code));
+      refreshVersion();
+    }
+    final date = release.publishedAt
+        .toLocal()
+        .toIso8601String()
+        .split('T')
+        .first;
+    final size = (release.size / (1024 * 1024)).toStringAsFixed(1);
+    const buttonLabel = TextStyle(
+      fontFamily: 'Nunito',
+      fontWeight: FontWeight.w800,
+    );
+    Widget copyPassword(String password) {
+      var copied = false;
+      return StatefulBuilder(
+        builder: (ctx, update) => TextButton.icon(
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: password));
+            if (ctx.mounted) update(() => copied = true);
+          },
+          icon: Icon(
+            copied ? Icons.check_rounded : Icons.copy_rounded,
+            size: 17,
+          ),
+          label: Text(
+            "${copied ? t('已复制', 'Copied', 'コピー済み') : t('复制提取码', 'Copy code', 'コードをコピー')}  $password",
+            style: buttonLabel,
+          ),
+        ),
+      );
+    }
+
+    return showPanel('${t('新版本', 'Update', '新バージョン')} v${release.version}', [
       Text(
-        t(
-          '选择下载源，在浏览器中下载 APK。',
-          'Choose a source to download the APK in your browser.',
-          'ダウンロード元を選んでブラウザで APK を取得してください。',
-        ),
+        '$size MB  ·  $date',
+        style: const TextStyle(color: softInk, fontWeight: FontWeight.w700),
       ),
-      for (final entry in release.sources)
-        ListTile(
-          leading: const Icon(Icons.download_outlined),
-          title: Text(entry.name),
-          subtitle: Text(Uri.parse(entry.url).host),
-          onTap: () => visit(entry.url),
-        ),
       const SizedBox(height: 12),
-      SelectableText(
-        'SHA-256\n${release.sha256}',
-        style: const TextStyle(fontSize: 12),
+      Text(release.notes, style: const TextStyle(height: 1.5)),
+      const SizedBox(height: 20),
+      Text(
+        t('选择下载源', 'Download from', 'ダウンロード元'),
+        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+      ),
+      const SizedBox(height: 8),
+      panel([
+        for (final entry in release.sources) ...[
+          ListTile(
+            title: Text(entry.name),
+            subtitle: Text(Uri.parse(entry.url).host),
+            trailing: const Icon(
+              Icons.open_in_new_rounded,
+              size: 19,
+              color: orange,
+            ),
+            onTap: () => visit(entry.url),
+          ),
+          if (entry.password case final password?)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: copyPassword(password),
+            ),
+        ],
+      ]),
+      const SizedBox(height: 8),
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        shape: const Border(),
+        title: Text(
+          t('文件校验', 'Verify APK', 'ファイルの確認'),
+          style: const TextStyle(fontSize: 14, color: softInk),
+        ),
+        children: [
+          SelectableText(
+            'SHA-256\n${release.sha256}',
+            style: const TextStyle(fontSize: 13),
+          ),
+        ],
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(t('暂不更新', 'Not now', 'あとで'), style: buttonLabel),
       ),
     ]);
   }

@@ -192,7 +192,7 @@ class _EditorState extends State<_Editor> {
       ),
       decoration: InputDecoration(
         labelText: title,
-        fillColor: const Color(0xfffbf6f5),
+        fillColor: cream,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 13,
           vertical: 14,
@@ -205,7 +205,7 @@ class _EditorState extends State<_Editor> {
     ),
   );
 
-  Future<void> listen(Song song, bool letters) async {
+  Future<void> listen(Song song) async {
     FocusScope.of(context).unfocus();
     await h.audio.stop();
     if (!mounted) return;
@@ -214,13 +214,12 @@ class _EditorState extends State<_Editor> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: const Color(0xfffff8f4),
       builder: (ctx) => SafeArea(
         child: SizedBox(
           height: math.min(540.0, MediaQuery.sizeOf(ctx).height * .72),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            child: _Preview(h, song, letters: letters),
+            child: _Preview(h, song),
           ),
         ),
       ),
@@ -231,7 +230,6 @@ class _EditorState extends State<_Editor> {
   @override
   Widget build(BuildContext context) {
     final t = h.t;
-    final letters = h.player['letters'] == true;
     Song? preview;
     String? problem;
     if (value('sheet').isNotEmpty) {
@@ -247,325 +245,354 @@ class _EditorState extends State<_Editor> {
         problem = e.message;
       }
     }
+    final symbols = [
+      ('-', t('延长', 'Hold', '延長')),
+      ('0', t('休止', 'Rest', '休符')),
+      ('[ ]', t('一拍多音', 'Split', '分割')),
+      ('|', t('小节线', 'Bar', '小節線')),
+      ('\n', t('换行', 'Line', '改行')),
+      ('⌫', t('删除', 'Delete', '削除')),
+    ];
     return PopScope(
       canPop: !dirty && !busy,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !busy) leave();
       },
-      child: Scaffold(
-        backgroundColor: const Color(0xfffff8f4),
-        appBar: AppBar(
+      child: Backdrop(
+        child: Scaffold(
           backgroundColor: Colors.transparent,
-          title: Text(
-            widget.revision == null
-                ? t('写谱', 'Editor', '楽譜作成')
-                : t('修订谱面', 'Revise', '修正'),
+          appBar: AppBar(
+            title: Text(
+              widget.revision == null
+                  ? t('写谱', 'Editor', '楽譜作成')
+                  : t('修订谱面', 'Revise', '修正'),
+            ),
+            actions: [
+              IconButton(
+                onPressed: busy ? null : () => finish('copy'),
+                tooltip: t('复制 JSON', 'Copy JSON', 'JSON コピー'),
+                icon: const Icon(Icons.copy),
+              ),
+              IconButton(
+                onPressed: h.instrumentGuide,
+                icon: const Icon(Icons.help_outline),
+              ),
+            ],
           ),
-          actions: [
-            IconButton(
-              onPressed: busy ? null : () => finish('copy'),
-              tooltip: t('复制 JSON', 'Copy JSON', 'JSON コピー'),
-              icon: const Icon(Icons.copy),
-            ),
-            IconButton(
-              onPressed: h.instrumentGuide,
-              icon: const Icon(Icons.help_outline),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: ListView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
-                children: [
-                  panel([
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: field('title', t('曲名', 'Title', '曲名')),
-                          ),
-                          const SizedBox(width: 10),
-                          SizedBox(width: 86, child: field('bpm', 'BPM')),
-                        ],
-                      ),
-                    ),
-                    const Divider(
-                      height: 1,
-                      indent: 14,
-                      endIndent: 14,
-                      color: Color(0xfff0e6ea),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 2, 6, 0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              t('谱面', 'Score', '楽譜'),
-                              style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: const Size(48, 42),
-                            ),
-                            onPressed: () async {
-                              await h.action('letters', !letters);
-                              if (mounted) setState(() {});
-                            },
-                            child: Text(letters ? '123' : 'ABC'),
-                          ),
-                          TextButton.icon(
-                            icon: const Icon(
-                              Icons.play_circle_fill_rounded,
-                              size: 20,
-                            ),
-                            style: TextButton.styleFrom(
-                              foregroundColor: orange,
-                            ),
-                            onPressed: preview == null
-                                ? null
-                                : () => listen(preview!, letters),
-                            label: Text(t('试听', 'Listen', '試聴')),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 15),
-                      child: TextField(
-                        controller: sheet,
-                        onChanged: (_) => changed(),
-                        minLines: 4,
-                        maxLines: 9,
-                        autocorrect: false,
-                        keyboardType: TextInputType.multiline,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          letterSpacing: 1.1,
-                          height: 1.65,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 6,
-                          ),
-                          filled: false,
-                          border: InputBorder.none,
-                          hintStyle: const TextStyle(
-                            color: Color(0xffac9aaa),
-                            fontSize: 15,
-                            letterSpacing: 0,
-                          ),
-                          hintText: t(
-                            '点下方琴键，或在这里输入曲谱',
-                            'Tap a key below or type a score',
-                            '下の鍵盤をタップ、または楽譜を入力',
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (problem != null)
+          body: SafeArea(
+            bottom: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
+                  children: [
+                    panel([
                       Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
-                        ),
-                        child: Text(
-                          problem,
-                          style: const TextStyle(color: orange),
-                        ),
-                      ),
-                    Container(
-                      color: const Color(0xfff5eef4),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Row(
-                        children: [
-                          for (final key in ['-', '0', '[ ]', '|', '\n', '⌫'])
-                            Expanded(
-                              child: TextButton(
-                                style: TextButton.styleFrom(
-                                  padding: EdgeInsets.zero,
-                                  minimumSize: const Size(0, 46),
-                                  textStyle: Theme.of(context)
-                                      .textTheme
-                                      .labelLarge!
-                                      .copyWith(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                ),
-                                onPressed: () => insert(key),
-                                child: switch (key) {
-                                  '⌫' => const Icon(
-                                    Icons.backspace_outlined,
-                                    size: 19,
-                                  ),
-                                  '\n' => const Icon(
-                                    Icons.keyboard_return_rounded,
-                                    size: 20,
-                                  ),
-                                  _ => Text(key),
-                                },
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 10, 8, 12),
-                      child: ValueListenableBuilder(
-                        valueListenable: h.audio.ready,
-                        builder: (_, bool? ready, child) => Row(
+                        padding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
+                        child: Row(
                           children: [
-                            for (var i = 0; i < 7; i++)
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 2,
-                                  ),
-                                  child: FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      padding: EdgeInsets.zero,
-                                      backgroundColor: ink,
-                                      minimumSize: const Size(0, 60),
-                                      textStyle: Theme.of(context)
-                                          .textTheme
-                                          .labelLarge!
-                                          .copyWith(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                    onPressed: ready == true
-                                        ? () async {
-                                            insert(
-                                              letters
-                                                  ? noteLetters[i]
-                                                  : '${i + 1}',
-                                            );
-                                            try {
-                                              await h.audio.play([
-                                                [i, 0, 350],
-                                              ], 350);
-                                            } on PlatformException {
-                                              if (mounted) {
-                                                h.notice(
-                                                  t('演奏中', 'Playing', '演奏中'),
-                                                );
-                                              }
-                                            }
-                                          }
-                                        : null,
-                                    child: Text(
-                                      letters ? noteLetters[i] : '${i + 1}',
-                                    ),
-                                  ),
-                                ),
-                              ),
+                            Expanded(
+                              child: field('title', t('曲名', 'Title', '曲名')),
+                            ),
+                            const SizedBox(width: 10),
+                            SizedBox(width: 86, child: field('bpm', 'BPM')),
                           ],
                         ),
                       ),
-                    ),
-                  ]),
-                  const SizedBox(height: 12),
-                  panel([
-                    ExpansionTile(
-                      shape: const Border(),
-                      collapsedShape: const Border(),
-                      leading: const Icon(Icons.notes_rounded, color: softInk),
-                      title: Text(
-                        t('作品信息', 'Score details', '楽曲情報'),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      const Divider(
+                        height: 1,
+                        indent: 14,
+                        endIndent: 14,
+                        color: Color(0xfff0e6ea),
                       ),
-                      childrenPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                      ),
-                      children: [
-                        Wrap(
-                          spacing: 6,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 2, 6, 0),
+                        child: Row(
                           children: [
-                            for (var i = 1; i <= 3; i++)
-                              ChoiceChip(
-                                label: Text(h.levels[i]),
-                                selected: level == i,
-                                onSelected: (on) {
-                                  level = on ? i : null;
+                            Expanded(
+                              child: Text(
+                                t('谱面', 'Score', '楽譜'),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (sheet.text.trim().isEmpty)
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: softInk,
+                                ),
+                                onPressed: () {
+                                  sheet.text = '1 1 5 5 | 6 6 5 - |\n4 4 3 3 | 2 2 1 - |';
                                   changed();
                                 },
+                                child: Text(
+                                  t('填入示例', 'Example', '例を入れる'),
+                                ),
+                              ),
+                            TextButton.icon(
+                              icon: const Icon(
+                                Icons.play_circle_fill_rounded,
+                                size: 20,
+                              ),
+                              style: TextButton.styleFrom(
+                                foregroundColor: orange,
+                              ),
+                              onPressed: preview == null
+                                  ? null
+                                  : () => listen(preview!),
+                              label: Text(t('试听', 'Listen', '試聴')),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 15),
+                        child: TextField(
+                          controller: sheet,
+                          onChanged: (_) => changed(),
+                          minLines: 4,
+                          maxLines: 9,
+                          autocorrect: false,
+                          keyboardType: TextInputType.multiline,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            letterSpacing: 1.1,
+                            height: 1.65,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 6,
+                            ),
+                            filled: false,
+                            border: InputBorder.none,
+                            hintStyle: const TextStyle(
+                              color: Color(0xffac9aaa),
+                              fontSize: 15,
+                              letterSpacing: 0,
+                            ),
+                            hintText: t(
+                              '点下方琴键，或在这里输入曲谱',
+                              'Tap a key below or type a score',
+                              '下の鍵盤をタップ、または楽譜を入力',
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (problem != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            problem,
+                            style: const TextStyle(color: orange),
+                          ),
+                        ),
+                      Container(
+                        color: const Color(0xfffbf3ef),
+                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                        child: Row(
+                          spacing: 6,
+                          children: [
+                            for (final (key, caption) in symbols)
+                              Expanded(
+                                child: Material(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () => insert(key),
+                                    child: SizedBox(
+                                      height: 50,
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          switch (key) {
+                                            '⌫' => const Icon(
+                                              Icons.backspace_outlined,
+                                              size: 18,
+                                            ),
+                                            '\n' => const Icon(
+                                              Icons.keyboard_return_rounded,
+                                              size: 19,
+                                            ),
+                                            _ => Text(
+                                              key,
+                                              style: const TextStyle(
+                                                fontSize: 17,
+                                                height: 1.1,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          },
+                                          FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              caption,
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                color: softInk,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                           ],
                         ),
-                        field(
-                          'subtitle',
-                          t('副标题 / 出处', 'Subtitle / origin', 'サブタイトル・出典'),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 14, 10, 16),
+                        child: ValueListenableBuilder(
+                          valueListenable: h.audio.ready,
+                          builder: (_, bool? ready, child) => Opacity(
+                            opacity: ready == true ? 1 : .45,
+                            child: Row(
+                              spacing: 6,
+                              children: [
+                                for (var i = 0; i < 7; i++)
+                                  Expanded(
+                                    child: RoundKey(
+                                      index: i,
+                                      onTap: ready == true
+                                          ? () async {
+                                              insert('${i + 1}');
+                                              try {
+                                                await h.audio.play([
+                                                  [i, 0, 350],
+                                                ], 350);
+                                              } on PlatformException {
+                                                if (mounted) {
+                                                  h.notice(
+                                                    t('演奏中', 'Playing', '演奏中'),
+                                                  );
+                                                }
+                                              }
+                                            }
+                                          : null,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
-                        field('author', t('作者', 'Author', '作者')),
-                        field('author_url', t('作者主页', 'Author URL', '作者 URL')),
-                        field(
-                          'tags',
-                          t('标签，逗号分隔', 'Tags, comma separated', 'タグ（カンマ区切り）'),
+                      ),
+                    ]),
+                    const SizedBox(height: 12),
+                    sectionTitle(t('作品信息', 'Score details', '楽曲情報'), lilac),
+                    panel([
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+                        child: Row(
+                          children: [
+                            Text(
+                              t('难度', 'Level', 'レベル'),
+                              style: const TextStyle(
+                                color: softInk,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            // 与网站一致：点第 n 颗星设为 n 星，再点同一颗取消。
+                            for (var i = 1; i <= 3; i++)
+                              IconButton(
+                                tooltip: '★' * i,
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  level = level == i ? null : i;
+                                  changed();
+                                },
+                                icon: Icon(
+                                  Icons.star_rounded,
+                                  size: 30,
+                                  color: level != null && i <= level!
+                                      ? sunny
+                                      : const Color(0xfff3e3d6),
+                                ),
+                              ),
+                          ],
                         ),
-                        field('notes', t('说明', 'Notes', '説明')),
-                      ],
-                    ),
-                  ]),
-                ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+                        child: Column(
+                          children: [
+                            field(
+                              'subtitle',
+                              t('副标题 / 出处', 'Subtitle / origin', 'サブタイトル・出典'),
+                            ),
+                            field('author', t('作者', 'Author', '作者')),
+                            field(
+                              'author_url',
+                              t('作者主页', 'Author URL', '作者 URL'),
+                            ),
+                            field(
+                              'tags',
+                              t(
+                                '标签，逗号分隔',
+                                'Tags, comma separated',
+                                'タグ（カンマ区切り）',
+                              ),
+                            ),
+                            field('notes', t('说明', 'Notes', '説明')),
+                          ],
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (error != null)
-                  Text(error!, style: const TextStyle(color: orange)),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton(
-                        style: ButtonStyle(
-                          padding: WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 8),
-                          ),
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        error!,
+                        style: const TextStyle(
+                          color: orange,
+                          fontWeight: FontWeight.w700,
                         ),
-                        onPressed: busy ? null : () => finish('save'),
-                        child: Text(t('保存到本机', 'Save locally', '端末に保存')),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton(
-                        style: ButtonStyle(
-                          padding: WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 8),
-                          ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Chunky(
+                          icon: Icons.save_alt_rounded,
+                          label: t('保存到本机', 'Save locally', '端末に保存'),
+                          onPressed: busy ? null : () => finish('save'),
                         ),
+                      ),
+                      const SizedBox(width: 6),
+                      TextButton.icon(
+                        icon: const Icon(Icons.cloud_upload_outlined, size: 18),
                         onPressed: busy ? null : () => finish('submit'),
-                        child: Text(t('提交审核', 'Submit', '投稿')),
+                        label: Text(t('提交审核', 'Submit', '投稿')),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),

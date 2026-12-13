@@ -58,7 +58,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     val playing get() = playingId != null
     private var playingId: Int? = null
     val pausedScreen get() = performance?.screen
-    private val targetPackage by lazy { getString(R.string.recorder_target) }
+    private val targetPackages by lazy { resources.getStringArray(R.array.recorder_targets).toSet() }
     private var generation = 0
     private val timing = Handler(Looper.getMainLooper())
     private val screenReceiver = object : BroadcastReceiver() {
@@ -99,7 +99,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
             }
             val root = focused.root ?: return null
             try {
-                return playableWindow(targetPackage, root.packageName, focused.id, touch?.id, playingId)
+                return playableWindow(targetPackages, root.packageName, focused.id, touch?.id, playingId)
             } finally {
                 root.recycle()
             }

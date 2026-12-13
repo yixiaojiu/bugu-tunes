@@ -6,7 +6,7 @@ export const twinkleStar: PublishedSong = {
   updated_at: "2026-12-06T12:26:08.000Z",
   title: "小星星",
   subtitle: "きらきら星 · 法国民谣",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["童谣", "入门"],
   difficulty: 1,
   bpm: 90,

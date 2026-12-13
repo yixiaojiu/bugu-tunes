@@ -4,23 +4,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecorderTest {
-    @Test fun unblockedKeyKeepsPlayingEvenWhenAnotherWindowIsElsewhere() {
-        assertEquals(8, playableWindow("target", "target", 8, 8, null))
-        assertEquals(8, playableWindow("target", "target", 8, 8, 8))
+    private val official = "com.miHoYo.Planet"
+    private val bilibili = "com.miHoYo.Planet.bilibili"
+    private val games = setOf(official, bilibili)
+    private val simulator = "top.yixiaojiu.recorder_sim"
+
+    @Test fun bothGamePackagesCanStartAndContinueWhenTheKeyIsClear() {
+        for (game in games) {
+            assertEquals(8, playableWindow(games, game, 8, 8, null))
+            assertEquals(8, playableWindow(games, game, 8, 8, 8))
+        }
+    }
+
+    @Test fun gameAndSimulatorTargetsAreIsolated() {
+        val debug = setOf(simulator)
+        assertEquals(8, playableWindow(debug, simulator, 8, 8, null))
+        for (game in games) assertNull(playableWindow(debug, game, 8, 8, null))
+        assertNull(playableWindow(games, simulator, 8, 8, null))
     }
 
     @Test fun wrongPackageUnknownWindowAndCoveredKeyDoNotAllowInput() {
         for (playingId in listOf(null, 8)) {
-            assertNull(playableWindow("target", "other", 8, 8, playingId))
-            assertNull(playableWindow("target", null, 8, 8, playingId))
-            assertNull(playableWindow("target", "target", 8, null, playingId))
-            assertNull(playableWindow("target", "target", 8, 9, playingId))
+            assertNull(playableWindow(games, "$official.other", 8, 8, playingId))
+            assertNull(playableWindow(games, null, 8, 8, playingId))
+            assertNull(playableWindow(games, official, 8, null, playingId))
+            assertNull(playableWindow(games, bilibili, 8, 9, playingId))
         }
     }
 
-    @Test fun replacementWindowNeedsManualRestartEvenInSamePackage() {
-        assertNull(playableWindow("target", "target", 9, 9, 8))
-        assertEquals(9, playableWindow("target", "target", 9, 9, null))
+    @Test fun replacementWindowNeedsManualRestartEvenInAnAllowedPackage() {
+        assertEquals(8, playableWindow(games, official, 8, 8, null))
+        assertNull(playableWindow(games, official, 9, 9, 8))
+        assertNull(playableWindow(games, bilibili, 9, 9, 8))
+        assertEquals(9, playableWindow(games, bilibili, 9, 9, null))
     }
 
     @Test fun portraitIsForSongChoiceOnly() {

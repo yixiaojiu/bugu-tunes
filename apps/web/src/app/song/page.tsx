@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { SongDetail } from "@/features/sheet/song-detail";
 import { DynamicPage } from "@/i18n/provider";
+import { SITE_NAME } from "@/lib/site";
 
 export const metadata: Metadata = {
   description:
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
 /** 谱面页：/song?id=xxx。静态导出下读取查询参数的组件必须包在 Suspense 里。 */
 export default function SongPage() {
   return (
-    <DynamicPage title="竖笛按键谱 · 布谷琴谱">
+    <DynamicPage title={`竖笛按键谱 · ${SITE_NAME}`}>
       <SongDetail />
     </DynamicPage>
   );

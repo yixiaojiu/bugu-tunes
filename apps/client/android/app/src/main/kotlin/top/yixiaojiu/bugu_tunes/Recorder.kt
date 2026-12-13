@@ -53,13 +53,13 @@ fun preferredLanguage(languages: List<String>): String {
 
 // 焦点窗口和落点所在的最上层窗口必须是同一个。演奏过程中还要保持窗口 ID 不变。
 internal fun playableWindow(
-    targetPackage: String,
+    targetPackages: Set<String>,
     focusedPackage: CharSequence?,
     focusedId: Int,
     touchId: Int?,
     playingId: Int?,
 ): Int? {
-    if (focusedPackage?.toString() != targetPackage || focusedId != touchId) return null
+    if (focusedPackage?.toString() !in targetPackages || focusedId != touchId) return null
     if (playingId != null && focusedId != playingId) return null
     return focusedId
 }

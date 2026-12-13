@@ -6,7 +6,7 @@ export const butterfly: PublishedSong = {
   updated_at: "2026-12-06T12:26:08.000Z",
   title: "蝴蝶",
   subtitle: "ちょうちょう · 德国民谣",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["童谣"],
   difficulty: 2,
   bpm: 100,

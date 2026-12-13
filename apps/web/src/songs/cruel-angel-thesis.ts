@@ -7,7 +7,7 @@ export const cruelAngelThesis: PublishedSong = {
   updated_at: "2026-12-06T13:31:59.000Z",
   title: "残酷天使的行动纲领",
   subtitle: "残酷な天使のテーゼ · 《新世纪福音战士》· 作曲 佐藤英敏",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["动漫", "改编版"],
   difficulty: 3,
   bpm: 128,

@@ -1,0 +1,71 @@
+name: Client CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &client-paths
+      - 'apps/client/**'
+      - 'apps/web/public/audio/recorder.wav'
+      - 'apps/web/public/client/version.json'
+      - 'apps/web/scripts/export-client-assets.mjs'
+      - 'apps/web/src/features/import/**'
+      - 'apps/web/package.json'
+      - '.github/workflows/client-*.yml'
+      - '.node-version'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+  push:
+    branches: [main]
+    paths: *client-paths
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: node --test apps/client/test/release.test.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @bugu-tunes/web assets:android
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - name: Check Flutter client
+        working-directory: apps/client
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - name: Build ARM64 APK and run Android unit tests
+        working-directory: apps/client
+        run: |
+          flutter build apk --${{ github.ref_type == 'tag' && 'release' || 'debug' }} --no-pub --target-platform android-arm64
+          cd android
+          ./gradlew :app:testDebugUnitTest
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: unsigned-android
+          path: |
+            apps/client/build/app/outputs/apk/release/app-release-unsigned.apk
+            apps/client/build/app/outputs/apk/release/output-metadata.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

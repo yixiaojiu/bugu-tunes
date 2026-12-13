@@ -8,7 +8,7 @@ const submission: PublishedSongSummary = {
   id: "online01",
   title: "星夜",
   bpm: 80,
-  owner_username: "布谷琴谱",
+  owner_username: "布谷小调",
   source: "player",
   published_at: "2026-12-12T03:00:00.000Z",
   updated_at: "2026-12-12T03:00:00.000Z",
@@ -107,7 +107,7 @@ describe("曲库搜索", () => {
     expect(players).toContainEqual(expect.objectContaining({ title: "原神主题曲", author: "界" }));
     expect(searchSongs(library, "原神主题曲", { source: "bugu" })).toEqual([]);
     expect(searchSongs(library, "小星星", { source: "bugu" })).toContainEqual(
-      expect.objectContaining({ title: "小星星", author: "布谷琴谱" }),
+      expect.objectContaining({ title: "小星星", author: "布谷小调" }),
     );
     expect(searchSongs(library, "", { source: "bugu" }).length + players.length).toBe(
       library.length,

@@ -19,8 +19,6 @@ extension _PlaybackGuide on _RecorderPageState {
         builder: (page) => Scaffold(
           appBar: AppBar(
             title: Text(t('自动演奏指南', 'Auto-play guide', '自動演奏ガイド')),
-            backgroundColor: const Color(0xfffff8f4),
-            foregroundColor: ink,
           ),
           body: SafeArea(
             child: Align(
@@ -87,7 +85,11 @@ extension _PlaybackGuide on _RecorderPageState {
         'In Accessibility, find Downloaded apps or Installed services.',
         'ユーザー補助で「ダウンロードしたアプリ」または「インストール済みのサービス」を探します。',
       ),
-      t('在列表里点「布谷琴谱」。', 'Select Bugu Tunes from the list.', '一覧から「布谷楽譜」を選びます。'),
+      t(
+        '在列表里点「布谷小调」。',
+        'Select Bugu Tunes from the list.',
+        '一覧から「ブグメロディ」を選びます。',
+      ),
       t(
         '打开服务开关，阅读系统提示，同意后再允许。',
         'Turn on the service. Read the system prompt and allow access only if you agree.',
@@ -120,7 +122,7 @@ extension _PlaybackGuide on _RecorderPageState {
             children: [
               CircleAvatar(
                 radius: 12,
-                backgroundColor: ink,
+                backgroundColor: peach,
                 foregroundColor: Colors.white,
                 child: Text(
                   '${i + 1}',
@@ -213,17 +215,17 @@ extension _PlaybackGuide on _RecorderPageState {
             (
               Icons.layers_outlined,
               t(
-                '切换应用时别划掉布谷琴谱。只想隐藏悬浮球，在面板点关闭即可。',
+                '切换应用时别划掉布谷小调。只想隐藏悬浮球，在面板点关闭即可。',
                 'Keep Bugu Tunes in Recents. To hide the ball, close it from the panel.',
-                '履歴から布谷楽譜を消さず、ボールだけを隠すときはパネルから閉じます。',
+                '履歴からブグメロディを消さず、ボールだけを隠すときはパネルから閉じます。',
               ),
             ),
             (
               Icons.lock_outline,
               t(
-                '经常一键清理后台？可以在最近任务中锁定布谷琴谱。',
+                '经常一键清理后台？可以在最近任务中锁定布谷小调。',
                 'If you use Clear all, try locking Bugu Tunes in Recents.',
-                '履歴を一括消去する場合は布谷楽譜を履歴にロックします。',
+                '履歴を一括消去する場合はブグメロディを履歴にロックします。',
               ),
             ),
             (
@@ -268,7 +270,7 @@ extension _PlaybackGuide on _RecorderPageState {
     final menus = [
       t('无障碍', 'Accessibility', 'ユーザー補助'),
       t('已下载的应用', 'Downloaded apps', 'ダウンロードしたアプリ'),
-      t('布谷琴谱', 'Bugu Tunes', '布谷楽譜'),
+      appName(context),
       t('使用服务', 'Use service', 'サービスを使用'),
     ];
     return ExcludeSemantics(
@@ -303,22 +305,28 @@ extension _PlaybackGuide on _RecorderPageState {
               child: Row(
                 children: [
                   if (step != 2) ...[
-                    Container(
-                      decoration: BoxDecoration(
-                        color: step == 0
-                            ? const Color(0xffe4ecff)
-                            : const Color(0xffffe2cb),
+                    if (step == 0)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xffe4ecff),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        padding: const EdgeInsets.all(4),
+                        child: const Icon(
+                          Icons.accessibility_new_rounded,
+                          color: Color(0xff476acf),
+                          size: 19,
+                        ),
+                      )
+                    else
+                      ClipRRect(
                         borderRadius: BorderRadius.circular(8),
+                        child: Image.asset(
+                          'assets/yuno.webp',
+                          width: 27,
+                          height: 27,
+                        ),
                       ),
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(
-                        step == 0
-                            ? Icons.accessibility_new_rounded
-                            : Icons.music_note_rounded,
-                        color: step == 0 ? const Color(0xff476acf) : ink,
-                        size: 19,
-                      ),
-                    ),
                     const SizedBox(width: 8),
                   ],
                   Expanded(

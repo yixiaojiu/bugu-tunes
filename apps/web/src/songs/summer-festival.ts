@@ -7,7 +7,7 @@ export const summerFestival: PublishedSong = {
   updated_at: "2026-12-06T12:26:08.000Z",
   title: "夏祭之夜",
   subtitle: "原创 · 日式五声音阶",
-  author: "布谷琴谱",
+  author: "布谷小调",
   tags: ["原创", "和风"],
   difficulty: 2,
   bpm: 92,

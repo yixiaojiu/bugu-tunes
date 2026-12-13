@@ -14,6 +14,7 @@ void main() {
   late Directory dir;
   late Map<String, dynamic> prefs;
   late List<String> calls;
+  String? openedUrl;
   late int previewDuration;
   String? link;
   setUp(() {
@@ -36,6 +37,7 @@ void main() {
       );
     }
     calls = [];
+    openedUrl = null;
     link = null;
     prefs = {
       'song': null,
@@ -52,6 +54,9 @@ void main() {
       calls.add(call.method);
       final a = call.arguments;
       switch (call.method) {
+        case 'openUrl':
+          openedUrl = a as String;
+          return true;
         case 'readSession':
         case 'audioReady':
         case 'silence':
@@ -62,8 +67,6 @@ void main() {
           return null;
         case 'view':
           prefs['recent'] = [a];
-        case 'letters':
-          prefs['letters'] = a;
         case 'initialize':
           return {'dir': dir.path, 'version': '0.2.0', 'code': 2, 'link': link};
         case 'status':
@@ -188,7 +191,7 @@ void main() {
     expect(find.text('长曲库 0999'), findsOneWidget);
   });
 
-  testWidgets('看谱拍内均分，音格随标注切换，竖屏两列横屏四列', (tester) async {
+  testWidgets('看谱拍内均分，只显示数字，竖屏两列横屏四列', (tester) async {
     final file = File('${dir.path}/builtin.json');
     final cache = jsonDecode(file.readAsStringSync());
     final song = cache['data']['songs'][0];
@@ -206,21 +209,21 @@ void main() {
         tester.getTopLeft(find.byKey(ValueKey('bar-$bar'))).dy;
     expect(top(0), top(1));
     expect(top(2), greaterThan(top(0)));
-    await tap(tester, 'ASD');
-    expect(find.text('A'), findsWidgets);
-    final letters = tester
+    expect(find.text('ASD'), findsNothing);
+    expect(find.text('A'), findsNothing);
+    final digits = tester
         .widgetList<Text>(find.byType(Text))
+        // 带 key 的是小节编号，只统计音格。
+        .where((e) => e.key == null)
         .map((e) => e.data)
-        .where((e) => e != null && RegExp(r'^[ASDFJKL]$').hasMatch(e))
+        .where((e) => e != null && RegExp(r'^[1-7]$').hasMatch(e))
         .join();
-    expect(letters, startsWith('ASSAASSA'));
-    expect(letters, hasLength(31));
+    expect(digits, startsWith('12211221'));
+    expect(digits, hasLength(31));
     tester.view.physicalSize = const Size(800, 360);
     await tester.pumpAndSettle();
     expect(top(0), top(3));
     expect(top(4), greaterThan(top(3)));
-    await tap(tester, '123');
-    expect(find.text('A'), findsNothing);
   });
 
   testWidgets('试听速度可微调、取消和复原，自动演奏单独保存 BPM', (tester) async {
@@ -251,8 +254,11 @@ void main() {
     await tap(tester, '90 BPM');
     await tap(tester, '0.5×');
     await tap(tester, '完成');
-    await tap(tester, '设置自动演奏');
+    await tap(tester, '自动演奏');
     expect(prefs['bpm'], 90);
+    // 窄屏下曲目卡片排在三步引导之后，需要先滚动到可见。
+    await tester.ensureVisible(find.text('演奏设置'));
+    await tester.pumpAndSettle();
     await tap(tester, '演奏设置');
     tester.widget<Slider>(find.byType(Slider).first).onChanged!(115);
     await tester.pumpAndSettle();
@@ -297,6 +303,11 @@ void main() {
     await open(tester);
     await tap(tester, '创作');
     await tap(tester, '自己写谱');
+    await tap(tester, '填入示例');
+    expect(find.textContaining('1 1 5 5'), findsOneWidget);
+    expect(find.text('填入示例'), findsNothing);
+    await tester.enterText(find.byType(TextField).at(2), '');
+    await tester.pumpAndSettle();
     await tap(tester, '1');
     await tap(tester, '2');
     await tap(tester, '3');
@@ -309,8 +320,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 2 3'), findsOneWidget);
     expect(calls.last, 'silence');
-    await tap(tester, '作品信息');
+    // 作品信息平铺展示，难度用星星，再点同一颗取消。
+    await tester.ensureVisible(find.text('作者'));
+    await tester.pumpAndSettle();
     expect(find.text('作者'), findsOneWidget);
+    Color? star(String tip) => tester
+        .widget<Icon>(
+          find.descendant(of: find.byTooltip(tip), matching: find.byType(Icon)),
+        )
+        .color;
+    await tester.tap(find.byTooltip('★★'));
+    await tester.pumpAndSettle();
+    expect([star('★'), star('★★'), star('★★★')], [sunny, sunny, isNot(sunny)]);
+    await tester.tap(find.byTooltip('★★'));
+    await tester.pumpAndSettle();
+    expect(star('★'), isNot(sunny));
   });
 
   testWidgets('初次使用，窄屏点击授权仅打开设置', (tester) async {
@@ -334,7 +358,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('查看设置图解'), findsNothing);
-    expect(find.textContaining('划掉布谷琴谱'), findsOneWidget);
+    expect(find.textContaining('划掉布谷小调'), findsOneWidget);
     expect(find.text('开启悬浮球'), findsOneWidget);
     expect(calls, isNot(contains('enable')));
   });
@@ -385,8 +409,8 @@ void main() {
       expect(find.text(help), findsOneWidget);
       expect(find.textContaining(path), findsWidgets);
       final menus = switch (language) {
-        'zh' => ['无障碍', '已下载的应用', '布谷琴谱', '关闭', '使用服务'],
-        'ja' => ['ユーザー補助', 'ダウンロードしたアプリ', '布谷楽譜', 'オフ', 'サービスを使用'],
+        'zh' => ['无障碍', '已下载的应用', '布谷小调', '关闭', '使用服务'],
+        'ja' => ['ユーザー補助', 'ダウンロードしたアプリ', 'ブグメロディ', 'オフ', 'サービスを使用'],
         _ => [
           'Accessibility',
           'Downloaded apps',
@@ -480,7 +504,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.favorite_outline_rounded).first);
     await tester.pumpAndSettle();
     expect(prefs['favorites'], [link]);
-    await tap(tester, '设置自动演奏');
+    await tap(tester, '自动演奏');
     expect(find.text('游戏内自动演奏'), findsOneWidget);
     expect(calls, isNot(contains('enable')));
     expect(prefs['song'], link);
@@ -494,7 +518,7 @@ void main() {
     await tap(tester, '单曲循环');
     await tap(tester, '选用此曲');
     expect(prefs['repeat'], isTrue);
-    await tap(tester, '选曲');
+    await tap(tester, '换一首');
     await tap(tester, '小星星');
     expect(prefs['song'], isNot(link));
     expect(prefs['repeat'], isFalse);
@@ -505,10 +529,13 @@ void main() {
     await open(tester);
     await tap(tester, '创作');
     await tap(tester, 'AI 导入');
+    expect(find.textContaining('布谷小调」的竖笛按键谱'), findsOneWidget);
     await tester.enterText(
       find.byType(TextField).last,
       '{"title":"PrivateDemo","bpm":90,"sheet":"1 - 3 [04] | 5 0 4 2"}',
     );
+    await tester.ensureVisible(find.text('预览与编辑'));
+    await tester.pumpAndSettle();
     await tap(tester, '预览与编辑');
     expect(find.text('PrivateDemo'), findsOneWidget);
     expect(File('${dir.path}/imports.json').existsSync(), isFalse);
@@ -532,7 +559,7 @@ void main() {
     expect(calls, isNot(contains('enable')));
   });
 
-  testWidgets('发现高版本只显示提示，下载前展示镜像与校验值', (tester) async {
+  void cacheRelease(int code) {
     File('${dir.path}/version.json').writeAsStringSync(
       jsonEncode({
         'expires': DateTime.now()
@@ -540,26 +567,89 @@ void main() {
             .millisecondsSinceEpoch,
         'data': {
           'android': {
-            'versionCode': 3,
-            'versionName': '0.3.0',
+            'versionCode': code,
+            'versionName': '0.$code.0',
+            'publishedAt': '2026-12-13T10:00:00Z',
+            'size': 19510939,
             'sha256': 'a' * 64,
             'notes': 'Update notes',
             'sources': [
-              {'name': 'A', 'url': 'https://one.example/android.apk'},
-              {'name': 'B', 'url': 'https://two.example/android.apk'},
+              {'name': 'GitHub 中国加速', 'url': 'https://one.example/android.apk'},
+              {'name': 'GitHub', 'url': 'https://two.example/android.apk'},
+              {
+                'name': '蓝奏云',
+                'url': 'https://three.example/share',
+                'password': '0023',
+              },
             ],
           },
         },
       }),
     );
+  }
+
+  final dots = find.byWidgetPredicate((w) => w is Badge && w.isLabelVisible);
+  testWidgets('更新提醒不弹窗，查看后红点消失，保留下载卡片并支持复制提取码', (tester) async {
+    String? copied;
+    channel.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+      return null;
+    });
+    addTearDown(
+      () => channel.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    cacheRelease(3);
     await open(tester);
+    expect(find.byType(BottomSheet), findsNothing);
     await tap(tester, '我的');
-    await tester.tap(find.textContaining('发现新版本'));
-    await tester.pumpAndSettle();
+    expect(dots, findsNWidgets(2));
+    await tap(tester, '发现新版本 v0.3.0');
+    expect(find.textContaining('18.6 MB'), findsOneWidget);
     expect(find.text('one.example'), findsOneWidget);
     expect(find.text('two.example'), findsOneWidget);
-    expect(find.textContaining('SHA-256'), findsOneWidget);
+    expect(find.text('three.example'), findsOneWidget);
+    expect(find.byType(SelectableText), findsNothing);
+    await tap(tester, '复制提取码  0023');
+    expect(copied, '0023');
+    expect(find.text('已复制  0023'), findsOneWidget);
+    await tap(tester, '文件校验');
+    expect(
+      tester.widget<SelectableText>(find.byType(SelectableText)).data,
+      'SHA-256\n${'a' * 64}',
+    );
     expect(calls, isNot(contains('openUrl')));
+    await tap(tester, '蓝奏云');
+    expect(openedUrl, 'https://three.example/share');
+    await tester.ensureVisible(find.text('暂不更新'));
+    await tap(tester, '暂不更新');
+    expect(dots, findsNothing);
+    expect(find.text('发现新版本 v0.3.0'), findsOneWidget);
+    final seen = File('${dir.path}/seen-version.json');
+    for (var i = 0; i < 60 && !seen.existsSync(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(seen.readAsStringSync(), '3');
+  });
+
+  testWidgets('已读版本不再提醒', (tester) async {
+    File('${dir.path}/seen-version.json').writeAsStringSync('3');
+    cacheRelease(3);
+    await open(tester);
+    await tap(tester, '我的');
+    expect(dots, findsNothing);
+    expect(find.text('发现新版本 v0.3.0'), findsOneWidget);
+  });
+
+  testWidgets('更高版本重新显示红点', (tester) async {
+    File('${dir.path}/seen-version.json').writeAsStringSync('3');
+    cacheRelease(4);
+    await open(tester);
+    await tap(tester, '我的');
+    expect(dots, findsNWidgets(2));
+    expect(find.text('发现新版本 v0.4.0'), findsOneWidget);
   });
 
   testWidgets('设置为独立页面，关闭指南后仍在设置，返回时保留曲库搜索', (tester) async {

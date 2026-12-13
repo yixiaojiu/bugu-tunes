@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'catalog.dart';
 import 'songs.dart';
 
+part 'ui.dart';
 part 'settings.dart';
 part 'home.dart';
 part 'library/library_page.dart';
@@ -29,12 +30,16 @@ part 'account/submissions_page.dart';
 part 'account/community_api.dart';
 part 'account/turnstile.dart';
 
-const ink = Color(0xff493954);
-const peach = Color(0xffffad76);
-const orange = Color(0xffa54618);
 const controls = MethodChannel('top.yixiaojiu.bugu_tunes/recorder');
 
 void main() => runApp(const BuguTunes());
+
+String appName(BuildContext context) =>
+    switch (Localizations.localeOf(context).languageCode) {
+      'en' => 'Bugu Tunes',
+      'ja' => 'ブグメロディ',
+      _ => '布谷小调',
+    };
 
 Locale preferredLocale(List<Locale> locales) {
   if (locales.any((l) => l.languageCode == 'zh')) return const Locale('zh');
@@ -57,36 +62,12 @@ class _BuguTunesState extends State<BuguTunes> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'Bugu Tunes',
+    onGenerateTitle: appName,
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     supportedLocales: const [Locale('zh'), Locale('en'), Locale('ja')],
     locale: language == 'auto' ? null : Locale(language),
     localeListResolutionCallback: (locales, _) => preferredLocale(locales!),
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: ink,
-        primary: ink,
-        secondary: orange,
-        surface: const Color(0xfffff9f7),
-      ),
-      textTheme: ThemeData.light().textTheme.apply(
-        bodyColor: ink,
-        displayColor: ink,
-      ),
-      scaffoldBackgroundColor: const Color(0xfffff8f4),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(22),
-          borderSide: BorderSide.none,
-        ),
-      ),
-      filledButtonTheme: const FilledButtonThemeData(
-        style: ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(48, 50))),
-      ),
-    ),
+    theme: theme,
     home: RecorderPage(
       onLanguage: (value) {
         if (language != value) setState(() => language = value);
@@ -94,6 +75,144 @@ class _BuguTunesState extends State<BuguTunes> {
     ),
   );
 }
+
+final theme = ThemeData(
+  useMaterial3: true,
+  fontFamily: 'Nunito',
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: peach,
+    primary: peachDeep,
+    onPrimary: Colors.white,
+    secondary: orange,
+    surface: cream,
+    onSurface: ink,
+  ),
+  scaffoldBackgroundColor: cream,
+  splashFactory: InkSparkle.splashFactory,
+  appBarTheme: const AppBarTheme(
+    backgroundColor: Colors.transparent,
+    surfaceTintColor: Colors.transparent,
+    scrolledUnderElevation: 0,
+    foregroundColor: ink,
+    systemOverlayStyle: SystemUiOverlayStyle.dark,
+    titleTextStyle: TextStyle(
+      fontFamily: 'Nunito',
+      color: ink,
+      fontSize: 20,
+      fontWeight: FontWeight.w900,
+    ),
+  ),
+  textButtonTheme: TextButtonThemeData(
+    style: TextButton.styleFrom(
+      foregroundColor: orange,
+      textStyle: const TextStyle(fontWeight: FontWeight.w800),
+    ),
+  ),
+  filledButtonTheme: FilledButtonThemeData(
+    style: FilledButton.styleFrom(
+      backgroundColor: peach,
+      foregroundColor: Colors.white,
+      minimumSize: const Size(48, 48),
+      textStyle: const TextStyle(fontWeight: FontWeight.w900),
+    ),
+  ),
+  inputDecorationTheme: InputDecorationTheme(
+    filled: true,
+    fillColor: Colors.white,
+    hintStyle: const TextStyle(color: softInk),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(18),
+      borderSide: BorderSide.none,
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(18),
+      borderSide: const BorderSide(color: peach, width: 2),
+    ),
+  ),
+  chipTheme: ChipThemeData(
+    showCheckmark: false,
+    side: BorderSide.none,
+    shape: const StadiumBorder(),
+    color: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.selected) ? peach : Colors.white,
+    ),
+    labelStyle: const TextStyle(color: ink, fontWeight: FontWeight.w800),
+    secondaryLabelStyle: const TextStyle(
+      color: Colors.white,
+      fontWeight: FontWeight.w900,
+    ),
+  ),
+  sliderTheme: const SliderThemeData(
+    activeTrackColor: peach,
+    inactiveTrackColor: keyShadow,
+    thumbColor: peachDeep,
+    trackHeight: 6,
+  ),
+  switchTheme: SwitchThemeData(
+    trackColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.selected) ? peach : keyShadow,
+    ),
+    thumbColor: const WidgetStatePropertyAll(Colors.white),
+    trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+  ),
+  progressIndicatorTheme: const ProgressIndicatorThemeData(color: peach),
+  bottomSheetTheme: const BottomSheetThemeData(
+    backgroundColor: cream,
+    surfaceTintColor: Colors.transparent,
+    dragHandleColor: keyShadow,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+    ),
+  ),
+  dialogTheme: const DialogThemeData(
+    backgroundColor: cream,
+    surfaceTintColor: Colors.transparent,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(28)),
+    ),
+    titleTextStyle: TextStyle(
+      fontFamily: 'Nunito',
+      color: ink,
+      fontSize: 20,
+      fontWeight: FontWeight.w900,
+    ),
+  ),
+  popupMenuTheme: PopupMenuThemeData(
+    color: Colors.white,
+    surfaceTintColor: Colors.transparent,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    textStyle: const TextStyle(color: ink, fontWeight: FontWeight.w700),
+  ),
+  snackBarTheme: SnackBarThemeData(
+    behavior: SnackBarBehavior.floating,
+    backgroundColor: ink,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    contentTextStyle: const TextStyle(
+      fontFamily: 'Nunito',
+      color: Colors.white,
+      fontWeight: FontWeight.w700,
+    ),
+  ),
+  listTileTheme: const ListTileThemeData(
+    iconColor: ink,
+    titleTextStyle: TextStyle(
+      fontFamily: 'Nunito',
+      color: ink,
+      fontSize: 16,
+      fontWeight: FontWeight.w800,
+    ),
+    subtitleTextStyle: TextStyle(
+      fontFamily: 'Nunito',
+      color: softInk,
+      fontSize: 13,
+    ),
+  ),
+  textTheme: ThemeData.light().textTheme.apply(
+    fontFamily: 'Nunito',
+    bodyColor: ink,
+    displayColor: ink,
+  ),
+);
 
 class RecorderPage extends StatefulWidget {
   const RecorderPage({super.key, required this.onLanguage});
@@ -134,6 +253,8 @@ class _RecorderPageState extends State<RecorderPage>
   bool get enabled => player['connected'] == true;
   bool get floating => player['floating'] == true;
   bool get updateAvailable => (catalog.release?.code ?? 0) > code;
+  bool get unreadUpdate =>
+      updateAvailable && catalog.seenVersion != catalog.release!.code;
   Song? get current => songs.where((s) => s.id == player['song']).firstOrNull;
   String get target => kDebugMode
       ? t('竖笛模拟台', 'Recorder simulator', 'リコーダーシミュレーター')

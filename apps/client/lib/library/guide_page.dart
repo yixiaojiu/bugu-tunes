@@ -3,14 +3,11 @@ part of '../main.dart';
 extension _Guide on _RecorderPageState {
   void instrumentGuide() {
     showPanel(t('竖笛弹奏指南', 'Recorder guide', 'リコーダーガイド'), [
-      const Text(
-        '1    2    3    4    5    6    7\nA    S    D    F    J    K    L',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 19,
-          fontWeight: FontWeight.w800,
-          height: 1.7,
-        ),
+      Row(
+        spacing: 6,
+        children: [
+          for (var i = 0; i < 7; i++) Expanded(child: RoundKey(index: i)),
+        ],
       ),
       const SizedBox(height: 18),
       Text(

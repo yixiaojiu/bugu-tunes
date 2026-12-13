@@ -46,7 +46,6 @@ class PlayerStore(context: Context) {
         "bpm" to prefs.getInt("bpm", 0),
         "bar" to prefs.getInt("bar", 0),
         "repeat" to prefs.getBoolean("repeat", false),
-        "letters" to prefs.getBoolean("letters", false),
         "language" to prefs.getString("language", "auto"),
         "favorites" to ids("favorites"), "recent" to ids("recent")
     )

@@ -2,7 +2,9 @@
 
 [English](README.md) · **简体中文** · [日本語](README.ja.md)
 
-# ⭐ 布谷琴谱
+<img src="apps/web/public/icons/icon-192.png" alt="布谷小调" width="96" height="96" />
+
+# 布谷小调
 
 **跟着按键提示，弹会《星布谷地》里的第一首竖笛曲。**
 
@@ -13,7 +15,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38bdf8?logo=tailwindcss&logoColor=white)
 
-<img src="docs/screenshot.png" alt="布谷琴谱谱面页，试听时当前音符与按键同步高亮" width="860" />
+<img src="docs/screenshot.png" alt="布谷小调谱面页，试听时当前音符与按键同步高亮" width="860" />
 
 </div>
 
@@ -44,7 +46,7 @@
 - **[AI 导入](https://bugu-tunes.yixiaojiu.top/import)** 提供当前语言的提示词。把提示词和曲名发给 AI，有简谱也可以附上。只把回答里的 JSON 粘贴回来，再试听核对。
 - **投稿到公共曲库** 可以从编辑器或本机谱面页发起。投稿需要创作者账号，邮箱选填。「我的曲谱 → 我的投稿」可以查看审核状态、提交修订、撤回待审核投稿或下架已发布谱面。修订审核期间，旧版继续公开。
 - 已发布的谱面可以通过 `/song?id=xxxxxxxx` 分享。改标题不会改变 ID。本机谱面的链接只能在保存它的浏览器中打开。
-- 在首页点「安装到手机」，就能像 App 一样打开网站。iOS 在 Safari 的分享菜单中选择「添加到主屏幕」，安装后可能需要重新导入本机谱面。微信或 QQ 内请先用浏览器打开。
+- 在[客户端下载页](https://bugu-tunes.yixiaojiu.top/download)查看 Android 版发布进度，发布后可在这里下载安装包。
 
 ## 📝 谱面格式与 JSON
 
@@ -63,7 +65,7 @@
 {
   "title": "团子大家族",
   "subtitle": "だんご大家族 · 《CLANNAD》· 作曲 麻枝准",
-  "author": "布谷琴谱",
+  "author": "布谷小调",
   "tags": ["动漫", "治愈"],
   "difficulty": 2,
   "bpm": 120,

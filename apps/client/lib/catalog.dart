@@ -19,20 +19,29 @@ enum Feed {
   final Duration ttl;
 }
 
-class AndroidRelease {
-  final int code;
+class ClientRelease {
+  final int code, size;
+  final DateTime publishedAt;
   final String version, notes, sha256;
-  final List<({String name, String url})> sources;
-  AndroidRelease(Map<String, dynamic> data)
+  final List<({String name, String url, String? password})> sources;
+  ClientRelease(Map<String, dynamic> data)
     : code = data['versionCode'] as int,
       version = data['versionName'] as String,
+      size = data['size'] as int,
+      publishedAt = DateTime.parse(data['publishedAt'] as String),
       notes = data['notes'] as String,
       sha256 = data['sha256'] as String,
       sources = [
         for (final s in data['sources'] as List)
-          (name: s['name'] as String, url: s['url'] as String),
+          (
+            name: s['name'] as String,
+            url: s['url'] as String,
+            password: s['password'] as String?,
+          ),
       ] {
     if (code < 1 ||
+        size < 1 ||
+        !publishedAt.isUtc ||
         version.trim().isEmpty ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(sha256) ||
         sources.isEmpty) {
@@ -41,6 +50,7 @@ class AndroidRelease {
     for (final s in sources) {
       final uri = Uri.parse(s.url);
       if (s.name.trim().isEmpty ||
+          s.password?.trim().isEmpty == true ||
           uri.scheme != 'https' ||
           uri.host.isEmpty ||
           uri.userInfo.isNotEmpty) {
@@ -73,7 +83,9 @@ class Catalog {
   final errors = <Feed>{};
   List<Song> builtIn = [], community = [];
   List<Map<String, dynamic>> imports = [];
-  AndroidRelease? release;
+  ClientRelease? release;
+  int? seenVersion;
+  File get _seen => File('${dir.path}/seen-version.json');
   File get panel => File('${dir.path}/panel.json');
   File get local => File('${localDir ?? dir.path}/imports.json');
   File _file(Feed feed) => File('${dir.path}/${feed.name}.json');
@@ -83,6 +95,9 @@ class Catalog {
   bool get complete =>
       _cache.containsKey(Feed.builtin) && _cache.containsKey(Feed.community);
   Future<void> load() async {
+    if (await _seen.exists()) {
+      seenVersion = jsonDecode(await _seen.readAsString()) as int;
+    }
     if (await local.exists()) {
       imports = (jsonDecode(await local.readAsString()) as List)
           .cast<Map<String, dynamic>>()
@@ -98,12 +113,16 @@ class Catalog {
     }
   }
 
+  Future<void> markReleaseSeen(int code) {
+    seenVersion = code;
+    return saveJson(_seen, code);
+  }
+
   void _apply(Feed feed, Map<String, dynamic> data) {
     if (feed == Feed.version) {
-      if (!data.containsKey('android')) throw const FormatException('android');
-      release = data['android'] == null
-          ? null
-          : AndroidRelease(data['android']);
+      final platform = defaultTargetPlatform.name.toLowerCase();
+      if (!data.containsKey(platform)) throw FormatException(platform);
+      release = data[platform] == null ? null : ClientRelease(data[platform]);
       return;
     }
     final items = readSongs(data);

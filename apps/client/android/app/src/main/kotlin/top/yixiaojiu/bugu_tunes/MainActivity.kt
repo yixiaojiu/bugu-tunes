@@ -122,10 +122,6 @@ class MainActivity : FlutterActivity() {
                     service?.refreshLibrary()
                     result.success(player.state())
                 }
-                "letters" -> {
-                    prefs.edit().putBoolean("letters", call.arguments as Boolean).apply()
-                    result.success(player.state())
-                }
                 "language" -> {
                     prefs.edit().putString("language", call.arguments as String).apply()
                     service?.reloadPanel(false)

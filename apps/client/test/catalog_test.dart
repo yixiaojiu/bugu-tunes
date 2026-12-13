@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bugu_tunes/catalog.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -15,11 +16,13 @@ void main() {
   final release = {
     'versionCode': 3,
     'versionName': '0.3',
+    'publishedAt': '2026-12-13T10:00:00Z',
+    'size': 19510939,
     'notes': 'test',
     'sha256': 'a' * 64,
     'sources': [
       {'name': 'one', 'url': 'https://one.example/a.apk'},
-      {'name': 'two', 'url': 'https://two.example/a.apk'},
+      {'name': 'two', 'url': 'https://two.example/share', 'password': '0023'},
     ],
   };
   late Directory dir;
@@ -29,6 +32,7 @@ void main() {
   late int status;
   late Object payload;
   setUp(() async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     dir = await Directory.systemTemp.createTemp('bugu-cache');
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     tags = [];
@@ -51,6 +55,7 @@ void main() {
     await catalog.load();
   });
   tearDown(() async {
+    debugDefaultTargetPlatformOverride = null;
     await server.close(force: true);
     await dir.delete(recursive: true);
   });
@@ -102,8 +107,26 @@ void main() {
     await catalog.update(Feed.version, force: true);
     expect(catalog.release!.sources, hasLength(2));
     expect(catalog.release!.code, 3);
+    expect(catalog.release!.publishedAt, DateTime.utc(2026, 12, 13, 10));
+    expect(catalog.release!.size, 19510939);
+    expect(catalog.release!.sources.first.password, isNull);
+    expect(catalog.release!.sources.last.password, '0023');
+    expect(() => ClientRelease({...release, 'size': 0}), throwsFormatException);
     expect(
-      () => AndroidRelease({
+      () => ClientRelease({...release, 'publishedAt': 'bad'}),
+      throwsFormatException,
+    );
+    expect(
+      () => ClientRelease({
+        ...release,
+        'sources': [
+          {'name': 'x', 'url': 'https://one.example/share', 'password': ' '},
+        ],
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => ClientRelease({
         ...release,
         'sources': [
           {'name': 'x', 'url': 'file:///bad'},
@@ -112,9 +135,45 @@ void main() {
       throwsFormatException,
     );
     expect(
-      () => AndroidRelease({...release, 'sha256': 'bad'}),
+      () => ClientRelease({...release, 'sha256': 'bad'}),
       throwsFormatException,
     );
+  });
+  test('同一份清单按当前平台读取版本，未发布的平台不提示', () async {
+    payload = {
+      'android': release,
+      'windows': {...release, 'versionCode': 5},
+      'macos': null,
+    };
+    await catalog.update(Feed.version);
+    expect(catalog.release!.code, 3);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final windows = Catalog(dir);
+    await windows.load();
+    expect(windows.release!.code, 5);
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    final mac = Catalog(dir);
+    await mac.load();
+    expect(mac.release, isNull);
+  });
+  test('已读版本单独保存在本机，重启、304 和更新清单不覆盖', () async {
+    payload = {'android': release};
+    await catalog.update(Feed.version);
+    expect(catalog.seenVersion, isNull);
+    await catalog.markReleaseSeen(3);
+    final reopened = Catalog(dir, origin: catalog.origin);
+    await reopened.load();
+    expect(reopened.seenVersion, 3);
+    status = 304;
+    await reopened.update(Feed.version, force: true);
+    expect(reopened.seenVersion, reopened.release!.code);
+    status = 200;
+    payload = {
+      'android': {...release, 'versionCode': 4},
+    };
+    await reopened.update(Feed.version, force: true);
+    expect(reopened.release!.code, 4);
+    expect(reopened.seenVersion, 3);
   });
   test('无 APK 曲库，首次离线为空，联网成功后离线重启可用', () async {
     expect(catalog.songs, isEmpty);

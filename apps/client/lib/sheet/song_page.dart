@@ -27,24 +27,44 @@ class _SongPageState extends State<_SongPage> {
   void info() {
     final t = home.t;
     home.showPanel(song.title, [
-      if (song.subtitle.isNotEmpty) Text(song.subtitle),
+      if (song.subtitle.isNotEmpty)
+        Text(
+          song.subtitle,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
       if (song.author.isNotEmpty) Text(song.author),
       if (song.owner.isNotEmpty)
         Text('${t('投稿人', 'Submitted by', '投稿者')} · ${song.owner}'),
-      if (song.data['notes'] != null) Text(song.data['notes']),
-      if (song.data['author_url'] != null)
-        TextButton(
-          onPressed: () => home.visit(song.data['author_url']),
-          child: Text(t('作者主页', 'Author', '作者のページ')),
+      if (song.data['notes'] != null) ...[
+        const SizedBox(height: 8),
+        Text(song.data['notes']),
+      ],
+      if (song.tags.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final name in song.tags) pill(name, color: Colors.white),
+          ],
         ),
-      if (song.tags.isNotEmpty) Text(song.tags.join(' · ')),
+      ],
       const SizedBox(height: 12),
-      TextButton(
-        onPressed: () {
-          Navigator.pop(context);
-          home.instrumentGuide();
-        },
-        child: Text(t('弹奏指南', 'Guide', 'ガイド')),
+      Row(
+        children: [
+          if (song.data['author_url'] != null)
+            TextButton(
+              onPressed: () => home.visit(song.data['author_url']),
+              child: Text(t('作者主页', 'Author', '作者のページ')),
+            ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              home.instrumentGuide();
+            },
+            child: Text(t('弹奏指南', 'Guide', 'ガイド')),
+          ),
+        ],
       ),
     ]);
   }
@@ -53,10 +73,8 @@ class _SongPageState extends State<_SongPage> {
   Widget build(BuildContext context) {
     final t = home.t;
     final saved = home.ids('favorites').contains(song.id);
-    final letters = home.player['letters'] == true;
     final size = MediaQuery.sizeOf(context);
     final compact = size.height < 510;
-    final wide = size.width >= 580;
     final modes = _SheetSwitch(
       labels: [t('试听', 'Listen', '試聴'), t('看谱', 'Sheet', '楽譜')],
       second: readOnly,
@@ -65,89 +83,71 @@ class _SongPageState extends State<_SongPage> {
         setState(() => readOnly = next);
       },
     );
-    final labels = _SheetSwitch(
-      labels: const ['ASD', '123'],
-      second: !letters,
-      onChanged: (numbers) async {
-        await home.action('letters', !numbers);
-        if (mounted) setState(() {});
-      },
-    );
-    final setup = TextButton.icon(
-      icon: const Icon(Icons.piano_rounded, size: 16),
-      onPressed: () => home.perform(song),
-      style: TextButton.styleFrom(
-        foregroundColor: orange,
-        backgroundColor: const Color(0xbeffffff),
-        side: const BorderSide(color: Color(0xffffc5a3)),
-        minimumSize: const Size(0, 36),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        visualDensity: VisualDensity.compact,
+    final meta = [
+      '${song.bpm} BPM',
+      t(
+        '${song.bars.length} 小节',
+        '${song.bars.length} bars',
+        '${song.bars.length} 小節',
       ),
-      label: Text(
-        t('设置自动演奏', 'Set up auto-play', '自動演奏の設定'),
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-      ),
-    );
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xffffe9c9),
-            Color(0xffffe2e9),
-            Color(0xffe9e2ff),
-            Color(0xffd9efff),
-          ],
-        ),
-      ),
+      if (song.owner.isNotEmpty || song.local)
+        if (song.author.isNotEmpty) song.author,
+    ].join(' · ');
+    return Backdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          foregroundColor: ink,
-          systemOverlayStyle: SystemUiOverlayStyle.dark,
-          toolbarHeight: compact ? 44 : 48,
+          toolbarHeight: compact ? 44 : 52,
           titleSpacing: 0,
           title: compact
-              ? Text(
-                  song.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
-                  ),
-                )
+              ? Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis)
               : null,
           actions: [
-            IconButton(
-              onPressed: info,
-              icon: const Icon(Icons.info_outline_rounded),
+            Chunky(
+              height: 36,
+              fontSize: 13,
+              icon: Icons.piano_rounded,
+              label: t('自动演奏', 'Auto-play', '自動演奏'),
+              onPressed: () => home.perform(song),
             ),
             IconButton(
+              tooltip: t('收藏', 'Favorite', 'お気に入り'),
               onPressed: () async {
                 await home.action('favorite', song.id);
                 if (mounted) setState(() {});
               },
               icon: Icon(
                 saved ? Icons.favorite_rounded : Icons.favorite_outline_rounded,
-                color: saved ? const Color(0xffe65e7a) : ink,
+                color: saved ? danger : ink,
               ),
             ),
-            IconButton(
-              onPressed: () => controls.invokeMethod<void>(
-                'share',
-                song.local
-                    ? jsonEncode(song.payload)
-                    : '$site/song?id=${song.id}',
-              ),
-              icon: const Icon(Icons.share_outlined),
+            PopupMenuButton<String>(
+              tooltip: t('更多', 'More', 'その他'),
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: (value) => value == 'info'
+                  ? info()
+                  : controls.invokeMethod<void>(
+                      'share',
+                      song.local
+                          ? jsonEncode(song.payload)
+                          : '$site/song?id=${song.id}',
+                    ),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'info',
+                  child: Text(t('曲目信息', 'Details', '曲の情報')),
+                ),
+                PopupMenuItem(
+                  value: 'share',
+                  child: Text(t('分享', 'Share', '共有')),
+                ),
+              ],
             ),
+            const SizedBox(width: 4),
           ],
         ),
         body: SafeArea(
+          top: false,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1080),
@@ -164,140 +164,50 @@ class _SongPageState extends State<_SongPage> {
                         maxLines: size.height < 680 ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 27,
-                          height: 1.18,
+                          fontSize: 28,
+                          height: 1.15,
                           letterSpacing: -.5,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
-                      if (song.subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 5),
-                        Text(
-                          song.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: softInk,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                      if (song.difficulty != null || song.tags.isNotEmpty)
+                      if (song.subtitle.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                if (song.difficulty != null)
-                                  Semantics(
-                                    label: home.levels[song.difficulty!],
-                                    child: Row(
-                                      children: [
-                                        for (
-                                          var i = 0;
-                                          i < song.difficulty!;
-                                          i++
-                                        )
-                                          const Stack(
-                                            alignment: Alignment.center,
-                                            children: [
-                                              Icon(
-                                                Icons.star_rounded,
-                                                size: 21,
-                                                color: Color(0xffffd25e),
-                                              ),
-                                              Icon(
-                                                Icons.star_border_rounded,
-                                                size: 21,
-                                                color: Color(0xffed923f),
-                                              ),
-                                            ],
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                for (final tag in song.tags)
-                                  DecoratedBox(
-                                    decoration: const ShapeDecoration(
-                                      color: Color(0xbaffffff),
-                                      shape: StadiumBorder(),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
-                                      ),
-                                      child: Text(
-                                        tag,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: softInk,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            song.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: softInk,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                      const SizedBox(height: 7),
-                      Text(
-                        [
-                          '${song.bpm} BPM',
-                          t(
-                            '${song.bars.length} 小节',
-                            '${song.bars.length} bars',
-                            '${song.bars.length} 小節',
-                          ),
-                          t(
-                            '${song.notes.length} 个音',
-                            '${song.notes.length} notes',
-                            '${song.notes.length} 音',
-                          ),
-                          if (song.author.isNotEmpty)
-                            t(
-                              '整理：${song.author}',
-                              'By ${song.author}',
-                              '採譜：${song.author}',
+                      const SizedBox(height: 10),
+                      Row(
+                        spacing: 8,
+                        children: [
+                          if (song.difficulty != null)
+                            stars(song.difficulty!, size: 18),
+                          Expanded(
+                            child: Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: softInk,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: softInk,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 14),
                     ],
-                    if (!wide) modes,
-                    if (!wide) const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (wide) ...[
-                          SizedBox(width: 220, child: modes),
-                          const Spacer(),
-                        ],
-                        Flexible(child: setup),
-                        const SizedBox(width: 8),
-                        SizedBox(width: 124, child: labels),
-                      ],
-                    ),
-                    Expanded(
-                      child: _Preview(
-                        home,
-                        song,
-                        letters: letters,
-                        readOnly: readOnly,
-                      ),
-                    ),
-                    if (!readOnly) const SizedBox(height: 5),
+                    modes,
+                    Expanded(child: _Preview(home, song, readOnly: readOnly)),
                   ],
                 ),
               ),
@@ -309,6 +219,7 @@ class _SongPageState extends State<_SongPage> {
   }
 }
 
+/// 两段式切换：选中的一侧是带硬阴影的白色胶囊。
 class _SheetSwitch extends StatelessWidget {
   const _SheetSwitch({
     required this.labels,
@@ -321,52 +232,54 @@ class _SheetSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
+    return Container(
+      height: 46,
+      padding: const EdgeInsets.all(4),
       decoration: ShapeDecoration(
-        color: const Color(0x78ffffff),
+        color: const Color(0x8cffffff),
         shape: const StadiumBorder(side: BorderSide(color: Colors.white)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(5),
-        child: Row(
-          children: [
-            for (final i in [0, 1])
-              Expanded(
-                child: Semantics(
-                  selected: second == (i == 1),
-                  button: true,
-                  child: Material(
-                    color: second == (i == 1)
-                        ? Colors.white
-                        : Colors.transparent,
-                    shape: const StadiumBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    elevation: second == (i == 1) ? 2 : 0,
-                    shadowColor: const Color(0x85d49471),
-                    child: InkWell(
-                      onTap: () => onChanged(i == 1),
-                      child: SizedBox(
-                        height: 34,
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              labels[i],
-                              style: TextStyle(
-                                color: second == (i == 1) ? ink : softInk,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
+      child: Row(
+        children: [
+          for (final i in [0, 1])
+            Expanded(
+              child: Semantics(
+                selected: second == (i == 1),
+                button: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onChanged(i == 1),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    alignment: Alignment.center,
+                    margin: EdgeInsets.only(bottom: second == (i == 1) ? 3 : 0),
+                    decoration: ShapeDecoration(
+                      color: second == (i == 1)
+                          ? Colors.white
+                          : Colors.transparent,
+                      shape: const StadiumBorder(),
+                      shadows: second == (i == 1)
+                          ? const [
+                              BoxShadow(color: keyShadow, offset: Offset(0, 3)),
+                            ]
+                          : null,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        labels[i],
+                        style: TextStyle(
+                          color: second == (i == 1) ? ink : softInk,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

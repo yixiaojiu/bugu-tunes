@@ -1,7 +1,7 @@
 name: bugu_tunes
-description: "布谷琴谱 Android 竖笛演奏客户端"
+description: "布谷小调 Android 竖笛演奏客户端"
 publish_to: none
-version: 0.2.0+2
+version: 0.1.0+3
 
 environment:
   sdk: ^3.14.3
@@ -20,5 +20,18 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/yuno.webp
     - assets/recorder.wav
     - assets/import-prompts.json
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-Regular.ttf
+        - asset: assets/fonts/Nunito-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Nunito-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Nunito-ExtraBold.ttf
+          weight: 800
+        - asset: assets/fonts/Nunito-Black.ttf
+          weight: 900
