@@ -177,7 +177,10 @@ class _SubmissionsState extends State<_Submissions> {
               padding: const EdgeInsets.all(16),
               children: [
                 if (list.isEmpty)
-                  Text(t('暂无投稿', 'No submissions', '投稿はまだありません')),
+                  _emptySongList(
+                    t('暂无投稿', 'No submissions', '投稿はまだありません'),
+                    illustration: 'assets/yuno/write.webp',
+                  ),
                 for (final data in list) item(data),
                 if (list.any(
                   (e) => e['latest_submission']?['status'] == 'pending',

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
@@ -21,7 +22,15 @@ function Favorites() {
       </h2>
       <p className="mt-1 mb-4 text-sm font-semibold text-ink/65">{t("my.saved")}</p>
       {songs.length === 0 ? (
-        <div className="rounded-3xl bg-white/60 p-8 text-center">
+        <div className="rounded-3xl bg-white/60 px-5 py-6 text-center">
+          <Image
+            src="/yuno/heart.webp"
+            alt=""
+            width={112}
+            height={112}
+            unoptimized
+            className="mx-auto mb-3"
+          />
           <p className="font-bold text-ink/70">{t("my.empty")}</p>
           <Link
             className="mt-4 inline-block rounded-full bg-ink px-5 py-2 font-black text-white"

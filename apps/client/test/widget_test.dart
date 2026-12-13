@@ -142,6 +142,34 @@ void main() {
     expect(preferredLocale([const Locale('fr')]).languageCode, 'zh');
   });
 
+  testWidgets('搜索无匹配时显示放大镜，清除搜索后不再显示', (tester) async {
+    await open(tester, size: const Size(320, 640));
+    final search = find.byType(TextField).first;
+    final illustration = find.image(
+      const AssetImage('assets/yuno/search.webp'),
+    );
+    expect(illustration, findsNothing);
+    await tester.enterText(search, '没有这首曲子');
+    await tester.pumpAndSettle();
+    expect(illustration, findsOneWidget);
+    expect(find.text('没有匹配的曲谱'), findsOneWidget);
+    await tester.enterText(search, '');
+    await tester.pumpAndSettle();
+    expect(illustration, findsNothing);
+  });
+
+  testWidgets('空收藏显示爱心，最近浏览不复用收藏插图', (tester) async {
+    await open(tester);
+    await tap(tester, '我的');
+    await tap(tester, '我的收藏');
+    final heart = find.image(const AssetImage('assets/yuno/heart.webp'));
+    expect(heart, findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tap(tester, '最近浏览');
+    expect(heart, findsNothing);
+  });
+
   testWidgets('千首曲库展开与搜索时只创建视口附近的歌曲行', (tester) async {
     final file = File('${dir.path}/builtin.json');
     final cache = jsonDecode(file.readAsStringSync());
