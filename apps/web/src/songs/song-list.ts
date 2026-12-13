@@ -25,6 +25,7 @@ import { kawaikuteGomen } from "@/songs/kawaikute-gomen";
 import { lostWoods } from "@/songs/lost-woods";
 import { maryLamb } from "@/songs/mary-lamb";
 import { mixueTheme } from "@/songs/mixue-theme";
+import { natsukage } from "@/songs/natsukage";
 import { odeToJoy } from "@/songs/ode-to-joy";
 import { ohSusanna } from "@/songs/oh-susanna";
 import { onlyMyRailgun } from "@/songs/only-my-railgun";
@@ -32,11 +33,14 @@ import { outerWildsTheme } from "@/songs/outer-wilds-theme";
 import { pengYouDeJiu } from "@/songs/peng-you-de-jiu";
 import { senbonzakura } from "@/songs/senbonzakura";
 import { senbonzakuraFull } from "@/songs/senbonzakura-full";
+import { shionari } from "@/songs/shionari";
 import { sparkle } from "@/songs/sparkle";
 import { summerFestival } from "@/songs/summer-festival";
 import { summerKikujiro } from "@/songs/summer-kikujiro";
 import { swayToMyBeat } from "@/songs/sway-to-my-beat";
 import { tianTian } from "@/songs/tian-tian";
+import { tokiWoKizamuUta } from "@/songs/toki-wo-kizamu-uta";
+import { toriNoUta } from "@/songs/tori-no-uta";
 import { travelersEncore } from "@/songs/travelers-encore";
 import { twinkleStar } from "@/songs/twinkle-star";
 import { twoTigers } from "@/songs/two-tigers";
@@ -50,6 +54,10 @@ export type SongSource = "bugu" | "player";
 
 /** 来源只用于展示和筛选。首页合并站内投稿后按 published_at 排序。 */
 export const songList: (PublishedSong & { source: SongSource })[] = [
+  { ...natsukage, source: "bugu" },
+  { ...toriNoUta, source: "bugu" },
+  { ...shionari, source: "bugu" },
+  { ...tokiWoKizamuUta, source: "bugu" },
   { ...mixueTheme, source: "player" },
   { ...interstellarJourney, source: "player" },
   { ...clearSkyOverLiyue, source: "player" },
