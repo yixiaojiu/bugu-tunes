@@ -51,7 +51,19 @@ extension _PlaybackGuide on _RecorderPageState {
                                     : i,
                               ),
                             ),
-                            if (expandedSection == i)
+                            if (expandedSection == i) ...[
+                              if (i == 0)
+                                tutorialVideo(
+                                  'accessibility',
+                                  t('设置演示', 'Setup video', '設定動画'),
+                                  '0:08',
+                                ),
+                              if (i == 1)
+                                tutorialVideo(
+                                  'panel',
+                                  t('悬浮球演示', 'Floating ball video', '操作動画'),
+                                  '0:30',
+                                ),
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   16,
@@ -63,6 +75,7 @@ extension _PlaybackGuide on _RecorderPageState {
                                     ? accessibilitySteps(page)
                                     : playbackTips(i),
                               ),
+                            ],
                           ]),
                           const SizedBox(height: 12),
                         ],
@@ -70,6 +83,76 @@ extension _PlaybackGuide on _RecorderPageState {
                     ),
                   ),
                 ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget tutorialVideo(String clip, String title, String duration) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      child: AspectRatio(
+        aspectRatio: 720 / 324,
+        child: Material(
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: Ink.image(
+            image: AssetImage('assets/tutorial/$clip.webp'),
+            fit: BoxFit.contain,
+            child: InkWell(
+              onTap: () => controls.invokeMethod<void>('${clip}Video'),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x12000000),
+                          Color(0x12000000),
+                          Color(0xc0000000),
+                        ],
+                        stops: [0, .55, 1],
+                      ),
+                    ),
+                  ),
+                  const Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color(0xb34b3a55),
+                        shape: BoxShape.circle,
+                        border: Border.fromBorderSide(
+                          BorderSide(color: Colors.white, width: 2),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(7),
+                        child: Icon(
+                          Icons.play_arrow_rounded,
+                          size: 34,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 9,
+                    left: 14,
+                    child: Text(
+                      '$title · $duration',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

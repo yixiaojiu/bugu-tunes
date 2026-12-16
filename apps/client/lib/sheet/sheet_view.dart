@@ -3,6 +3,8 @@ part of '../main.dart';
 class _Bar extends StatelessWidget {
   const _Bar({
     required this.beats,
+    required this.letters,
+    required this.instrument,
     required this.index,
     required this.selected,
     required this.activeNote,
@@ -12,7 +14,8 @@ class _Bar extends StatelessWidget {
 
   final List<List<SheetStep>> beats;
   final int index;
-  final bool selected, compact;
+  final bool selected, compact, letters;
+  final Instrument instrument;
   final int? activeNote;
   final VoidCallback? onTap;
 
@@ -133,7 +136,7 @@ class _Bar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${key + 1}',
+                letters ? symbol : noteDigits[key],
                 style: TextStyle(
                   fontSize: compact ? 15 : 20,
                   height: 1.05,
@@ -141,9 +144,11 @@ class _Bar extends StatelessWidget {
                   color: active ? Colors.white : ink,
                 ),
               ),
-              if (!compact)
+              if (!compact || instrument == Instrument.guitar)
                 Text(
-                  solfege[key],
+                  instrument == Instrument.guitar
+                      ? guitarChords[key]
+                      : solfege[key],
                   style: TextStyle(
                     fontSize: 10,
                     height: 1.2,

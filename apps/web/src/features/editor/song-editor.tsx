@@ -42,15 +42,20 @@ import {
   saveLocalSong,
   validateSongRecord,
 } from "@/features/import/imported-songs";
-import { playTone, prepareAudio, useRecorderSamples } from "@/features/sheet/audio";
+import { playTone, prepareAudio, pressKeyTone, useInstrumentSamples } from "@/features/sheet/audio";
 import { SampleNotice } from "@/features/sheet/key-pad";
 import {
   type BarRange,
+  DEFAULT_INSTRUMENT,
+  getInstrumentKeys,
+  INSTRUMENTS,
+  type InstrumentId,
   type KeyLabel,
   NOTE_KEYS,
   type NoteKey,
   type ParsedSheet,
   parseSheet,
+  resolveInstrument,
   sliceSheetByBars,
 } from "@/features/sheet/notation";
 import { SheetView } from "@/features/sheet/sheet-view";
@@ -73,6 +78,7 @@ const TOOL_BUTTON_CLASS =
 
 const BPM_PRESETS = [80, 100, 120, 140];
 const SAMPLE_SHEET = "A A J J | K K J - |\nF F D D | S S A - |";
+const GUITAR_SAMPLE_SHEET = "A - J - | K - D - |\nF - A - | F - J - |";
 
 /**
  * 混合谱面编辑器：支持新建（/create）、编辑本机谱面（/create?id=xxx）与修订已投稿社区谱面（/create?communityId=xxx）。
@@ -81,11 +87,6 @@ const SAMPLE_SHEET = "A A J J | K K J - |\nF F D D | S S A - |";
 export function SongEditor() {
   const { t, i18n } = useTranslation();
   const language = i18n.language as Language;
-  const samplesReady = useRecorderSamples() === "ready";
-  const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string }[] = [
-    { keyLabel: "keyboard", text: "ASD", description: t("player.letters") },
-    { keyLabel: "number", text: "123", description: t("player.numbers") },
-  ];
   const searchParams = useSearchParams();
   const editId = searchParams.get("id");
   const communityId = searchParams.get("communityId");
@@ -107,6 +108,13 @@ export function SongEditor() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [communityItem, setCommunityItem] = useState<CreatorSongItem | null>(null);
 
+  const [instrument, setInstrument] = useState<InstrumentId>(DEFAULT_INSTRUMENT);
+  const samplesReady = useInstrumentSamples(instrument) === "ready";
+  const instrumentKeys = getInstrumentKeys(instrument);
+  const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string }[] = [
+    { keyLabel: "keyboard", text: "ASD", description: t("player.letters") },
+    { keyLabel: "number", text: "123", description: t("player.numbers") },
+  ];
   const [title, setTitle] = useState("");
   const [bpmText, setBpmText] = useState("100");
   const [difficulty, setDifficulty] = useState<1 | 2 | 3 | null>(null);
@@ -139,6 +147,7 @@ export function SongEditor() {
 
   const applyLoadedSong = useCallback((song: SongPayload, resolvedKeyLabel: KeyLabel) => {
     const displaySheet = convertSheetDisplay(song.sheet.trim(), resolvedKeyLabel);
+    setInstrument(resolveInstrument(song.instrument));
     setTitle(song.title);
     setBpmText(String(song.bpm));
     setDifficulty(song.difficulty ?? null);
@@ -259,8 +268,12 @@ export function SongEditor() {
   }
 
   async function playPreviewKey(key: NoteKey) {
+    if (instrument === "guitar") {
+      await pressKeyTone(key, "guitar");
+      return;
+    }
     const context = await prepareAudio();
-    playTone(context, key, context.currentTime, 0.28);
+    playTone(context, key, context.currentTime, 0.28, instrument);
   }
 
   function handleInsertNote(key: NoteKey) {
@@ -320,6 +333,7 @@ export function SongEditor() {
     const bpmValue = Number(bpmText.trim());
     const tags = parseTagInput(tagsText);
     return {
+      instrument,
       title,
       bpm: bpmValue,
       sheet: normalizedSheet,
@@ -540,30 +554,55 @@ export function SongEditor() {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <span className="text-xs font-black text-ink/65">{t("editor.difficulty")}</span>
-          <div className="flex items-center gap-1">
-            {([1, 2, 3] as const).map((level) => (
-              <button
-                key={level}
-                type="button"
-                aria-label={t("sheet.level", { level })}
-                aria-pressed={difficulty === level}
-                onClick={() => setDifficulty((prev) => (prev === level ? null : level))}
-                className="rounded-lg p-1 transition hover:bg-white/80"
-              >
-                <StarIcon className="size-6" filled={difficulty !== null && level <= difficulty} />
-              </button>
-            ))}
-            {difficulty !== null && (
-              <span className="ml-1 text-xs font-bold text-ink/50">
-                {difficulty === 1
-                  ? t("editor.easy")
-                  : difficulty === 2
-                    ? t("editor.medium")
-                    : t("editor.hard")}
-              </span>
-            )}
+        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-black text-ink/65">{t("editor.instrument")}</span>
+            <div className="inline-flex rounded-full bg-cream/90 p-0.5 ring-1 ring-[#f0d9c8]">
+              {INSTRUMENTS.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={instrument === id}
+                  onClick={() => setInstrument(id)}
+                  className={`rounded-full px-3 py-1 text-xs font-black transition ${
+                    instrument === id
+                      ? "bg-white text-ink shadow-[0_1px_0_#f0d9c8]"
+                      : "text-ink/55 hover:text-ink"
+                  }`}
+                >
+                  {t(`${id}.name`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs font-black text-ink/65">{t("editor.difficulty")}</span>
+            <div className="flex items-center gap-1">
+              {([1, 2, 3] as const).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  aria-label={t("sheet.level", { level })}
+                  aria-pressed={difficulty === level}
+                  onClick={() => setDifficulty((prev) => (prev === level ? null : level))}
+                  className="rounded-lg p-1 transition hover:bg-white/80"
+                >
+                  <StarIcon
+                    className="size-6"
+                    filled={difficulty !== null && level <= difficulty}
+                  />
+                </button>
+              ))}
+              {difficulty !== null && (
+                <span className="ml-1 text-xs font-bold text-ink/50">
+                  {difficulty === 1
+                    ? t("editor.easy")
+                    : difficulty === 2
+                      ? t("editor.medium")
+                      : t("editor.hard")}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -683,11 +722,11 @@ export function SongEditor() {
 
         {guideOpen && <NotationQuickGuide keyLabel={keyLabel} />}
 
-        {/* 发声快捷录入键盘：点按即插记号并播放短竖笛音 */}
+        {/* 发声快捷录入键盘：点按即插记号并播放对应乐器音色 */}
         <div className="mb-3 rounded-2xl bg-cream/80 p-3">
-          <SampleNotice />
+          <SampleNotice instrument={instrument} />
           <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-            {NOTE_KEYS.map(({ key, degree, solfege }) => (
+            {instrumentKeys.map(({ key, degree, mobileLabel, mobileSubLabel }) => (
               <button
                 key={key}
                 type="button"
@@ -696,10 +735,10 @@ export function SongEditor() {
                 className="flex flex-col items-center justify-center rounded-2xl bg-white py-2 shadow-[0_3px_0_#f0d9c8] transition hover:bg-[#fffaf5] active:translate-y-0.5 active:shadow-[0_1px_0_#f0d9c8] disabled:opacity-50"
               >
                 <span className="text-lg leading-none font-black sm:text-xl">
-                  {keyLabel === "keyboard" ? key : degree}
+                  {keyLabel === "keyboard" ? key : mobileLabel}
                 </span>
                 <span className="mt-1 text-[10px] leading-none font-bold text-ink/50">
-                  {keyLabel === "keyboard" ? `${degree} ${solfege}` : solfege}
+                  {keyLabel === "keyboard" ? `${degree} ${mobileSubLabel ?? ""}` : mobileSubLabel}
                 </span>
               </button>
             ))}
@@ -752,7 +791,10 @@ export function SongEditor() {
               <button
                 type="button"
                 onClick={() => {
-                  const sample = convertSheetDisplay(SAMPLE_SHEET, keyLabel);
+                  const sample = convertSheetDisplay(
+                    instrument === "guitar" ? GUITAR_SAMPLE_SHEET : SAMPLE_SHEET,
+                    keyLabel,
+                  );
                   applyEdit({ text: sample, cursor: sample.length });
                 }}
                 className="ml-auto rounded-xl bg-white/75 px-3 py-2 text-xs font-bold text-ink/60 ring-1 ring-white transition hover:bg-white hover:text-ink"
@@ -782,7 +824,10 @@ export function SongEditor() {
           onSelect={syncSelectionFromTextarea}
           onClick={syncSelectionFromTextarea}
           onKeyUp={syncSelectionFromTextarea}
-          placeholder={convertSheetDisplay(SAMPLE_SHEET, keyLabel)}
+          placeholder={convertSheetDisplay(
+            instrument === "guitar" ? GUITAR_SAMPLE_SHEET : SAMPLE_SHEET,
+            keyLabel,
+          )}
           spellCheck={false}
           aria-label={t("editor.input")}
           className="h-44 w-full rounded-2xl bg-white p-3.5 font-mono text-sm leading-relaxed text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach"
@@ -815,8 +860,9 @@ export function SongEditor() {
           </p>
         ) : (
           <EditorPreviewPlayer
-            key={`${previewBpm}:${normalizedSheet}`}
+            key={`${instrument}:${previewBpm}:${normalizedSheet}`}
             sheet={parsedPreview.sheet}
+            instrument={instrument}
             bpm={previewBpm}
             keyLabel={keyLabel}
           />
@@ -1001,10 +1047,12 @@ function NotationQuickGuide({ keyLabel }: { keyLabel: KeyLabel }) {
 /** 编辑器内置的实时试听预览：支持直接点小节选段试听，方便边写边校对。 */
 function EditorPreviewPlayer({
   sheet,
+  instrument,
   bpm,
   keyLabel,
 }: {
   sheet: ParsedSheet;
+  instrument: InstrumentId;
   bpm: number;
   keyLabel: KeyLabel;
 }) {
@@ -1034,6 +1082,7 @@ function EditorPreviewPlayer({
       key={rangeKey}
       sheet={sheet}
       slice={slice}
+      instrument={instrument}
       bpm={bpm}
       loop={loop}
       onLoopChange={setLoop}
@@ -1048,6 +1097,7 @@ function EditorPreviewPlayer({
 function EditorPreviewPlayerInner({
   sheet,
   slice,
+  instrument,
   bpm,
   loop,
   onLoopChange,
@@ -1058,6 +1108,7 @@ function EditorPreviewPlayerInner({
 }: {
   sheet: ParsedSheet;
   slice: ReturnType<typeof sliceSheetByBars>;
+  instrument: InstrumentId;
   bpm: number;
   loop: boolean;
   onLoopChange: (loop: boolean) => void;
@@ -1067,8 +1118,8 @@ function EditorPreviewPlayerInner({
   keyLabel: KeyLabel;
 }) {
   const { t } = useTranslation();
-  const preview = usePreview(slice, bpm, loop);
-  const samplesReady = useRecorderSamples() === "ready";
+  const preview = usePreview(slice, bpm, loop, instrument);
+  const samplesReady = useInstrumentSamples(instrument) === "ready";
   const hasNotes = slice.notes.length > 0;
 
   return (
@@ -1118,6 +1169,7 @@ function EditorPreviewPlayerInner({
       </div>
       <SheetView
         sheet={sheet}
+        instrument={instrument}
         activeNoteIndex={preview.activeNoteIndex}
         keyLabel={keyLabel}
         compact={false}

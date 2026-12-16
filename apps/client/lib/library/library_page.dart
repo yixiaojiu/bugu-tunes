@@ -32,6 +32,7 @@ extension _Library on _RecorderPageState {
   void filters(List<Song> items) {
     final tags = items.expand((s) => s.tags).toSet().toList()..sort();
     var src = source;
+    var instrument = instrumentFilter;
     var level = difficulty;
     var chosen = tag;
     Widget label(String text) => Padding(
@@ -50,6 +51,23 @@ extension _Library on _RecorderPageState {
         builder: (ctx, update) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            label(t('乐器', 'Instrument', '楽器')),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final item in [null, ...Instrument.values])
+                  ChoiceChip(
+                    label: Text(
+                      item == null
+                          ? t('全部', 'All', 'すべて')
+                          : instrumentName(item),
+                    ),
+                    selected: item == instrument,
+                    onSelected: (_) => update(() => instrument = item),
+                  ),
+              ],
+            ),
             label(t('来源', 'Source', '出典')),
             Wrap(
               spacing: 8,
@@ -97,6 +115,7 @@ extension _Library on _RecorderPageState {
                 TextButton(
                   onPressed: () => update(() {
                     src = 'all';
+                    instrument = null;
                     level = null;
                     chosen = null;
                   }),
@@ -109,6 +128,7 @@ extension _Library on _RecorderPageState {
                     onPressed: () {
                       change(() {
                         source = src;
+                        instrumentFilter = instrument;
                         difficulty = level;
                         tag = chosen;
                       });
@@ -126,7 +146,11 @@ extension _Library on _RecorderPageState {
 
   Widget libraryPage() {
     final public = songs.where((s) => !s.local).toList();
-    final filtering = source != 'all' || difficulty != null || tag != null;
+    final filtering =
+        source != 'all' ||
+        difficulty != null ||
+        tag != null ||
+        instrumentFilter != null;
     final searching = search.text.trim().isNotEmpty || filtering;
     final results = searching
         ? searchSongs(
@@ -135,6 +159,8 @@ extension _Library on _RecorderPageState {
                   (source == 'all' ||
                       (source == 'builtin') == s.owner.isEmpty) &&
                   (difficulty == null || s.difficulty == difficulty) &&
+                  (instrumentFilter == null ||
+                      s.instrument == instrumentFilter) &&
                   (tag == null || s.tags.contains(tag)),
             ),
             search.text,
@@ -297,12 +323,15 @@ extension _Library on _RecorderPageState {
                           label: Text(
                             [
                               if (source != 'all') sources[source]!,
+                              if (instrumentFilter != null)
+                                instrumentName(instrumentFilter!),
                               if (difficulty != null) '★' * difficulty!,
                               ?tag,
                             ].join(' · '),
                           ),
                           onDeleted: () => change(() {
                             source = 'all';
+                            instrumentFilter = null;
                             difficulty = null;
                             tag = null;
                           }),

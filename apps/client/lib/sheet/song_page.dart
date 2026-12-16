@@ -10,6 +10,7 @@ class _SongPage extends StatefulWidget {
 
 class _SongPageState extends State<_SongPage> {
   bool readOnly = false;
+  bool fullscreen = false;
   _RecorderPageState get home => widget.home;
   Song get song => widget.song;
   @override
@@ -22,6 +23,25 @@ class _SongPageState extends State<_SongPage> {
   void dispose() {
     controls.invokeMethod<void>('awake', false);
     super.dispose();
+  }
+
+  void enterFullscreen() {
+    // 系统返回键和退出按钮先退回看谱，保留同一个谱面和滚动位置。
+    ModalRoute.of(context)!.addLocalHistoryEntry(
+      LocalHistoryEntry(
+        onRemove: () {
+          SystemChrome.setPreferredOrientations([]);
+          SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+          if (mounted) setState(() => fullscreen = false);
+        },
+      ),
+    );
+    setState(() => fullscreen = true);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   void info() {
@@ -75,6 +95,9 @@ class _SongPageState extends State<_SongPage> {
     final saved = home.ids('favorites').contains(song.id);
     final size = MediaQuery.sizeOf(context);
     final compact = size.height < 510;
+    final notation = _notationSwitch(home, (_) {
+      if (mounted) setState(() {});
+    });
     final modes = _SheetSwitch(
       labels: [t('试听', 'Listen', '試聴'), t('看谱', 'Sheet', '楽譜')],
       second: readOnly,
@@ -84,6 +107,7 @@ class _SongPageState extends State<_SongPage> {
       },
     );
     final meta = [
+      home.instrumentName(song.instrument),
       '${song.bpm} BPM',
       t(
         '${song.bars.length} 小节',
@@ -97,54 +121,69 @@ class _SongPageState extends State<_SongPage> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          toolbarHeight: compact ? 44 : 52,
+          toolbarHeight: fullscreen
+              ? 40
+              : compact
+              ? 44
+              : 52,
+          leading: fullscreen
+              ? IconButton(
+                  tooltip: t('退出全屏', 'Exit fullscreen', '全画面を終了'),
+                  icon: const Icon(Icons.fullscreen_exit_rounded),
+                  onPressed: () => Navigator.pop(context),
+                )
+              : null,
           titleSpacing: 0,
-          title: compact
+          title: fullscreen || compact
               ? Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis)
               : null,
-          actions: [
-            Chunky(
-              height: 36,
-              fontSize: 13,
-              icon: Icons.piano_rounded,
-              label: t('自动演奏', 'Auto-play', '自動演奏'),
-              onPressed: () => home.perform(song),
-            ),
-            IconButton(
-              tooltip: t('收藏', 'Favorite', 'お気に入り'),
-              onPressed: () async {
-                await home.action('favorite', song.id);
-                if (mounted) setState(() {});
-              },
-              icon: Icon(
-                saved ? Icons.favorite_rounded : Icons.favorite_outline_rounded,
-                color: saved ? danger : ink,
-              ),
-            ),
-            PopupMenuButton<String>(
-              tooltip: t('更多', 'More', 'その他'),
-              icon: const Icon(Icons.more_horiz_rounded),
-              onSelected: (value) => value == 'info'
-                  ? info()
-                  : controls.invokeMethod<void>(
-                      'share',
-                      song.local
-                          ? jsonEncode(song.payload)
-                          : '$site/song?id=${song.id}',
+          actions: fullscreen
+              ? [notation, const SizedBox(width: 12)]
+              : [
+                  Chunky(
+                    height: 36,
+                    fontSize: 13,
+                    icon: Icons.piano_rounded,
+                    label: t('自动演奏', 'Auto-play', '自動演奏'),
+                    onPressed: () => home.perform(song),
+                  ),
+                  IconButton(
+                    tooltip: t('收藏', 'Favorite', 'お気に入り'),
+                    onPressed: () async {
+                      await home.action('favorite', song.id);
+                      if (mounted) setState(() {});
+                    },
+                    icon: Icon(
+                      saved
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_outline_rounded,
+                      color: saved ? danger : ink,
                     ),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'info',
-                  child: Text(t('曲目信息', 'Details', '曲の情報')),
-                ),
-                PopupMenuItem(
-                  value: 'share',
-                  child: Text(t('分享', 'Share', '共有')),
-                ),
-              ],
-            ),
-            const SizedBox(width: 4),
-          ],
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: t('更多', 'More', 'その他'),
+                    icon: const Icon(Icons.more_horiz_rounded),
+                    onSelected: (value) => value == 'info'
+                        ? info()
+                        : controls.invokeMethod<void>(
+                            'share',
+                            song.local
+                                ? jsonEncode(song.payload)
+                                : '$site/song?id=${song.id}',
+                          ),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'info',
+                        child: Text(t('曲目信息', 'Details', '曲の情報')),
+                      ),
+                      PopupMenuItem(
+                        value: 'share',
+                        child: Text(t('分享', 'Share', '共有')),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(width: 4),
+                ],
         ),
         body: SafeArea(
           top: false,
@@ -158,7 +197,7 @@ class _SongPageState extends State<_SongPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!compact) ...[
+                    if (!compact && !fullscreen) ...[
                       Text(
                         song.title,
                         maxLines: size.height < 680 ? 1 : 2,
@@ -206,7 +245,24 @@ class _SongPageState extends State<_SongPage> {
                       ),
                       const SizedBox(height: 14),
                     ],
-                    modes,
+                    if (!fullscreen)
+                      Row(
+                        children: [
+                          Expanded(child: modes),
+                          const SizedBox(width: 8),
+                          notation,
+                          if (readOnly)
+                            IconButton(
+                              tooltip: t(
+                                '横屏看谱',
+                                'Fullscreen sheet',
+                                '横画面で楽譜を表示',
+                              ),
+                              onPressed: enterFullscreen,
+                              icon: const Icon(Icons.fullscreen_rounded),
+                            ),
+                        ],
+                      ),
                     Expanded(child: _Preview(home, song, readOnly: readOnly)),
                   ],
                 ),
@@ -219,13 +275,33 @@ class _SongPageState extends State<_SongPage> {
   }
 }
 
+Widget _notationSwitch(_RecorderPageState home, ValueChanged<bool> changed) {
+  final letters = home.player['sheetLetters'] as bool;
+  return SizedBox(
+    width: 108,
+    height: 40,
+    child: _SheetSwitch(
+      labels: const ['123', 'ASD'],
+      background: const Color(0x154b3a55),
+      second: letters,
+      onChanged: (next) async {
+        if (next == letters) return;
+        await home.action('sheetLetters', next);
+        changed(next);
+      },
+    ),
+  );
+}
+
 /// 两段式切换：选中的一侧是带硬阴影的白色胶囊。
 class _SheetSwitch extends StatelessWidget {
   const _SheetSwitch({
     required this.labels,
     required this.second,
     required this.onChanged,
+    this.background = const Color(0x8cffffff),
   });
+  final Color background;
   final List<String> labels;
   final bool second;
   final ValueChanged<bool> onChanged;
@@ -236,7 +312,7 @@ class _SheetSwitch extends StatelessWidget {
       height: 46,
       padding: const EdgeInsets.all(4),
       decoration: ShapeDecoration(
-        color: const Color(0x8cffffff),
+        color: background,
         shape: const StadiumBorder(side: BorderSide(color: Colors.white)),
       ),
       child: Row(

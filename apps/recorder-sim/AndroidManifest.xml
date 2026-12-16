@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="top.yixiaojiu.recorder_sim" android:versionCode="1" android:versionName="1.0">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
-    <application android:label="竖笛模拟台" android:debuggable="true" android:allowBackup="false"
+    <application android:label="乐器模拟台" android:debuggable="true" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <activity android:name=".RecorderActivity" android:exported="true" android:screenOrientation="sensorLandscape">
             <intent-filter>

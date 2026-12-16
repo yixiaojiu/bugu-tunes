@@ -2,15 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { loadRecorderSamples, useRecorderSamples } from "@/features/sheet/audio";
-import { type KeyLabel, NOTE_KEYS, type NoteKey } from "@/features/sheet/notation";
+import { loadInstrumentSamples, useInstrumentSamples } from "@/features/sheet/audio";
+import {
+  DEFAULT_INSTRUMENT,
+  getInstrumentKeys,
+  type InstrumentId,
+  type KeyLabel,
+  NOTE_KEYS,
+  type NoteKey,
+} from "@/features/sheet/notation";
 
 const NOTE_COLORS = ["#ff8fb1", "#ff9f68", "#f2b636", "#7fd6a4", "#7cc2ff", "#9b8cf0", "#e889d8"];
 
 /** 只在音色不可用时提示，加载成功后不占用界面。 */
-export function SampleNotice() {
+export function SampleNotice({ instrument = DEFAULT_INSTRUMENT }: { instrument?: InstrumentId }) {
   const { t } = useTranslation();
-  const status = useRecorderSamples();
+  const status = useInstrumentSamples(instrument);
   if (status === "ready") return null;
   return (
     <div role="status" className="py-1.5 text-center text-sm font-bold text-ink/75">
@@ -20,7 +27,7 @@ export function SampleNotice() {
         <button
           type="button"
           className="text-[#a84c1a] underline underline-offset-4"
-          onClick={loadRecorderSamples}
+          onClick={() => void loadInstrumentSamples(instrument)}
         >
           {t("player.sampleError")}
         </button>
@@ -35,8 +42,10 @@ interface KeyPadProps {
   onRelease: (key: NoteKey) => void;
   /** 需要提示玩家去按的键，按钮会跳动发光。 */
   hintKey: NoteKey | null;
-  /** 数字模式对应手机版游戏，不显示键盘字母。 */
+  /** 数字/和弦模式对应手机版游戏，不显示键盘字母。 */
   keyLabel: KeyLabel;
+  /** 当前乐器，决定加载哪套音色及按钮上的标注文字。 */
+  instrument?: InstrumentId;
   /** 横屏沉浸练习模式：由外层 flex 固定在底部，等距放大 7 颗大圆键并适配安全区。 */
   landscape?: boolean;
 }
@@ -45,9 +54,17 @@ interface KeyPadProps {
  * 与游戏内一致的 7 键面板，固定在页面底部。
  * 同时接收触屏点按和实体键盘 A S D F J K L，两种输入都走 onPress / onRelease。
  */
-export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = false }: KeyPadProps) {
+export function KeyPad({
+  onPress,
+  onRelease,
+  hintKey,
+  keyLabel,
+  instrument = DEFAULT_INSTRUMENT,
+  landscape = false,
+}: KeyPadProps) {
   const { t } = useTranslation();
-  const ready = useRecorderSamples() === "ready";
+  const ready = useInstrumentSamples(instrument) === "ready";
+  const keys = getInstrumentKeys(instrument);
   /** 用于显示按下效果。 */
   const [pressedKeys, setPressedKeys] = useState<NoteKey[]>([]);
   /**
@@ -128,14 +145,15 @@ export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = fals
           landscape ? "max-w-4xl gap-3.5" : "max-w-3xl gap-1.5 sm:gap-4"
         }`}
       >
-        {NOTE_KEYS.map(({ key, degree, solfege }, index) => {
+        {keys.map(({ key, mobileLabel, mobileSubLabel, soundName }, index) => {
           const pressed = pressedKeys.includes(key);
+          const wideLabel = mobileLabel.length > 1;
           return (
             <button
               key={key}
               type="button"
               disabled={!ready}
-              aria-label={t("sheet.key", { note: solfege, letter: key })}
+              aria-label={t("sheet.key", { note: soundName, letter: key })}
               onPointerDown={
                 ready
                   ? (event) => {
@@ -160,18 +178,26 @@ export function KeyPad({ onPress, onRelease, hintKey, keyLabel, landscape = fals
               >
                 <span
                   className={`leading-none font-black ${
-                    landscape ? "text-3xl" : "text-2xl sm:text-4xl"
+                    wideLabel
+                      ? landscape
+                        ? "text-xl"
+                        : "text-base sm:text-2xl"
+                      : landscape
+                        ? "text-3xl"
+                        : "text-2xl sm:text-4xl"
                   }`}
                 >
-                  {degree}
+                  {mobileLabel}
                 </span>
-                <span
-                  className={`mt-0.5 font-bold text-ink/50 ${
-                    landscape ? "text-xs" : "text-[10px] sm:text-sm"
-                  }`}
-                >
-                  {solfege}
-                </span>
+                {mobileSubLabel !== null && (
+                  <span
+                    className={`mt-0.5 font-bold text-ink/50 ${
+                      landscape ? "text-xs" : "text-[10px] sm:text-sm"
+                    }`}
+                  >
+                    {mobileSubLabel}
+                  </span>
+                )}
               </span>
               {keyLabel === "keyboard" && (
                 <span className="rounded-md bg-ink px-1.5 py-0.5 text-[10px] leading-none font-black text-white sm:text-xs">

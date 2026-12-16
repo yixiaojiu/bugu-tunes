@@ -5,10 +5,12 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
@@ -17,8 +19,15 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.ScrollView
+import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+internal fun sliderRate(progress: Int): Double =
+    if (progress in 47..53) 1.0 else (progress + 50) / 100.0
+
+internal fun playbackTime(millis: Int): String =
+    String.format(Locale.ROOT, "%02d:%02d", millis / 60000, millis / 1000 % 60)
 
 class RecorderPanel(private val service: RecorderService, val screen: RecorderScreen) {
     private val windows = service.getSystemService(WindowManager::class.java)
@@ -28,25 +37,33 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
     private val songs = player.songs
     private var songId = prefs.getString("song", null)!!
     private val song get() = songs.getValue(songId)
+    private val guitar = song.optString("instrument", "recorder") == "guitar"
+    private val keySlot = if (guitar) "guitar_${screen.slot}" else screen.slot
     private var bpm = prefs.getInt("bpm", 0)
     private var startBar = prefs.getInt("bar", 0)
     private var category = "all"
     private var browsing = false
+    private var pauseReason = t("已暂停","Paused","一時停止中")
 
     private fun dp(value: Int) = (value * screen.density / 160f).roundToInt()
 
-    private var keys: List<KeyPoint>? = prefs.getString(screen.slot, null)?.split(";")?.map {
+    private var keys: List<KeyPoint>? = prefs.getString(keySlot, null)?.split(";")?.map {
         val (x, y) = it.split(",")
         KeyPoint(x.toFloat(), y.toFloat())
     }
     private var calibration: CalibrationView? = null
-    private val peach = 0xffffb37e.toInt()
+    private val ink = 0xff493954.toInt()
+    private val muted = 0xff806f87.toInt()
+    private val accent = 0xffcc5524.toInt()
+    private val peach = 0xffff965c.toInt()
+    private val rose = 0xffc34062.toInt()
     private val bar = LinearLayout(service).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         elevation = dp(3).toFloat()
     }
-    private lateinit var message: TextView
+    private lateinit var clock: TextView
+    private lateinit var fill: View
 
     private fun pill(color: Int) = GradientDrawable().apply {
         cornerRadius = dp(24).toFloat()
@@ -75,13 +92,13 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
     }
 
     fun open() {
-        if (service.pausedScreen == null) idle() else paused(t("已暂停","Paused","一時停止中"))
+        if (service.pausedScreen == null) idle() else paused(pauseReason)
     }
 
     private fun collapse() {
         browsing = false
         bar.removeAllViews()
-        bar.background = pill(0xffffe2cb.toInt())
+        bar.background = pill(0xffffe2cb.toInt()).apply { setStroke(dp(2), Color.WHITE) }
         bar.setPadding(0, 0, 0, 0)
         params.gravity = Gravity.TOP or Gravity.LEFT
         params.width = dp(48)
@@ -90,6 +107,7 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
         params.y = prefs.getInt("ballY_${screen.slot}", dp(112))
         val icon = ImageView(service).apply {
             setImageResource(R.drawable.recorder_icon)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
             contentDescription = t("展开布谷小调，拖动可移动","Open Bugu Tunes, drag to move","開く・ドラッグで移動")
             setOnClickListener { service.openPanel() }
         }
@@ -132,53 +150,161 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
     }
 
     private fun expand() {
+        browsing = false
         bar.removeAllViews()
-        bar.setPadding(dp(6), dp(6), dp(6), dp(6))
-        bar.background = pill(0xf5493954.toInt())
+        bar.setPadding(dp(12), dp(4), dp(12), dp(9))
+        bar.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xfffff0e0.toInt(), 0xfcfffaf5.toInt(), 0xfdf7efff.toInt())
+        ).apply {
+            cornerRadius = dp(23).toFloat()
+            setStroke(dp(1), Color.WHITE)
+        }
         params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        params.width = minOf(dp(344), screen.width - dp(16))
+        params.width = minOf(dp(308), screen.width - dp(16))
         params.height = LayoutParams.WRAP_CONTENT
         params.x = 0
-        params.y = dp(36)
+        params.y = dp(32)
         if (bar.isAttachedToWindow) windows.updateViewLayout(bar, params)
     }
 
-    private fun row() = LinearLayout(service).apply {
+    private fun row(height: Int) = LinearLayout(service).apply {
         gravity = Gravity.CENTER
-        bar.addView(this, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        bar.addView(this, LayoutParams.MATCH_PARENT, dp(height))
     }
 
-    private fun LinearLayout.label(value: String) = TextView(service).also {
-        it.text = value
-        it.setTextColor(Color.WHITE)
-        it.setSingleLine()
-        it.ellipsize = TextUtils.TruncateAt.END
-        it.textSize = 14f
-        it.gravity = Gravity.CENTER
-        it.setPadding(dp(4), 0, dp(4), 0)
-        addView(it, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-    }
-
-    private fun LinearLayout.button(value: String, primary: Boolean = false, action: () -> Unit): TextView {
-        val button = TextView(service).apply {
-            text = value
-            setSingleLine()
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(if (primary) 0xff402b40.toInt() else Color.WHITE)
-            background = pill(if (primary) peach else 0x28ffffff)
-            minWidth = dp(48)
-            setPadding(dp(8), 0, dp(8), 0)
-            setOnClickListener { action() }
+    private fun LinearLayout.label(value: String, size: Int = 14, color: Int = ink) =
+        TextView(service).also {
+            it.text = value
+            it.setTextColor(color)
+            it.setSingleLine()
+            it.ellipsize = TextUtils.TruncateAt.END
+            it.textSize = size.toFloat()
+            it.gravity = Gravity.CENTER
+            addView(it, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
-        addView(button, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(42)).apply {
-            setMargins(dp(2), dp(2), dp(2), dp(2))
-        })
-        return button
+
+    private fun View.action(onClick: () -> Unit) {
+        background = RippleDrawable(ColorStateList.valueOf(0x20493954), background, pill(Color.WHITE))
+        setOnClickListener { onClick() }
     }
 
-    private fun LinearLayout.closeButton() {
-        button(t("关闭悬浮球","Close ball","ボール終了")) { RecorderService.disablePanel(prefs) }
+    private fun LinearLayout.icon(
+        image: Int, description: String, width: Int = 44, size: Int = 22,
+        tint: Int = ink, onClick: () -> Unit
+    ) = ImageView(service).also {
+        it.contentDescription = description
+        it.setImageResource(image)
+        it.setColorFilter(tint)
+        val inset = dp(width - size) / 2
+        it.setPadding(inset, inset, inset, inset)
+        it.action(onClick)
+        addView(it, dp(width), dp(width))
+    }
+
+    private fun LinearLayout.skip(direction: Int) {
+        val description = if (direction == 1) t("下一首","Next","次の曲") else t("上一首","Previous","前の曲")
+        icon(R.drawable.panel_skip, description, 48, 24) {
+            selectSong(adjacentSong(player.order, songId, direction))
+        }.apply {
+            scaleX = direction.toFloat()
+            isEnabled = player.order.size > 1
+            if (!isEnabled) alpha = .35f
+        }
+    }
+
+    private fun selectSong(id: String) {
+        if (!service.playing && service.pausedScreen != null) {
+            if (id == songId) return open()
+            service.resetPlayback()
+        }
+        songId = id
+        bpm = tempoAt(song.getInt("bpm"), player.rate)
+        startBar = 0
+        player.select(songId, bpm, startBar, false)
+        if (service.playing) start(requireNotNull(keys)) else idle()
+    }
+
+    private fun speedSlider(toggle: TextView) {
+        val original = song.getInt("bpm")
+        val strip = row(48).apply { visibility = View.GONE }
+        val tempo = TextView(service).apply {
+            textSize = 12f
+            setTextColor(muted)
+            setSingleLine()
+            gravity = Gravity.CENTER
+        }
+        fun display(rate: Double, value: Int) {
+            val factor = (rate * 100).roundToInt() / 100.0
+            toggle.text = "$factor×"
+            tempo.text = "$value BPM"
+        }
+        display(player.rate, bpm)
+        fun hideSlider() {
+            strip.visibility = View.GONE
+            toggle.setTextColor(ink)
+        }
+        toggle.contentDescription = t("演奏速度","Tempo","テンポ")
+        toggle.action {
+            if (strip.visibility == View.GONE) {
+                if (service.playing) service.beginTempoEdit()
+                strip.visibility = View.VISIBLE
+                toggle.setTextColor(accent)
+            } else {
+                hideSlider()
+                if (service.playing) service.endTempoEdit(null)
+            }
+        }
+        val slider = SeekBar(service).apply {
+            contentDescription = t("演奏速度","Tempo","テンポ")
+            progressTintList = ColorStateList.valueOf(peach)
+            progressBackgroundTintList = ColorStateList.valueOf(0xffdaceda.toInt())
+            thumbTintList = ColorStateList.valueOf(peach)
+            max = 100
+            progress = (player.rate * 100).roundToInt() - 50
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                private var dragging = false
+
+                override fun onStartTrackingTouch(bar: SeekBar) {
+                    dragging = true
+                }
+
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    val rate = sliderRate(value)
+                    display(rate, tempoAt(original, rate))
+                    if (fromUser && !dragging) applyRate(rate)
+                }
+
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    dragging = false
+                    val rate = sliderRate(bar.progress)
+                    if (rate == 1.0) bar.progress = 50
+                    applyRate(rate)
+                }
+
+                private fun applyRate(rate: Double) {
+                    player.rate = rate
+                    bpm = tempoAt(original, rate)
+                    prefs.edit().putInt("bpm", bpm).apply()
+                    if (service.playing) hideSlider()
+                    if (service.pausedScreen != null) service.endTempoEdit(score() ?: return)
+                }
+            })
+        }
+        val scale = android.widget.FrameLayout(service)
+        scale.addView(slider, LayoutParams.MATCH_PARENT, dp(40))
+        for ((rate, position) in listOf("0.5" to Gravity.START, "1.0" to Gravity.CENTER_HORIZONTAL, "1.5" to Gravity.END)) {
+            val mark = TextView(service).apply {
+                text = rate
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(muted)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            scale.addView(mark, android.widget.FrameLayout.LayoutParams(dp(32), dp(16), position or Gravity.BOTTOM))
+        }
+        strip.addView(scale, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        strip.addView(tempo, dp(72), LayoutParams.MATCH_PARENT)
     }
 
     fun refreshLibrary() {
@@ -186,24 +312,33 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
     }
 
     private fun library(scrollY: Int = 0) {
-        browsing = true
         expand()
-        row().apply {
+        browsing = true
+        params.width = minOf(dp(340), screen.width - dp(16))
+        windows.updateViewLayout(bar, params)
+        row(44).apply {
             for ((tab, title) in listOf(
                 "all" to t("全部","All","全曲"), "favorites" to t("收藏","Saved","保存"),
                 "recent" to t("最近","Recent","履歴")
-            )) button(title, category == tab) { category = tab; library() }
-            button("×") { idle() }
+            )) {
+                label(title, 14, if (category == tab) accent else muted).apply {
+                    paint.isFakeBoldText = category == tab
+                    isSelected = category == tab
+                    action { category = tab; library() }
+                }
+            }
+            icon(R.drawable.panel_close, t("返回","Back","戻る"), tint = muted) { open() }
         }
-        val items = if (category == "all") songs.keys.toList() else player.ids(category)
+        val items = player.sameInstrument(if (category == "all") songs.keys else player.ids(category), song)
         if (items.isEmpty()) {
-            row().label(t("暂无曲目","No songs here","曲がありません")).minHeight = dp(64)
+            row(64).label(t("暂无曲目","No songs here","曲がありません"), 14, muted)
             return
         }
         val favorites = player.ids("favorites").toSet()
         val list = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(service).apply { addView(list) }
-        bar.addView(scroll, LayoutParams.MATCH_PARENT, minOf(dp(216), screen.height - dp(128)))
+        val height = minOf(dp(240), dp(48) * items.size, screen.height - dp(128))
+        bar.addView(scroll, LayoutParams.MATCH_PARENT, height)
         if (scrollY != 0) scroll.post { scroll.scrollTo(0, scrollY) }
         for (item in items) {
             val entry = songs.getValue(item)
@@ -211,19 +346,21 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
             list.addView(line, LayoutParams.MATCH_PARENT, dp(48))
             val author = entry.getString("author")
             val title = entry.getString("title") + if (author.isEmpty()) "" else " · $author"
-            line.label(title).apply {
+            if (item == songId) line.background = pill(0xffffe6d3.toInt())
+            line.label(title, 14, if (item == songId) accent else ink).apply {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                minHeight = dp(48)
-                if (item == songId) setTextColor(peach)
-                setOnClickListener {
-                    songId = item
-                    bpm = song.getInt("bpm")
-                    startBar = 0
-                    player.select(songId, bpm, startBar, false)
-                    idle()
+                setPadding(dp(12), 0, 0, 0)
+                action {
+                    player.order = items
+                    selectSong(item)
                 }
             }
-            line.button(if (item in favorites) "♥" else "♡", item in favorites) {
+            val saved = item in favorites
+            line.icon(
+                if (saved) R.drawable.panel_saved else R.drawable.panel_heart,
+                if (saved) t("取消收藏","Unsave","保存解除") else t("收藏","Save","保存"),
+                size = 19, tint = if (saved) rose else muted
+            ) {
                 player.favorite(item)
                 library(scroll.scrollY)
             }
@@ -231,107 +368,204 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
     }
 
     fun idle(status: String? = null) {
-        browsing = false
+        controls(status = status ?: if (!screen.landscape)
+            t("横屏校准和播放","Rotate to play","横向きで再生") else null)
+    }
+
+    fun paused(text: String) {
+        pauseReason = text
+        controls(paused = true, status = if (service.pausedScreen == screen) text
+            else t("请回原横屏方向","Restore orientation","元の向きに戻してください"))
+    }
+
+    private fun controls(playing: Boolean = false, paused: Boolean = false, status: String? = null) {
         expand()
-        row().apply {
-            label(song.getString("title") + "  ▾").apply {
-                textSize = 16f
+        val idle = !playing && !paused
+        row(44).apply {
+            addView(ImageView(service).apply {
+                setImageResource(R.drawable.panel_music)
+                setColorFilter(peach)
+                setPadding(dp(3), 0, dp(3), 0)
+            }, dp(26), dp(24))
+            val title = (if (guitar) t("吉他","Guitar","ギター") else t("竖笛","Recorder","リコーダー")) +
+                " · " + song.getString("title")
+            // 选曲箭头跟着曲名，右侧留给状态和操作按钮。
+            val heading = LinearLayout(service)
+            addView(heading, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            heading.label(title, 16).apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPadding(dp(5), 0, dp(4), 0)
                 paint.isFakeBoldText = true
-                minHeight = dp(46)
-                ellipsize = TextUtils.TruncateAt.MIDDLE
-                contentDescription = t("选曲","Choose song","選曲") + " · " + song.getString("title")
-                setOnClickListener { library() }
-            }
-            button("⋯") { options() }.apply {
-                textSize = 20f
-                contentDescription = t("演奏选项","Playback options","演奏設定")
-            }
-            button(t("收起","Hide","畳む")) { collapse() }
-        }
-        row().apply {
-            val saved = keys
-            if (!screen.landscape) {
-                label(t("横屏校准和播放","Rotate to play","横向きで再生"))
-            } else {
-                val main = if (saved == null) {
-                    button(t("校准","Align","調整"), true) { calibrate() }
-                } else {
-                    button(t("播放","Play","再生"), true) { start(saved) }
+                if (!playing) {
+                    contentDescription = t("选曲","Choose song","選曲") + " · " + title
+                    val arrow = service.getDrawable(R.drawable.panel_down)!!.mutate()
+                    arrow.setBounds(0, 0, dp(14), dp(14))
+                    arrow.setTint(muted)
+                    compoundDrawablePadding = dp(5)
+                    setCompoundDrawables(null, null, arrow, null)
+                    layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+                    action { library() }
                 }
-                (main.layoutParams as LinearLayout.LayoutParams).weight = 1f
             }
-            closeButton()
+            // 状态与时钟共用标题行，长提示可在这一行内折行。
+            if (status != null) {
+                addView(TextView(service).apply {
+                    text = status
+                    textSize = 12f
+                    setTextColor(if (paused) muted else accent)
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                    maxWidth = dp(110)
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+            }
+            if (!playing) {
+                icon(R.drawable.panel_more, t("更多","More","その他"), tint = muted) { options() }
+                icon(R.drawable.panel_down, t("收起","Hide","畳む"), size = 19, tint = muted) { collapse() }
+            } else {
+                clock = TextView(service).apply {
+                    textSize = 13f
+                    setTextColor(muted)
+                    gravity = Gravity.CENTER
+                    text = "00:00"
+                }
+                addView(clock, dp(68), LayoutParams.MATCH_PARENT)
+            }
         }
-        if (status != null) row().label(status).apply {
-            textSize = 12f
-            setTextColor(peach)
-            minHeight = dp(26)
+        val track = android.widget.FrameLayout(service).apply {
+            background = pill(0xffebdfdf.toInt())
+            alpha = if (playing) 1f else 0f
+            fill = View(service).apply {
+                background = pill(peach)
+                pivotX = 0f
+                scaleX = 0f
+            }
+            addView(fill, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        bar.addView(track, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(3)).apply {
+            setMargins(dp(8), 0, dp(8), dp(5))
+        })
+        val saved = keys
+        val ready = screen.landscape && (!paused || service.pausedScreen == screen)
+        row(48).apply {
+            val speed = label("", 14).apply { paint.isFakeBoldText = true }
+            skip(-1)
+            when {
+                playing -> icon(R.drawable.panel_pause, t("暂停","Pause","一時停止"), 48, 36) {
+                    service.pause()
+                }
+                !ready -> icon(R.drawable.panel_play, t("横屏播放","Rotate to play","横向きで再生"), 48, 36) {}.apply {
+                    isEnabled = false
+                    alpha = .3f
+                }
+                saved == null -> label(t("校准","Align","調整"), 14).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(60), dp(38))
+                    background = pill(0xffffdcc2.toInt())
+                    paint.isFakeBoldText = true
+                    action { calibrate() }
+                }
+                else -> icon(R.drawable.panel_play,
+                    if (idle) t("播放","Play","再生") else t("继续","Resume","再開"),
+                    48, 36
+                ) { start(saved) }
+            }
+            skip(1)
+            if (idle) addView(View(service), LinearLayout.LayoutParams(0, 1, 1f))
+            else icon(R.drawable.panel_stop, t("停止","Stop","停止"), 48, 22, muted) {
+                service.stop()
+            }.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+            speedSlider(speed)
         }
     }
 
     private fun options() {
         expand()
-        row().apply {
-            label(t("演奏选项","Playback options","演奏設定"))
-            button(t("返回","Back","戻る")) { idle() }
-        }
-        row().apply {
-            val speed = label("$bpm BPM")
-            val original = song.getInt("bpm")
-            val min = maxOf(1, original / 2)
-            val slider = SeekBar(service).apply {
-                contentDescription = t("演奏速度","Tempo","テンポ")
-                progressTintList = ColorStateList.valueOf(peach)
-                thumbTintList = ColorStateList.valueOf(peach)
-                max = original + original / 2 - min
-                progress = bpm - min
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                        bpm = min + value
-                        speed.text = "$bpm BPM"
-                    }
-                    override fun onStartTrackingTouch(bar: SeekBar) = Unit
-                    override fun onStopTrackingTouch(bar: SeekBar) {
-                        prefs.edit().putInt("bpm", bpm).apply()
-                    }
-                })
+        row(44).apply {
+            label(t("演奏选项","Playback options","演奏設定"), 16).apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPadding(dp(9), 0, 0, 0)
+                paint.isFakeBoldText = true
             }
-            addView(slider, LinearLayout.LayoutParams(0, dp(42), 1.8f))
-            button(t("原速","Reset","原速")) {
-                slider.progress = original - min
-                prefs.edit().putInt("bpm", bpm).apply()
-            }
+            icon(R.drawable.panel_close, t("返回","Back","戻る"), tint = muted) { open() }
         }
-        row().apply {
+        row(44).apply {
             val count = song.getJSONArray("bars").length()
-            button("−") { startBar = (startBar + count - 1) % count; prefs.edit().putInt("bar",startBar).apply(); options() }
-            label(t("第 ${startBar + 1} 小节","Bar ${startBar + 1}","${startBar + 1} 小節"))
-            button("+") { startBar = (startBar + 1) % count; prefs.edit().putInt("bar",startBar).apply(); options() }
+            label(t("起始小节","Start bar","開始小節")).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(dp(9), 0, 0, 0)
+            }
+            fun step(text: String, offset: Int) {
+                label(text, 22).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                    action {
+                        val next = (startBar + count + offset) % count
+                        if (next == startBar) return@action
+                        service.resetPlayback()
+                        startBar = next
+                        prefs.edit().putInt("bar", startBar).apply()
+                        options()
+                    }
+                }
+            }
+            step("−", -1)
+            label("${startBar + 1}").apply {
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(34))
+                background = pill(0xffffe6d3.toInt())
+            }
+            step("+", 1)
         }
         if (screen.landscape && keys != null) {
-            row().button(t("重新校准","Realign keys","再調整")) { calibrate() }
+            row(44).apply {
+                label(t("重新校准","Realign keys","再調整")).apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setPadding(dp(9), 0, 0, 0)
+                }
+                addView(ImageView(service).apply {
+                    setImageResource(R.drawable.panel_align)
+                    setColorFilter(muted)
+                }, dp(40), dp(20))
+                action { calibrate() }
+            }
+        }
+        row(44).apply {
+            label(t("关闭悬浮球","Close floating ball","ボールを閉じる"), 14, rose).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(dp(9), 0, 0, 0)
+            }
+            addView(ImageView(service).apply {
+                setImageResource(R.drawable.panel_power)
+                setColorFilter(rose)
+            }, dp(40), dp(20))
+            action { RecorderService.disablePanel(prefs) }
         }
     }
 
     private fun calibrate() {
-        val layer = CalibrationView(service, keys)
+        val layer = CalibrationView(service, keys, guitar)
         calibration = layer
         windows.removeViewImmediate(bar)
         windows.addView(layer, overlay(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         expand()
-        row().apply {
-            label(t("先对齐 1 和 7","Align 1 and 7","1 と 7 を調整"))
-            button(t("重置","Reset","戻す")) { layer.reset() }
-            button(t("保存","Save","保存"), true) {
-                val adjusted = layer.screenPoints()
-                keys = adjusted
-                prefs.edit().putString(screen.slot, adjusted.joinToString(";") { "${it.x},${it.y}" }).apply()
+        val hint = if (guitar) t("先对齐 C 和 G7","Align C and G7 first","C と G7 を調整")
+            else t("先对齐 1 和 7","Align 1 and 7 first","1 と 7 を調整")
+        row(40).label(hint, 15).paint.isFakeBoldText = true
+        row(44).apply {
+            label(t("取消","Cancel","取消"), 14, muted).action {
                 endCalibration()
-                idle(t("已保存键位","Keys saved","保存しました"))
+                open()
             }
-            button(t("取消","Cancel","取消")) {
-                endCalibration()
-                idle()
+            label(t("重置","Reset","戻す")).action { layer.reset() }
+            label(t("保存","Save","保存")).apply {
+                background = pill(0xffffdcc2.toInt())
+                paint.isFakeBoldText = true
+                action {
+                    val adjusted = layer.screenPoints()
+                    keys = adjusted
+                    prefs.edit().putString(keySlot, adjusted.joinToString(";") { "${it.x},${it.y}" }).apply()
+                    endCalibration()
+                    if (service.pausedScreen != null) open()
+                    else idle(t("已保存键位","Keys saved","保存しました"))
+                }
             }
         }
         windows.addView(bar, params)
@@ -342,42 +576,35 @@ class RecorderPanel(private val service: RecorderService, val screen: RecorderSc
         calibration = null
     }
 
-    private fun start(saved: List<KeyPoint>) {
+    private fun score(): Score? {
         val data = song.getJSONArray("notes")
         val beats = List(data.length()) {
             val note = data.getJSONArray(it)
             Beat(note.getInt(0), note.getDouble(1), note.getDouble(2))
         }
-        val score = scoreAt(beats, song.getInt("beats"), bpm, song.getJSONArray("bars").getInt(startBar))
-        if (score.notes.isEmpty() || score.notes.any { it.end <= it.start || it.end - it.start > GestureDescription.getMaxGestureDuration() }) {
+        val score = scoreAt(beats, song.getInt("beats"), bpm, song.getJSONArray("bars").getInt(startBar), guitar)
+        if (score.notes.isEmpty() || score.notes.any { it.end <= it.start || (!guitar && it.end - it.start > GestureDescription.getMaxGestureDuration()) }) {
             service.stop()
             idle(t("请调整起始小节或速度","Change start bar or tempo","小節または速度を調整してください"))
-            return
+            return null
         }
-        expand()
-        message = row().label(song.getString("title"))
-        row().apply {
-            button(t("暂停","Pause","一時停止")) { service.pause() }
-            button(t("停止","Stop","停止"), true) { service.stop() }
-            closeButton()
-        }
+        return score
+    }
+
+    private fun start(saved: List<KeyPoint>) {
+        val score = score() ?: return
+        controls(playing = true)
         service.play(saved, score, songId)
     }
 
-    fun paused(text: String) {
-        expand()
-        val canResume = service.pausedScreen == screen
-        row().label(if (canResume) text else t("请回原横屏方向","Restore orientation","元の向きに戻してください"))
-        row().apply {
-            if (canResume) button(t("继续","Resume","再開")) { start(requireNotNull(keys)) }
-            button(t("停止","Stop","停止"), true) { service.stop() }
-            button(t("收起","Hide","畳む")) { collapse() }
-            closeButton()
-        }
+    fun countdown(seconds: Int) {
+        clock.text = t("准备","Ready","準備") + "  $seconds"
     }
 
-    fun progress(text: String) {
-        message.text = "$text   ·   ${song.getString("title")}"
+    fun progress(elapsed: Int, duration: Int) {
+        val time = playbackTime(elapsed)
+        if (clock.text != time) clock.text = time
+        fill.scaleX = elapsed.toFloat() / duration
     }
 
     fun close() {

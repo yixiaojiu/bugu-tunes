@@ -1,12 +1,37 @@
 import 'dart:convert';
 
 const noteLetters = 'ASDFJKL';
+const noteDigits = '1234567';
+const guitarChords = ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'G7'];
+
+enum Instrument {
+  recorder,
+  guitar;
+
+  static Instrument parse(Object? value) => switch (value) {
+    null || 'recorder' => recorder,
+    'guitar' => guitar,
+    _ => throw const FormatException('instrument'),
+  };
+}
+
+// 编辑中的谱面可能还没闭合括号，逐字符转换以保留原有排版和选区。
+String displaySheet(String text, bool letters) => text.replaceAllMapped(
+  RegExp('[$noteLetters$noteDigits]', caseSensitive: false),
+  (match) {
+    final symbol = match[0]!.toUpperCase();
+    final index = noteLetters.indexOf(symbol);
+    final key = index < 0 ? noteDigits.indexOf(symbol) : index;
+    return letters ? noteLetters[key] : noteDigits[key];
+  },
+);
 
 // 一个音格属于一拍，延音沿用前一个音符的索引，休止没有对应的音符。
 typedef SheetStep = ({String symbol, int? noteIndex});
 
 class Song {
   final Map<String, dynamic> data;
+  final Instrument instrument;
   final List<List<List<SheetStep>>> measures = [];
   final String id, title, author, subtitle, published;
   final int bpm;
@@ -17,17 +42,16 @@ class Song {
   int beats = 0;
 
   Song(this.data)
-    : id = data['id'] as String,
+    : instrument = Instrument.parse(data['instrument']),
+      id = data['id'] as String,
       title = (data['title'] as String).trim(),
       author = data['author'] as String? ?? '',
       subtitle = data['subtitle'] as String? ?? '',
       published = data['published_at'] as String,
       tags = List<String>.from(data['tags'] ?? const []),
       bpm = data['bpm'] as int {
-    if (title.isEmpty ||
-        bpm <= 0 ||
-        (data['instrument'] ?? 'recorder') != 'recorder') {
-      throw const FormatException('title / bpm / instrument');
+    if (title.isEmpty || bpm <= 0) {
+      throw const FormatException('title / bpm');
     }
     int? held;
     for (final chunk in (data['sheet'] as String).split('|')) {
@@ -49,7 +73,7 @@ class Song {
           } else if (symbol == '0') {
             held = null;
           } else {
-            final key = '1234567'.contains(symbol)
+            final key = noteDigits.contains(symbol)
                 ? int.parse(symbol) - 1
                 : noteLetters.indexOf(symbol);
             if (key < 0) throw FormatException(token);
@@ -88,7 +112,7 @@ class Song {
       author,
       owner,
       ...tags,
-      '竖笛 recorder リコーダー',
+      instrument == Instrument.guitar ? '吉他 guitar ギター' : '竖笛 recorder リコーダー',
       if (difficulty != null)
         const ['', '入门 easy 入門', '进阶 medium 中級', '挑战 hard 上級'][difficulty!],
     ].join(' ').toLowerCase();
@@ -110,6 +134,7 @@ class Song {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    if (instrument == Instrument.guitar) 'instrument': instrument.name,
     'title': title,
     'author': author,
     'bpm': bpm,

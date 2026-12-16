@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createMonophonicKeyState,
+  loadInstrumentSamples,
   loadRecorderSamples,
   playTone,
   pushMonophonicKey,
@@ -139,5 +140,59 @@ describe("monophonic key stack", () => {
 
     expect(releaseMonophonicKey(state, "A")).toBe("S");
     expect(state.token).toBe(activeToken);
+  });
+});
+
+describe("吉他音色", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("七段单声道和弦采样的格式、时长符合 2.8s 槽位约定", () => {
+    const wav = readFileSync(new URL("../../../public/audio/guitar.wav", import.meta.url));
+    expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(wav.readUInt16LE(22)).toBe(1);
+    expect(wav.readUInt32LE(24)).toBe(24000);
+    expect(wav.readUInt16LE(34)).toBe(16);
+    const pcm = wav.subarray(wav.indexOf("data") + 8);
+    expect(pcm.length).toBe(7 * 67200 * 2);
+  });
+
+  it("按需加载 guitar.wav，单次拨弦不循环并在下一和弦前平滑切音", async () => {
+    const buffer = {};
+    const decode = vi.fn(async () => buffer);
+    vi.stubGlobal(
+      "OfflineAudioContext",
+      class {
+        decodeAudioData = decode;
+      },
+    );
+    const request = vi.fn(async () => new Response(new ArrayBuffer(8)));
+    vi.stubGlobal("fetch", request);
+
+    await loadInstrumentSamples("guitar");
+    expect(request).toHaveBeenCalledWith("/audio/guitar.wav");
+
+    const source = {
+      buffer: null,
+      loop: true,
+      start: vi.fn(),
+      stop: vi.fn(),
+      connect: vi.fn((node) => node),
+    };
+    const gain = { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() };
+    const context = {
+      createBufferSource: () => source,
+      createGain: () => ({ gain, connect: vi.fn() }),
+    };
+
+    // 第 5 个和弦（J = G），持续 1.2 秒后被下一个和弦切断
+    playTone(context as unknown as AudioContext, "J", 2, 1.2, "guitar");
+    expect(source.buffer).toBe(buffer);
+    expect(source.loop).toBe(false);
+    expect(source.start).toHaveBeenCalledWith(2, 4 * 2.8, 2.8);
+    expect(gain.linearRampToValueAtTime.mock.calls[0][0]).toBe(0);
+    expect(gain.linearRampToValueAtTime.mock.calls[0][1]).toBeCloseTo(3.215);
+    expect(source.stop.mock.calls[0][0]).toBeCloseTo(3.22);
   });
 });

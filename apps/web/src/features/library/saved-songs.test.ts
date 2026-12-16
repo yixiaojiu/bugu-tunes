@@ -1,68 +1,129 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteImportedSong } from "@/features/import/imported-songs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  addSongsToCollection,
+  createFavoriteCollection,
+  deleteFavoriteCollection,
+  exportFavoritesBackup,
+  importFavoritesBackup,
+  pinFavoriteSong,
+  pinSongInCollection,
+  readFavoriteCollections,
   readFavorites,
-  readRecentSongs,
-  recordRecentSong,
-  subscribeFavorites,
+  removeFavorites,
+  removeSongsFromCollection,
+  renameFavoriteCollection,
+  type SongSummary,
   toggleFavorite,
+  toggleSongInCollection,
 } from "./saved-songs";
 
-const song = { id: "12345678", title: "小星星", bpm: 90, sheet: "A A J J |", notes: "练习备注" };
+const SONG_A: SongSummary = { id: "aaaa1111", title: "小星星", bpm: 90, difficulty: 1 };
+const SONG_B: SongSummary = { id: "bbbb2222", title: "千本樱", bpm: 154, difficulty: 3 };
+const SONG_C: SongSummary = { id: "cccc3333", title: "晴天", bpm: 108, difficulty: 2 };
 
-describe("本机收藏和最近练习", () => {
+function installStorageMock() {
+  const store = new Map<string, string>();
+  const listeners = new Map<string, Set<() => void>>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => {
+      store.clear();
+    },
+  });
+  vi.stubGlobal("window", {
+    addEventListener: (type: string, fn: () => void) => {
+      const set = listeners.get(type) ?? new Set();
+      set.add(fn);
+      listeners.set(type, set);
+    },
+    removeEventListener: (type: string, fn: () => void) => {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatchEvent: (event: Event) => {
+      for (const fn of listeners.get(event.type) ?? []) {
+        fn();
+      }
+      return true;
+    },
+  });
+}
+
+describe("本地收藏与歌单管理", () => {
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    vi.stubGlobal("window", new EventTarget());
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, data: string) => storage.set(key, data),
-    });
-    vi.stubGlobal("fetch", vi.fn());
+    installStorageMock();
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
+  it("支持创建/重命名/删除歌单、添加移出歌曲与置顶，取消收藏时自动从歌单清理", () => {
+    toggleFavorite(SONG_A);
+    toggleFavorite(SONG_B);
+    toggleFavorite(SONG_C);
+    expect(readFavorites().map((s) => s.id)).toEqual(["cccc3333", "bbbb2222", "aaaa1111"]);
+
+    pinFavoriteSong("aaaa1111");
+    expect(readFavorites().map((s) => s.id)).toEqual(["aaaa1111", "cccc3333", "bbbb2222"]);
+
+    const list = createFavoriteCollection("正在练");
+    expect(list).not.toBeNull();
+    // 禁止重复歌单名
+    expect(createFavoriteCollection(" 正在练 ")).toBeNull();
+
+    addSongsToCollection(list!.id, ["aaaa1111", "bbbb2222"]);
+    expect(readFavoriteCollections()[0].songIds).toEqual(["aaaa1111", "bbbb2222"]);
+
+    pinSongInCollection(list!.id, "bbbb2222");
+    expect(readFavoriteCollections()[0].songIds).toEqual(["bbbb2222", "aaaa1111"]);
+
+    expect(renameFavoriteCollection(list!.id, "拿手曲")).toBe(true);
+    expect(readFavoriteCollections()[0].name).toBe("拿手曲");
+
+    // 取消收藏 bbbb2222 后，歌单里也自动清除
+    toggleFavorite(SONG_B);
+    expect(readFavoriteCollections()[0].songIds).toEqual(["aaaa1111"]);
+
+    toggleSongInCollection(list!.id, "cccc3333");
+    expect(readFavoriteCollections()[0].songIds).toEqual(["cccc3333", "aaaa1111"]);
+
+    removeSongsFromCollection(list!.id, ["cccc3333"]);
+    expect(readFavoriteCollections()[0].songIds).toEqual(["aaaa1111"]);
+
+    // 删歌单不影响总收藏
+    deleteFavoriteCollection(list!.id);
+    expect(readFavoriteCollections()).toEqual([]);
+    expect(readFavorites().map((s) => s.id)).toEqual(["aaaa1111", "cccc3333"]);
+
+    // 批量取消收藏
+    removeFavorites(["aaaa1111"]);
+    expect(readFavorites().map((s) => s.id)).toEqual(["cccc3333"]);
   });
 
-  it("按 ID 收藏与取消，同名版本互不影响，列表只存展示数据，全程不请求接口", () => {
-    const update = vi.fn();
-    const unsubscribe = subscribeFavorites(update);
-    const other = { ...song, id: "abcdefgh", owner_username: "玩家", owner_user_id: "uid" };
-    toggleFavorite(song);
-    toggleFavorite(other);
-    expect(readFavorites().map((item) => item.id)).toEqual([other.id, song.id]);
-    toggleFavorite(song);
-    expect(readFavorites()).toEqual([
-      { id: other.id, title: song.title, bpm: 90, owner_username: "玩家" },
-    ]);
-    expect(update).toHaveBeenCalledTimes(3);
-    unsubscribe();
-    toggleFavorite(other);
-    expect(update).toHaveBeenCalledTimes(3);
-    expect(readFavorites()).toEqual([]);
-    expect(fetch).not.toHaveBeenCalled();
+  it("支持导出 JSON 备份并增量合并导入", () => {
+    toggleFavorite(SONG_A);
+    toggleFavorite(SONG_B);
+    const list = createFavoriteCollection("二次元")!;
+    addSongsToCollection(list.id, ["bbbb2222"]);
+
+    const backup = exportFavoritesBackup();
+
+    // 模拟另一台设备已有 SONG_C 和同名歌单
+    localStorage.clear();
+    toggleFavorite(SONG_C);
+    const localList = createFavoriteCollection("二次元")!;
+    addSongsToCollection(localList.id, ["cccc3333"]);
+
+    const result = importFavoritesBackup(backup);
+    expect(result).toEqual({ addedSongs: 2, addedCollections: 0 });
+    expect(readFavorites().map((s) => s.id)).toEqual(["bbbb2222", "aaaa1111", "cccc3333"]);
+    expect(readFavoriteCollections()[0].songIds).toEqual(["cccc3333", "bbbb2222"]);
   });
 
-  it("最近练习去重并保留六首，重新打开更新收藏信息且不改变收藏顺序", () => {
-    toggleFavorite(song);
-    toggleFavorite({ ...song, id: "abcdefgh" });
-    recordRecentSong(song);
-    for (let i = 1; i <= 5; i++) recordRecentSong({ ...song, id: String(i) });
-    recordRecentSong({ ...song, title: "新版" });
-    recordRecentSong({ ...song, id: "6" });
-    expect(readRecentSongs().map((item) => item.id)).toEqual(["6", song.id, "5", "4", "3", "2"]);
-    expect(readFavorites()[1]).toEqual({ id: song.id, title: "新版", bpm: 90 });
-    expect(readRecentSongs()[1]).toEqual(readFavorites()[1]);
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("删除本机谱面时同时从收藏、最近练习移除", () => {
-    localStorage.setItem("bugu-tunes:imported-songs", JSON.stringify([song]));
-    recordRecentSong(song);
-    toggleFavorite(song);
-    expect(deleteImportedSong(song.id)).toEqual([]);
-    expect(readFavorites()).toEqual([]);
-    expect(readRecentSongs()).toEqual([]);
+  it("非法备份文本会抛出错误", () => {
+    expect(() => importFavoritesBackup("not-json")).toThrow("INVALID_BACKUP");
+    expect(() => importFavoritesBackup("{}")).toThrow("INVALID_BACKUP");
   });
 });

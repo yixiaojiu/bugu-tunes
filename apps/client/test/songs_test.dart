@@ -141,6 +141,56 @@ void main() {
     expect(a.payload.containsKey('published_at'), false);
     expect(a.payload.containsKey('id'), false);
   });
+  test('吉他和弦键位、分拍、跨小节延音与共享协议一致', () {
+    final song = Song({
+      ...songs.first.data,
+      'sheet': 'a - | - 0 [23] F | J K L -',
+      'instrument': 'guitar',
+    });
+    expect(song.matches('吉他'), isTrue);
+    expect(song.matches('竖笛'), isFalse);
+    expect(song.toJson()['instrument'], 'guitar');
+    expect(song.payload['instrument'], 'guitar');
+    expect(song.notes.map((n) => guitarChords[n.first.toInt()]), [
+      'C',
+      'Dm',
+      'Em',
+      'F',
+      'G',
+      'Am',
+      'G7',
+    ]);
+    expect(song.bars, [0, 2, 6]);
+    expect(song.notes, [
+      [0, 0, 3],
+      [1, 4, 4.5],
+      [2, 4.5, 5],
+      [3, 5, 6],
+      [4, 6, 7],
+      [5, 7, 8],
+      [6, 8, 10],
+    ]);
+    expect(previewNotes(song, 120, 0, 5000).first, [0, 0, 2000]);
+    expect(previewNotes(song, 120, 1000, 3000), [
+      [1, 1000, 1250],
+      [2, 1250, 1500],
+      [3, 1500, 2000],
+    ]);
+    expect(previewNotes(song, 60, 0, 5000).first, [0, 0, 2800]);
+    expect(
+      () => Song({...song.data, 'instrument': 'ukulele'}),
+      throwsFormatException,
+    );
+  });
+
+  test('吉他 PCM 和 Web 共用七个 2.8 秒单声道采样', () {
+    final wav = File('assets/guitar.wav').readAsBytesSync();
+    expect(wav.length, 44 + 7 * 67200 * 2);
+    expect(
+      wav,
+      orderedEquals(File('../web/public/audio/guitar.wav').readAsBytesSync()),
+    );
+  });
   test('试听片段裁剪跨小节延音，保留休止与分拍时间', () {
     final song = Song({...songs.first.data, 'sheet': '1 - | - 0 [23] -'});
     expect(previewNotes(song, 120, 1000, 3000), [

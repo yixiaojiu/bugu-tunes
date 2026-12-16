@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isCommunityApiEnabled, logoutAccount, useCurrentUser } from "./api";
 import { AuthDialog } from "./auth-dialog";
+import { EditUsernameDialog } from "./edit-username-dialog";
 
 /**
  * 首页和「我的」顶部账号栏：仅在启用社区后端时显示；
@@ -15,6 +16,7 @@ export function AccountBar() {
   const apiEnabled = isCommunityApiEnabled();
   const { user, loaded, error } = useCurrentUser();
   const [loginOpen, setLoginOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
   if (!apiEnabled || !loaded) {
@@ -34,14 +36,32 @@ export function AccountBar() {
           </button>
         ) : (
           <>
-            <span className="inline-flex max-w-40 items-center gap-1 rounded-full bg-white/75 px-3 py-1.5 text-xs font-black text-ink ring-1 ring-white sm:text-sm">
+            <button
+              type="button"
+              onClick={() => setRenameOpen(true)}
+              title={t("account.renameTitle")}
+              aria-label={t("account.renameTitle")}
+              className="inline-flex max-w-44 items-center gap-1 rounded-full bg-white/75 px-3 py-1.5 text-xs font-black text-ink ring-1 ring-white transition hover:bg-white sm:text-sm"
+            >
               <span className="truncate">{user.username}</span>
               {user.role === "admin" && (
                 <span className="rounded-full bg-peach/20 px-1.5 py-0.5 text-[10px] text-[#c05921]">
                   {t("account.admin")}
                 </span>
               )}
-            </span>
+              <svg
+                aria-hidden
+                viewBox="0 0 16 16"
+                className="size-3 shrink-0 text-ink/40"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M11.5 2.5a1.5 1.5 0 0 1 2 2L5.5 12.5l-3 .8.8-3 8.2-7.8Z" />
+              </svg>
+            </button>
             {user.role === "admin" && (
               <Link
                 href="/admin"
@@ -68,6 +88,9 @@ export function AccountBar() {
         <span className="text-xs text-[#c0446b]">{error || logoutError}</span>
       )}
       {loginOpen && <AuthDialog onClose={() => setLoginOpen(false)} />}
+      {renameOpen && user !== null && (
+        <EditUsernameDialog user={user} onClose={() => setRenameOpen(false)} />
+      )}
     </>
   );
 }

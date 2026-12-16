@@ -21,10 +21,12 @@ class PreviewAudio {
   Future<void> play(
     List<List<int>> notes,
     int duration, {
+    required Instrument instrument,
     bool loop = false,
     int offset = 0,
   }) async {
     await controls.invokeMethod<void>('preview', {
+      'instrument': instrument.name,
       'notes': notes,
       'duration': duration,
       'offset': offset,
@@ -35,9 +37,18 @@ class PreviewAudio {
 
 List<List<int>> previewNotes(Song song, int bpm, int start, int end) {
   final result = <List<int>>[];
-  for (final [key, from, to] in song.notes) {
-    final a = math.max(start, (from * 60000 / bpm).round());
-    final b = math.min(end, (to * 60000 / bpm).round());
+  int ms(num beat) => (beat * 60000 / bpm).round();
+  for (final (i, [key, from, to]) in song.notes.indexed) {
+    final onset = ms(from);
+    if (onset >= end) break;
+    final a = math.max(start, onset);
+    var b = math.min(end, ms(to));
+    if (song.instrument == Instrument.guitar) {
+      // 分段从延音开始时不重拨。休止不掐断余音，下次拨弦或选段末尾才切音。
+      if (onset < start) continue;
+      final next = i + 1 < song.notes.length ? ms(song.notes[i + 1][1]) : end;
+      b = math.min(end, math.min(next, onset + 2800));
+    }
     if (a < b) result.add([key.toInt(), a - start, b - start]);
   }
   return result;
@@ -70,6 +81,33 @@ class _PreviewState extends State<_Preview> {
     (_) => ValueNotifier<int?>(null),
   );
   late final keys = List.generate(song.bars.length, (_) => GlobalKey());
+  double? sheetWidth;
+
+  // 旋转后每行的小节数会变，用最上方可读的小节定位，不能沿用像素偏移。
+  void keepReadingPosition(BuildContext viewport, double width) {
+    final previous = sheetWidth;
+    sheetWidth = width;
+    if (!widget.readOnly ||
+        previous == null ||
+        previous == width ||
+        scroll.offset == 0) {
+      return;
+    }
+    final frame = viewport.findRenderObject();
+    for (final key in keys) {
+      final box = key.currentContext!.findRenderObject()! as RenderBox;
+      final center = box.localToGlobal(
+        box.size.center(Offset.zero),
+        ancestor: frame,
+      );
+      if (center.dy < 0) continue;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Scrollable.ensureVisible(key.currentContext!);
+      });
+      break;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -217,7 +255,13 @@ class _PreviewState extends State<_Preview> {
       return;
     }
     try {
-      await audio.play(notes, to - from, loop: loop, offset: from);
+      await audio.play(
+        notes,
+        to - from,
+        instrument: song.instrument,
+        loop: loop,
+        offset: from,
+      );
     } on PlatformException {
       if (mounted) {
         widget.home.notice(
@@ -256,6 +300,7 @@ class _PreviewState extends State<_Preview> {
         Expanded(
           child: LayoutBuilder(
             builder: (ctx, bounds) {
+              keepReadingPosition(ctx, bounds.maxWidth);
               final smallCells = widget.readOnly || compact;
               final columns = smallCells
                   ? (bounds.maxWidth >= 600 ? 4 : 2)
@@ -294,6 +339,8 @@ class _PreviewState extends State<_Preview> {
                 valueListenable: highlights[i],
                 builder: (_, int? note, _) => _Bar(
                   beats: song.measures[i],
+                  instrument: song.instrument,
+                  letters: widget.home.player['sheetLetters'] as bool,
                   index: i,
                   compact: smallCells,
                   selected:

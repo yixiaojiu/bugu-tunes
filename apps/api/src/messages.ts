@@ -26,6 +26,11 @@ export const messages = {
     en: "This username is taken. Choose another or sign in.",
     ja: "このユーザー名は登録済みです。別の名前を選ぶかログインしてください。",
   },
+  usernameTaken: {
+    "zh-CN": "该用户名已被使用，请换一个",
+    en: "This username is already taken.",
+    ja: "このユーザー名はすでに使われています。",
+  },
   email: {
     "zh-CN": "该邮箱已被注册，请直接登录",
     en: "This email is already registered. Please sign in.",

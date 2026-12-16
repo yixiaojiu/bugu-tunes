@@ -8,6 +8,7 @@ import {
   type RegisterRequest,
   type SubmissionStatus,
   type SubmitSongRequest,
+  type UpdateUsernameRequest,
   validatePassword,
   validateSubmissionSong,
   validateUsername,
@@ -15,7 +16,12 @@ import {
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
-import { buildSongsListCacheKey, type EdgeCache, getDefaultEdgeCache } from "./cache";
+import {
+  buildSongsListCacheKey,
+  type EdgeCache,
+  getDefaultEdgeCache,
+  type SongsFeedVersion,
+} from "./cache";
 import { generateSessionToken, hashPassword, sha256Hex, verifyPassword } from "./crypto";
 import type { Env } from "./env";
 import { notifySubmission } from "./feishu";
@@ -96,7 +102,10 @@ export function createApp(options: AppOptions = {}) {
       return;
     }
     const origin = new URL(c.req.url).origin;
-    await cache.delete(buildSongsListCacheKey(origin));
+    await Promise.all([
+      cache.delete(buildSongsListCacheKey(origin, "v1")),
+      cache.delete(buildSongsListCacheKey(origin, "v2")),
+    ]);
   }
 
   async function issueSessionCookie(
@@ -186,9 +195,9 @@ export function createApp(options: AppOptions = {}) {
     "/api/*",
     cors({
       origin: (origin) => origin,
-      allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowHeaders: ["Content-Type", "If-None-Match"],
-      exposeHeaders: ["ETag", "X-Cache"],
+      exposeHeaders: ["ETag", "X-Cache", "Expires"],
       credentials: true,
       maxAge: 86_400,
     }),
@@ -196,11 +205,14 @@ export function createApp(options: AppOptions = {}) {
 
   app.get("/api/v1/health", (c) => c.json({ ok: true }));
 
-  // --- 唯一公开读接口：返回全部已上架社区曲目（边缘缓存优先，写操作主动失效） ---
+  // --- 公开曲库读接口：v1 仅下发竖笛兼容旧版客户端，v2 下发全乐器曲目（边缘缓存优先，写操作同时失效） ---
 
-  app.get("/api/v1/songs", async (c) => {
+  async function handlePublicSongsList(
+    c: Context<{ Bindings: Env }>,
+    version: SongsFeedVersion,
+  ): Promise<Response> {
     const cache = resolveCache();
-    const cacheKey = buildSongsListCacheKey(new URL(c.req.url).origin);
+    const cacheKey = buildSongsListCacheKey(new URL(c.req.url).origin, version);
     const ifNoneMatch = c.req.header("If-None-Match");
 
     const cached = await cache?.match(cacheKey);
@@ -209,7 +221,9 @@ export function createApp(options: AppOptions = {}) {
       response = new Response(cached.body, cached);
       response.headers.set("X-Cache", "HIT");
     } else {
-      const songs = await new CommunityRepository(c.env.DB).listPublishedSongs();
+      const songs = await new CommunityRepository(c.env.DB).listPublishedSongs(
+        version === "v1" ? { instrument: "recorder" } : undefined,
+      );
       const generatedAt = now();
       // 仅对曲库内容算哈希，生成时间变化时仍可复用 ETag。
       const etag = `"${(await sha256Hex(JSON.stringify(songs))).slice(0, 16)}"`;
@@ -232,7 +246,10 @@ export function createApp(options: AppOptions = {}) {
       return new Response(null, { status: 304, headers });
     }
     return response;
-  });
+  }
+
+  app.get("/api/v1/songs", (c) => handlePublicSongsList(c, "v1"));
+  app.get("/api/v2/songs", (c) => handlePublicSongsList(c, "v2"));
 
   // --- 创作者与管理员统一登录认证 ---
 
@@ -367,6 +384,45 @@ export function createApp(options: AppOptions = {}) {
     const user = await resolveCurrentUser(c);
     c.header("Cache-Control", "no-store");
     return c.json({ user });
+  });
+
+  app.patch("/api/v1/auth/username", async (c) => {
+    const auth = await requireAuth(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+    const body = await parseJsonBody<UpdateUsernameRequest>(c);
+    if (body === null) {
+      return c.json({ error: messages.body[requestLanguage(c)] }, 400);
+    }
+
+    let nextUsername: string;
+    try {
+      nextUsername = validateUsername(body.username);
+    } catch (error) {
+      return c.json({ error: errorMessage(error as Error, requestLanguage(c)) }, 400);
+    }
+
+    if (nextUsername === auth.user.username) {
+      c.header("Cache-Control", "no-store");
+      return c.json({ user: auth.user });
+    }
+
+    const repo = new CommunityRepository(c.env.DB);
+    const result = await repo.updateUsername({
+      userId: auth.user.id,
+      oldUsername: auth.user.username,
+      newUsername: nextUsername,
+      syncAuthor: body.sync_author !== false,
+      now: now(),
+    });
+    if (!result.ok) {
+      return c.json({ error: result.error[requestLanguage(c)] }, result.status);
+    }
+
+    await purgeSongsListCache(c);
+    c.header("Cache-Control", "no-store");
+    return c.json({ user: result.user });
   });
 
   // --- 创作者管理（需登录） ---

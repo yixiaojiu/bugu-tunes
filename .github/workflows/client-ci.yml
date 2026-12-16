@@ -8,6 +8,7 @@ on:
       - '!apps/client/**/*.md'
       - '!apps/client/docs/**'
       - 'apps/web/public/audio/recorder.wav'
+      - 'apps/web/public/audio/guitar.wav'
       - 'apps/web/scripts/export-client-assets.mjs'
       - 'apps/web/src/features/import/import-prompt.ts'
       - 'apps/web/src/songs/dango-daikazoku.ts'

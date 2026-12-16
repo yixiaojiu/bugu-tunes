@@ -1,12 +1,12 @@
 # 布谷小调 · Android
 
-客户端使用 Flutter 构建页面。Kotlin 负责本机采样发声、系统分享、会话加密和游戏内按键演奏。当前支持竖笛，支持简体中文、英语和日语。
+客户端使用 Flutter 构建页面。Kotlin 负责本机采样发声、系统分享、会话加密和游戏内按键演奏。支持竖笛和吉他，界面支持简体中文、英语和日语。
 
 ## 使用
 
 | 页面 | 主要功能 |
 | --- | --- |
-| 曲库 | 最新三首和每日轮换九首，可展开全部，按关键词、难度、来源和标签筛选 |
+| 曲库 | 最新三首和每日轮换九首，可展开全部，按关键词、乐器、难度、来源和标签筛选 |
 | 创作 | 点按七键或输入记号写谱，分段试听，保存本机作品，使用三语 AI 提示词导入，导出 JSON |
 | 自动演奏 | 选择曲目、设置 BPM、起始小节和单曲循环，管理悬浮球 |
 | 我的 | 登录或注册、收藏、最近浏览、本机谱面、投稿记录和设置 |
@@ -15,12 +15,18 @@
 
 无需登录即可浏览曲库、创作和演奏。投稿需要账号，邮箱选填。可在「我的投稿」查看进度、修订、撤回待审核的首稿或下架已发布歌曲。管理员审核仍在网站进行。会话凭据用 Android Keystore 密钥加密。退出会清除会话，保留收藏、最近记录和本机作品。这些数据不会在不同设备间同步。
 
+## 乐器和谱面
+
+写谱和 AI 导入时选择乐器。JSON 用 `instrument` 标注 `recorder` 或 `guitar`，省略时为竖笛。两种乐器都可以输入 `1234567` 或 `ASDFJKL`，编辑器保存为大写按键字母。吉他七键依次对应 C、Dm、Em、F、G、Am、G7。和弦名只用于标注。
+
+吉他每次拨弦只响一次，松开后保留余音，遇到下一次拨弦时切音。延音符只占拍，选段从延音开始时不补拨。竖笛仍按住延音。两份音源均随 APK 提供，断网也能写谱和试听。
+
 ## 游戏内自动演奏
 
 1. 从歌曲详情点「设置自动演奏」，或进入「自动演奏」选曲。点 BPM 行调整演奏选项。默认演奏一次，开启循环后从选定小节重复至曲末。重新选曲后恢复单次播放。
 2. 在无障碍设置中手动开启服务。回到「自动演奏」开启悬浮球，阅读并确认风险提示。
 3. 横屏进入乐器，点悬浮球校准。先对齐第 1 和第 7 键，再微调中间的键并保存。位置和校准按屏幕尺寸、方向保存。
-4. 点曲名切歌，「⋯」可调速、选小节或重新校准。播放倒计时 3 秒。收起保留悬浮球，关闭悬浮球会结束演奏。
+4. 点曲名切换同乐器歌曲，「⋯」可调速、选小节或重新校准。切换乐器请先在客户端选曲，并打开对应的乐器界面。竖笛和吉他分开保存校准。播放倒计时 3 秒。收起保留悬浮球，关闭悬浮球会结束演奏。
 5. 切换应用、转屏、遮挡触点或触控中断会暂停。恢复原方向后手动继续。锁屏、关闭悬浮球和服务销毁会结束演奏。
 
 **自动操作可能违反游戏规则，有账号受限或封禁风险。** 在同一游戏窗口内切换界面时，自动按键可能继续。已下发的触控可能持续到抬手。无障碍服务仅检查窗口类型、包名、焦点、标识和边界，不读取文字、不截屏、不上传窗口和触控信息。普通试听、写谱不要求无障碍权限。
@@ -31,8 +37,8 @@ APK 不含预置曲库。首次联网并行下载两份数据，后续先读磁�
 
 | 路径 | 用途 | 有效期 |
 | --- | --- | --- |
-| `/client/songs.json` | 网站静态导出的内置曲库 | 15 分钟 |
-| `/api/v1/songs` | 已发布的社区谱面 | 最多 15 分钟 |
+| `/client/v2/songs.json` | 网站静态导出的多乐器内置曲库 | 15 分钟 |
+| `/api/v2/songs` | 已发布的多乐器社区谱面 | 最多 15 分钟 |
 | `/api/v1/my/songs` | 按账号在内存缓存，操作后失效 | 5 分钟 |
 | `/client/version.json` | 版本清单 | 24 小时 |
 
@@ -63,10 +69,11 @@ adb reverse tcp:8787 tcp:8787
 
 ## 本机构建与测试
 
-使用 Node 24、pnpm、Flutter 3.50.3、JDK 21（Android 编译目标仍为 Java 17）、Android SDK 36、Build Tools 36.0.0 和 NDK 28.2.13676358。JDK 17 下 WebView 插件的 Release Lint 会失败。在仓库根目录执行以下命令。音色或 AI 提示词变化时用第一条命令同步静态资源。
+使用 Node 24、pnpm、Flutter 3.50.3、JDK 21（Android 编译目标仍为 Java 17）、Android SDK 36、Build Tools 36.0.0 和 NDK 28.2.13676358。JDK 17 下 WebView 插件的 Release Lint 会失败。在仓库根目录执行以下命令。音色或 AI 提示词变化时用前两条命令同步静态资源。
 
 ```sh
 pnpm --filter @bugu-tunes/web assets:android
+cp apps/web/public/audio/guitar.wav apps/client/assets/guitar.wav
 cd apps/client
 node --test test/release.test.mjs
 flutter pub get --enforce-lockfile
@@ -78,7 +85,7 @@ flutter build apk --debug --target-platform android-arm64
 
 | 构建 | 目标应用 | APK |
 | --- | --- | --- |
-| Debug | [竖笛模拟台](../recorder-sim/README.md) `top.yixiaojiu.recorder_sim` | `build/app/outputs/flutter-apk/app-debug.apk` |
+| Debug | [乐器模拟台](../recorder-sim/README.md) `top.yixiaojiu.recorder_sim` | `build/app/outputs/flutter-apk/app-debug.apk` |
 | Release | 官服 `com.miHoYo.Planet`、B 服 `com.miHoYo.Planet.bilibili` | 签名后位于仓库的 `output/android/` |
 
 两个构建共用包名 `top.yixiaojiu.bugu_tunes`，不提供运行时切换。调试证书和正式证书不同，两个版本不能直接覆盖安装。日常测试使用调试版，保留相同调试密钥。同一正式版后续升级必须使用原发行密钥，请妥善备份。

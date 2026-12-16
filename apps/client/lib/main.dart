@@ -233,6 +233,7 @@ class _RecorderPageState extends State<RecorderPage>
   List<Song> songs = [];
   int section = 0;
   String source = 'all';
+  Instrument? instrumentFilter;
   String? tag;
   int? difficulty;
   bool expanded = false;
@@ -256,9 +257,13 @@ class _RecorderPageState extends State<RecorderPage>
   bool get unreadUpdate =>
       updateAvailable && catalog.seenVersion != catalog.release!.code;
   Song? get current => songs.where((s) => s.id == player['song']).firstOrNull;
+  String instrumentName(Instrument instrument) => switch (instrument) {
+    Instrument.recorder => t('竖笛', 'Recorder', 'リコーダー'),
+    Instrument.guitar => t('吉他', 'Guitar', 'ギター'),
+  };
   String get target => kDebugMode
-      ? t('竖笛模拟台', 'Recorder simulator', 'リコーダーシミュレーター')
-      : t('游戏竖笛', 'the recorder in game', 'ゲーム内のリコーダー');
+      ? t('乐器模拟台', 'Instrument simulator', '楽器シミュレーター')
+      : t('游戏内乐器', 'the in-game instrument', 'ゲーム内の楽器');
 
   @override
   void initState() {

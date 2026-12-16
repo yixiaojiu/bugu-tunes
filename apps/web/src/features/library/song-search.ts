@@ -7,6 +7,7 @@ export const DIFFICULTIES = { 1: "library.easy", 2: "library.medium", 3: "librar
 const names = Object.values(resources).map(({ translation }) => translation);
 const instruments: Record<InstrumentId, string> = {
   recorder: names.map((m) => m.recorder.name).join(" "),
+  guitar: names.map((m) => m.guitar.name).join(" "),
 };
 const difficulties = {
   1: names.map((m) => m.library.easy).join(" "),

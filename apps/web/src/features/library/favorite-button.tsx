@@ -2,12 +2,29 @@
 
 import { useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { readFavorites, type SongSummary, subscribeFavorites, toggleFavorite } from "./saved-songs";
+import {
+  type FavoriteCollection,
+  readFavoriteCollections,
+  readFavorites,
+  type SongSummary,
+  subscribeFavoriteCollections,
+  subscribeFavorites,
+  toggleFavorite,
+} from "./saved-songs";
 
 const empty: SongSummary[] = [];
+const emptyCollections: FavoriteCollection[] = [];
 
 export function useFavorites() {
   return useSyncExternalStore(subscribeFavorites, readFavorites, () => empty);
+}
+
+export function useFavoriteCollections() {
+  return useSyncExternalStore(
+    subscribeFavoriteCollections,
+    readFavoriteCollections,
+    () => emptyCollections,
+  );
 }
 
 export function FavoriteButton({ song }: { song: SongSummary }) {

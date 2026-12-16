@@ -1,7 +1,13 @@
 'use client';
 
-import type { AdminSubmissionItem, SubmissionStatus } from '@bugu-tunes/shared';
-import { isHttpUrl, parseSheet, sliceSheetByBars } from '@bugu-tunes/shared';
+import type { AdminSubmissionItem, InstrumentId, SubmissionStatus } from '@bugu-tunes/shared';
+import {
+  DEFAULT_INSTRUMENT,
+  isHttpUrl,
+  parseSheet,
+  resolveInstrument,
+  sliceSheetByBars,
+} from '@bugu-tunes/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +23,7 @@ import {
   useCurrentUser,
 } from '@/features/community/api';
 import { TurnstileWidget } from '@/features/community/turnstile-widget';
-import { useRecorderSamples } from '@/features/sheet/audio';
+import { useInstrumentSamples } from '@/features/sheet/audio';
 import { SampleNotice } from '@/features/sheet/key-pad';
 import { SheetView } from '@/features/sheet/sheet-view';
 import { usePreview } from '@/features/sheet/use-preview';
@@ -446,9 +452,10 @@ function AdminSubmissionCard({
       {parsedSheet !== null && (
         <div className="mt-3 rounded-2xl bg-cream/70 p-3">
           <AdminSheetAudition
-            key={`${item.id}:${item.payload.bpm}:${item.payload.sheet}`}
+            key={`${item.id}:${item.payload.instrument ?? DEFAULT_INSTRUMENT}:${item.payload.bpm}:${item.payload.sheet}`}
             sheet={parsedSheet}
             bpm={item.payload.bpm}
+            instrument={resolveInstrument(item.payload.instrument)}
           />
         </div>
       )}
@@ -506,15 +513,23 @@ function AdminSubmissionCard({
   );
 }
 
-function AdminSheetAudition({ sheet, bpm }: { sheet: ReturnType<typeof parseSheet>; bpm: number }) {
+function AdminSheetAudition({
+  sheet,
+  bpm,
+  instrument,
+}: {
+  sheet: ReturnType<typeof parseSheet>;
+  bpm: number;
+  instrument: InstrumentId;
+}) {
   const { t } = useTranslation();
   const slice = useMemo(() => sliceSheetByBars(sheet, null), [sheet]);
-  const preview = usePreview(slice, bpm, false);
-  const samplesReady = useRecorderSamples() === 'ready';
+  const preview = usePreview(slice, bpm, false, instrument);
+  const samplesReady = useInstrumentSamples(instrument) === 'ready';
 
   return (
     <div>
-      <SampleNotice />
+      <SampleNotice instrument={instrument} />
       <div className="mb-2 flex items-center justify-between gap-2">
         <button
           type="button"
@@ -525,10 +540,17 @@ function AdminSheetAudition({ sheet, bpm }: { sheet: ReturnType<typeof parseShee
           {preview.playing ? t('player.stopPreview') : t('admin.play')}
         </button>
         <span className="text-xs font-bold text-ink/50">
-          {t('sheet.barCount', { count: sheet.bars.length })} · {t('sheet.noteCount', { count: sheet.notes.length })}
+          {t(`${instrument}.name`)} · {t('sheet.barCount', { count: sheet.bars.length })} ·{' '}
+          {t('sheet.noteCount', { count: sheet.notes.length })}
         </span>
       </div>
-      <SheetView sheet={sheet} keyLabel="keyboard" compact activeNoteIndex={preview.activeNoteIndex} />
+      <SheetView
+        sheet={sheet}
+        instrument={instrument}
+        keyLabel="keyboard"
+        compact
+        activeNoteIndex={preview.activeNoteIndex}
+      />
     </div>
   );
 }

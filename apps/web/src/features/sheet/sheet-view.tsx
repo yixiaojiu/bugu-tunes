@@ -4,8 +4,10 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type BarRange,
+  DEFAULT_INSTRUMENT,
+  getInstrumentKeySpec,
+  type InstrumentId,
   type KeyLabel,
-  NOTE_KEYS,
   type NoteKey,
   type ParsedSheet,
   type SheetStep,
@@ -20,6 +22,8 @@ interface SheetViewProps {
   activeNoteIndex: number | null;
   noteMarks?: (NoteMark | null)[];
   keyLabel: KeyLabel;
+  /** 当前乐器，决定音符格子的主/副标注（竖笛数字唱名或吉他和弦名）。 */
+  instrument?: InstrumentId;
   /** 紧凑排版：格子更矮、一行放更多小节，只显示主标注，用于手机平板当副屏看谱。 */
   compact: boolean;
   /** 横屏沉浸练习排版：一行排 3–4 个小节、格子高度更省纵向空间，让谱面与 7 键同屏清晰可见。 */
@@ -43,6 +47,7 @@ export function SheetView({
   activeNoteIndex,
   noteMarks,
   keyLabel,
+  instrument = DEFAULT_INSTRUMENT,
   compact,
   landscape = false,
   barRange = null,
@@ -159,7 +164,12 @@ export function SheetView({
                         />
                       )}
                       {step.symbol !== "-" && step.symbol !== "0" && (
-                        <NoteLabel symbol={step.symbol} keyLabel={keyLabel} compact={dense} />
+                        <NoteLabel
+                          symbol={step.symbol}
+                          keyLabel={keyLabel}
+                          instrument={instrument}
+                          compact={dense}
+                        />
                       )}
                     </span>
                   ))}
@@ -205,26 +215,33 @@ export function SheetView({
   );
 }
 
-/** 一个音的标注：主标注按 keyLabel 显示字母或数字，非紧凑时下方附上次要标注。 */
+/** 一个音或和弦的标注：主标注按 keyLabel 和乐器显示，非紧凑时下方附上次要标注。 */
 function NoteLabel({
   symbol,
   keyLabel,
+  instrument,
   compact,
 }: {
   symbol: NoteKey;
   keyLabel: KeyLabel;
+  instrument: InstrumentId;
   compact: boolean;
 }) {
-  const noteKey = NOTE_KEYS.find((item) => item.key === symbol)!;
+  const spec = getInstrumentKeySpec(instrument, symbol);
+  const primary = keyLabel === "keyboard" ? spec.key : spec.mobileLabel;
+  const secondary = keyLabel === "keyboard" ? spec.keyboardSubLabel : spec.mobileSubLabel;
+  const wide = primary.length > 1;
   return (
     <>
-      <span className={`leading-none font-black ${compact ? "text-sm" : "text-lg"}`}>
-        {keyLabel === "keyboard" ? noteKey.key : noteKey.degree}
+      <span
+        className={`leading-none font-black ${
+          wide ? (compact ? "text-xs" : "text-base") : compact ? "text-sm" : "text-lg"
+        }`}
+      >
+        {primary}
       </span>
-      {!compact && (
-        <span className="mt-1 text-[10px] leading-none font-bold opacity-55">
-          {keyLabel === "keyboard" ? noteKey.degree : noteKey.solfege}
-        </span>
+      {!compact && secondary !== null && (
+        <span className="mt-1 text-[10px] leading-none font-bold opacity-55">{secondary}</span>
       )}
     </>
   );

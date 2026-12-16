@@ -13,6 +13,8 @@ class _EditorState extends State<_Editor> {
   _RecorderPageState get h => widget.home;
   final fields = <String, TextEditingController>{};
   TextEditingController get sheet => fields['sheet']!;
+  bool get letters => h.player['sheetLetters'] as bool;
+  late Instrument instrument = Instrument.parse(widget.initial?['instrument']);
   int? level;
   bool dirty = false, busy = false;
   String? error;
@@ -38,6 +40,7 @@ class _EditorState extends State<_Editor> {
             : data?[k]?.toString() ?? (k == 'bpm' ? '100' : ''),
       );
     }
+    sheet.text = displaySheet(sheet.text, letters);
   }
 
   @override
@@ -94,7 +97,8 @@ class _EditorState extends State<_Editor> {
   Map<String, dynamic> record() => parseImport(
     jsonEncode({
       'title': value('title'),
-      'sheet': value('sheet'),
+      'instrument': instrument.name,
+      'sheet': displaySheet(value('sheet'), true),
       'bpm': int.tryParse(value('bpm')),
       if (level != null) 'difficulty': level,
       for (final k in ['subtitle', 'author', 'author_url', 'notes'])
@@ -238,6 +242,7 @@ class _EditorState extends State<_Editor> {
           'id': 'draft',
           'published_at': '',
           'title': '♪',
+          'instrument': instrument.name,
           'bpm': int.parse(value('bpm')),
           'sheet': value('sheet'),
         });
@@ -289,6 +294,19 @@ class _EditorState extends State<_Editor> {
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
                   children: [
+                    _SheetSwitch(
+                      labels: Instrument.values.map(h.instrumentName).toList(),
+                      second: instrument == Instrument.guitar,
+                      onChanged: (guitar) {
+                        final next = guitar
+                            ? Instrument.guitar
+                            : Instrument.recorder;
+                        if (instrument == next) return;
+                        instrument = next;
+                        changed();
+                      },
+                    ),
+                    const SizedBox(height: 12),
                     panel([
                       Padding(
                         padding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
@@ -310,29 +328,38 @@ class _EditorState extends State<_Editor> {
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 2, 6, 0),
-                        child: Row(
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Expanded(
-                              child: Text(
-                                t('谱面', 'Score', '楽譜'),
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
+                            TextFieldTapRegion(
+                              child: _notationSwitch(h, (next) {
+                                if (!mounted) return;
+                                setState(() {
+                                  sheet.value = sheet.value.copyWith(
+                                    text: displaySheet(sheet.text, next),
+                                  );
+                                });
+                              }),
                             ),
                             if (sheet.text.trim().isEmpty)
                               TextButton(
                                 style: TextButton.styleFrom(
                                   foregroundColor: softInk,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
                                 ),
                                 onPressed: () {
-                                  sheet.text = '1 1 5 5 | 6 6 5 - |\n4 4 3 3 | 2 2 1 - |';
+                                  sheet.text = displaySheet(
+                                    instrument == Instrument.guitar
+                                        ? 'A - J - | K - D - |\nF - A - | F - J - |'
+                                        : '1 1 5 5 | 6 6 5 - |\n4 4 3 3 | 2 2 1 - |',
+                                    letters,
+                                  );
                                   changed();
                                 },
-                                child: Text(
-                                  t('填入示例', 'Example', '例を入れる'),
-                                ),
+                                child: Text(t('填入示例', 'Example', '例を入れる')),
                               ),
                             TextButton.icon(
                               icon: const Icon(
@@ -341,6 +368,9 @@ class _EditorState extends State<_Editor> {
                               ),
                               style: TextButton.styleFrom(
                                 foregroundColor: orange,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
                               ),
                               onPressed: preview == null
                                   ? null
@@ -354,6 +384,15 @@ class _EditorState extends State<_Editor> {
                         padding: const EdgeInsets.symmetric(horizontal: 15),
                         child: TextField(
                           controller: sheet,
+                          inputFormatters: [
+                            TextInputFormatter.withFunction(
+                              (_, value) => value.composing.isCollapsed
+                                  ? value.copyWith(
+                                      text: displaySheet(value.text, letters),
+                                    )
+                                  : value,
+                            ),
+                          ],
                           onChanged: (_) => changed(),
                           minLines: 4,
                           maxLines: 9,
@@ -385,17 +424,6 @@ class _EditorState extends State<_Editor> {
                           ),
                         ),
                       ),
-                      if (problem != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 6,
-                          ),
-                          child: Text(
-                            problem,
-                            style: const TextStyle(color: orange),
-                          ),
-                        ),
                       Container(
                         color: const Color(0xfffbf3ef),
                         padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
@@ -425,12 +453,15 @@ class _EditorState extends State<_Editor> {
                                               Icons.keyboard_return_rounded,
                                               size: 19,
                                             ),
-                                            _ => Text(
-                                              key,
-                                              style: const TextStyle(
-                                                fontSize: 17,
-                                                height: 1.1,
-                                                fontWeight: FontWeight.w900,
+                                            _ => FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                key,
+                                                style: const TextStyle(
+                                                  fontSize: 17,
+                                                  height: 1.1,
+                                                  fontWeight: FontWeight.w900,
+                                                ),
                                               ),
                                             ),
                                           },
@@ -467,13 +498,28 @@ class _EditorState extends State<_Editor> {
                                   Expanded(
                                     child: RoundKey(
                                       index: i,
+                                      instrument: instrument,
+                                      letters: letters,
                                       onTap: ready == true
                                           ? () async {
-                                              insert('${i + 1}');
+                                              insert(
+                                                letters
+                                                    ? noteLetters[i]
+                                                    : noteDigits[i],
+                                              );
                                               try {
-                                                await h.audio.play([
-                                                  [i, 0, 350],
-                                                ], 350);
+                                                final length =
+                                                    instrument ==
+                                                        Instrument.guitar
+                                                    ? 2800
+                                                    : 350;
+                                                await h.audio.play(
+                                                  [
+                                                    [i, 0, length],
+                                                  ],
+                                                  length,
+                                                  instrument: instrument,
+                                                );
                                               } on PlatformException {
                                                 if (mounted) {
                                                   h.notice(
@@ -490,6 +536,14 @@ class _EditorState extends State<_Editor> {
                           ),
                         ),
                       ),
+                      if (problem != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: Text(
+                            problem,
+                            style: const TextStyle(color: orange),
+                          ),
+                        ),
                     ]),
                     const SizedBox(height: 12),
                     sectionTitle(t('作品信息', 'Score details', '楽曲情報'), lilac),

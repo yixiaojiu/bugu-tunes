@@ -9,7 +9,8 @@ import android.view.View
 import kotlin.math.hypot
 
 /** 只在校准时挡住游戏触摸。保存后移除整层，演奏期间只有顶部控制条。 */
-class CalibrationView(context: Context, private val saved: List<KeyPoint>?) : View(context) {
+class CalibrationView(context: Context, private val saved: List<KeyPoint>?, private val guitar: Boolean) : View(context) {
+    private val chords = listOf("C", "Dm", "Em", "F", "G", "Am", "G7")
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private var points = emptyList<KeyPoint>()
     private var selected = -1
@@ -38,7 +39,7 @@ class CalibrationView(context: Context, private val saved: List<KeyPoint>?) : Vi
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(0x24000000)
         paint.strokeWidth = resources.displayMetrics.density * 2.5f
-        paint.textSize = radius * .67f
+        paint.textSize = radius * if (guitar) .47f else .67f
         paint.isFakeBoldText = true
         points.forEachIndexed { index, point ->
             val accent = if (index == 0 || index == 6) 0xffff9950.toInt() else 0xff8c64dc.toInt()
@@ -53,7 +54,8 @@ class CalibrationView(context: Context, private val saved: List<KeyPoint>?) : Vi
             val top = if (point.y > 2.15f * radius) point.y - 1.57f * radius else point.y + 1.57f * radius
             canvas.drawCircle(point.x, top, .48f * radius, paint)
             paint.color = Color.WHITE
-            canvas.drawText((index + 1).toString(), point.x, top - (paint.ascent() + paint.descent()) / 2, paint)
+            canvas.drawText(if (guitar) chords[index] else (index + 1).toString(),
+                point.x, top - (paint.ascent() + paint.descent()) / 2, paint)
         }
     }
 

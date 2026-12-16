@@ -10,8 +10,8 @@ const webOrigin = kDebugMode ? 'http://localhost:3721' : site;
 const apiOrigin = kDebugMode ? 'http://localhost:8787' : site;
 
 enum Feed {
-  builtin('/client/songs.json', Duration(minutes: 15)),
-  community('/api/v1/songs', Duration(minutes: 15)),
+  builtin('/client/v2/songs.json', Duration(minutes: 15)),
+  community('/api/v2/songs', Duration(minutes: 15)),
   version('/client/version.json', Duration(hours: 24));
 
   const Feed(this.path, this.ttl);
@@ -109,7 +109,10 @@ class Catalog {
       final saved =
           jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       _apply(feed, saved['data']);
-      _cache[feed] = saved;
+      // 旧版曲目仍可离线查看，换地址后不能拿旧地址的 ETag 或有效期跳过首次同步。
+      if (feed == Feed.version || saved['path'] == feed.path) {
+        _cache[feed] = saved;
+      }
     }
   }
 
@@ -191,6 +194,7 @@ class Catalog {
         final data = jsonDecode(text) as Map<String, dynamic>;
         _apply(feed, data);
         next = {
+          'path': feed.path,
           'data': data,
           'etag': response.headers.value(HttpHeaders.etagHeader),
         };
