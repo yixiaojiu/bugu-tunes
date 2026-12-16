@@ -1,24 +1,19 @@
 {
   "android": {
-    "versionCode": 4,
-    "versionName": "0.1.1",
-    "publishedAt": "2026-12-13T15:58:30.000Z",
-    "notes": "搜索没有匹配的曲谱、收藏夹为空或还没有投稿时，会看到雨泽悠乃的三幅新插图。",
-    "size": 19585852,
-    "sha256": "e06d63f0c3635ddbc05e77a4a66b3f8357061ffa1fce31ea1fe114f489193e98",
+    "versionCode": 5,
+    "versionName": "0.2.0",
+    "publishedAt": "2026-12-16T17:33:50.753Z",
+    "notes": "新增吉他乐器支持（内置吉他音源，曲库、写谱、试听与自动演奏均支持竖笛和吉他）；新增无障碍与悬浮球设置教程视频；优化悬浮面板交互与切歌体验。",
+    "size": 22884197,
+    "sha256": "a6c709d99642e0247bea532172c3a89ececba5dfe7709a5819cadb8eb62b5964",
     "sources": [
       {
         "name": "GitHub 中国加速",
-        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/android-v0.1.1/bugu-tunes-0.1.1-android-arm64.apk"
+        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-android-v0.2.0/bugu-tunes-0.2.0-android-arm64.apk"
       },
       {
         "name": "GitHub",
-        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/android-v0.1.1/bugu-tunes-0.1.1-android-arm64.apk"
-      },
-      {
-        "name": "百度网盘",
-        "url": "https://pan.baidu.com/s/1rTCX1kxKcyBt-RHIRrlnNg?pwd=9pk9",
-        "password": "9pk9"
+        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-android-v0.2.0/bugu-tunes-0.2.0-android-arm64.apk"
       }
     ]
   }
