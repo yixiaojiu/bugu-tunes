@@ -2,7 +2,7 @@
   "android": {
     "versionCode": 5,
     "versionName": "0.2.0",
-    "publishedAt": "2026-12-16T17:33:50.753Z",
+    "publishedAt": "2026-12-16T17:34:31.860Z",
     "notes": "新增吉他乐器支持（内置吉他音源，曲库、写谱、试听与自动演奏均支持竖笛和吉他）；新增无障碍与悬浮球设置教程视频；优化悬浮面板交互与切歌体验。",
     "size": 22884197,
     "sha256": "a6c709d99642e0247bea532172c3a89ececba5dfe7709a5819cadb8eb62b5964",
@@ -14,6 +14,11 @@
       {
         "name": "GitHub",
         "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-android-v0.2.0/bugu-tunes-0.2.0-android-arm64.apk"
+      },
+      {
+        "name": "百度网盘",
+        "url": "https://pan.baidu.com/s/1qufGVNFcl4SDlQc7KSQ_PA?pwd=pm8m",
+        "password": "pm8m"
       }
     ]
   }
