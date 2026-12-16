@@ -150,6 +150,7 @@ extension _Performance on _RecorderPageState {
                   const SizedBox(height: 6),
                   Text(
                     [
+                      instrumentName(song.instrument),
                       '${player['bpm']} BPM',
                       t(
                         '从第 ${player['bar'] + 1} 小节',

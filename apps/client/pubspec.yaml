@@ -1,5 +1,5 @@
 name: bugu_tunes
-description: "布谷小调 Android 竖笛演奏客户端"
+description: "布谷小调 Android 竖笛与吉他演奏客户端"
 publish_to: none
 version: 0.1.1+4
 
@@ -22,7 +22,9 @@ flutter:
   assets:
     - assets/yuno.webp
     - assets/yuno/
+    - assets/tutorial/
     - assets/recorder.wav
+    - assets/guitar.wav
     - assets/import-prompts.json
   fonts:
     - family: Nunito

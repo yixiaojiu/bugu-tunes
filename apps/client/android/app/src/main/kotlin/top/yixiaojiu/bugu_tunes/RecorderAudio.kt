@@ -11,9 +11,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
-// 和网页共用 24 kHz 单声道采样，循环区间 0.40–1.56 秒。
-internal class RecorderAudio(assets: AssetManager, name: String, val progress: (Int) -> Unit) {
-    private val pcm = ShortArray(7 * 38400)
+// 和网页共用 24 kHz 单声道采样。仅竖笛循环 0.40–1.56 秒的延音。
+internal class RecorderAudio(assets: AssetManager, recorder: String, guitar: String, val progress: (Int) -> Unit) {
+    private val flute = load(assets, recorder, 38400)
+    private val chords = load(assets, guitar, 67200)
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var active: AudioTrack? = null
     private var position = 0
@@ -32,13 +33,15 @@ internal class RecorderAudio(assets: AssetManager, name: String, val progress: (
         }
     }
 
-    init {
+    private fun load(assets: AssetManager, name: String, frames: Int): ShortArray {
+        val pcm = ShortArray(7 * frames)
         val bytes = ByteArray(pcm.size * 2)
         DataInputStream(assets.open(name)).use {
             it.readFully(ByteArray(44))
             it.readFully(bytes)
         }
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+        return pcm
     }
 
     fun stop() {
@@ -51,7 +54,7 @@ internal class RecorderAudio(assets: AssetManager, name: String, val progress: (
         }
     }
 
-    fun play(notes: List<List<Number>>, duration: Int, loop: Boolean, offset: Int) {
+    fun play(notes: List<List<Number>>, duration: Int, loop: Boolean, offset: Int, guitar: Boolean) {
         stop()
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -82,9 +85,12 @@ internal class RecorderAudio(assets: AssetManager, name: String, val progress: (
                     val note = notes.getOrNull(index)
                     block[i] = if (note == null || time < note[1].toInt() * 24) 0 else {
                         val elapsed = time - note[1].toInt() * 24
-                        val cursor = if (elapsed < 37440) elapsed else 9600 + (elapsed - 9600) % 27840
-                        val sample = pcm[note[0].toInt() * 38400 + cursor]
-                        val fade = minOf(1920, (note[2].toInt() - note[1].toInt()) * 6)
+                        // 吉他的结束点已由谱面按下一次拨弦和 2.8s 上限裁好，切音前淡出 15ms。
+                        val sample = if (guitar) chords[note[0].toInt() * 67200 + elapsed] else {
+                            val cursor = if (elapsed < 37440) elapsed else 9600 + (elapsed - 9600) % 27840
+                            flute[note[0].toInt() * 38400 + cursor]
+                        }
+                        val fade = minOf(if (guitar) 360 else 1920, (note[2].toInt() - note[1].toInt()) * 6)
                         (sample * minOf(1.0, (note[2].toInt() * 24 - time).toDouble() / fade)).roundToInt().toShort()
                     }
                 }

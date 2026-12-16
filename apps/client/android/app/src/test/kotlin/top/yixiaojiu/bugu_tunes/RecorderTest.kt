@@ -4,10 +4,55 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecorderTest {
+    @Test fun guitarTapsOnceAndDoesNotRestrikeHeldChordAcrossBar() {
+        val beats = listOf(Beat(0, 0.0, 3.0), Beat(6, 3.0, 4.0))
+        val score = scoreAt(beats, 4, 120, 2, guitar = true)
+        assertEquals(1000, score.duration)
+        assertEquals(6, score.notes.single().key)
+        assertEquals(500, score.notes.single().start)
+        assertEquals(35L, score.notes.single().holdMillis(500))
+        assertEquals(2, scoreAt(beats, 4, 120, 2).notes.size)
+    }
+
     private val official = "com.miHoYo.Planet"
     private val bilibili = "com.miHoYo.Planet.bilibili"
     private val games = setOf(official, bilibili)
     private val simulator = "top.yixiaojiu.recorder_sim"
+
+    @Test fun previousAndNextWrapInTheSelectedOrderEvenAsRecentChanges() {
+        val selected = listOf("c", "a", "b")
+        assertEquals("b", adjacentSong(selected, "c", -1))
+        assertEquals("c", adjacentSong(selected, "b", 1))
+        val next = adjacentSong(selected, "c", 1)
+        assertEquals("a", next)
+        assertEquals("b", adjacentSong(selected, next, 1))
+        assertEquals("c", adjacentSong(selected, next, -1))
+    }
+
+    @Test fun sliderSnapsAroundOriginalAndAllowsFineTuningElsewhere() {
+        assertEquals(.5, sliderRate(0), .00001)
+        assertEquals(.96, sliderRate(46), .00001)
+        for (value in 47..53) assertEquals(1.0, sliderRate(value), .00001)
+        assertEquals(1.04, sliderRate(54), .00001)
+        assertEquals(1.5, sliderRate(100), .00001)
+        assertEquals(131, tempoAt(152, sliderRate(36)))
+    }
+
+    @Test fun elapsedClockUsesWholeSeconds() {
+        assertEquals("00:00", playbackTime(0))
+        assertEquals("00:59", playbackTime(59999))
+        assertEquals("01:00", playbackTime(60000))
+        assertEquals("12:34", playbackTime(754500))
+    }
+
+    @Test fun tempoRoundsOnceAndStaysInsideTheFineSlider() {
+        assertEquals(listOf(71, 107, 142, 178, 213),
+            listOf(.5, .75, 1.0, 1.25, 1.5).map { tempoAt(142, it) })
+        assertEquals(136, tempoAt(91, 1.5))
+        assertEquals(360, tempoAt(240, 1.5))
+        assertEquals(209, tempoAt(278, .75))
+        assertEquals(150, tempoAt(180, 100.0 / 120))
+    }
 
     @Test fun bothGamePackagesCanStartAndContinueWhenTheKeyIsClear() {
         for (game in games) {

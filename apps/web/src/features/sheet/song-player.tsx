@@ -1,29 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StarIcon } from "@/components/decorations";
-import { pressKeyTone, releaseKeyTone, useRecorderSamples } from "@/features/sheet/audio";
+import { pressKeyTone, releaseKeyTone, useInstrumentSamples } from "@/features/sheet/audio";
 import { KeyPad, SampleNotice } from "@/features/sheet/key-pad";
 import {
   type BarRange,
+  getInstrumentKeySpec,
+  type InstrumentId,
   type KeyLabel,
-  NOTE_KEYS,
   type NoteKey,
   type ParsedSheet,
+  resolveInstrument,
   type SheetSlice,
   type Song,
   sliceSheetByBars,
 } from "@/features/sheet/notation";
+import { detectDefaultKeyLabel, persistKeyLabel } from "@/features/sheet/sheet-export";
 import { type NoteMark, SheetView } from "@/features/sheet/sheet-view";
 import { usePreview } from "@/features/sheet/use-preview";
 import { useRhythmPractice } from "@/features/sheet/use-rhythm-practice";
 import { useWaitPractice } from "@/features/sheet/use-wait-practice";
 
 type PlayerMode = "preview" | "wait" | "rhythm" | "sheet";
-
-/** 记住玩家选择的按键标注方式。 */
-const KEY_LABEL_STORAGE_KEY = "bugu-tunes:key-label";
 
 const PRIMARY_BUTTON =
   "rounded-full bg-peach px-6 py-2.5 font-black text-white shadow-[0_4px_0_#e07f4a] transition active:translate-y-0.5 active:shadow-[0_2px_0_#e07f4a] disabled:opacity-50";
@@ -43,9 +43,54 @@ function bpmForRate(baseBpm: number, rate: number) {
   return rate === 1 ? baseBpm : Math.max(30, Math.round(baseBpm * rate));
 }
 
+/** 监测元素是否仍在视口内；用于滚看长谱面时按需浮现悬浮播放控制条。 */
+function useInViewport(ref: React.RefObject<HTMLElement | null>, enabled: boolean) {
+  const [inView, setInView] = useState(true);
+
+  useEffect(() => {
+    if (!enabled) {
+      setInView(true);
+      return;
+    }
+    const element = ref.current;
+    if (element === null || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setInView(entries[0]?.isIntersecting ?? true);
+      },
+      { threshold: 0 },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [enabled, ref]);
+
+  return inView;
+}
+
+function PauseIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 12 12" className="size-3 shrink-0 fill-current">
+      <rect x="2" y="1.5" width="2.8" height="9" rx="1" />
+      <rect x="7.2" y="1.5" width="2.8" height="9" rx="1" />
+    </svg>
+  );
+}
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
 /** 曲谱页主体：模式切换、速度与选小节区间设置、手机横屏沉浸练习，以及保持屏幕常亮。 */
 export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) {
   const { t } = useTranslation();
+  const instrument = resolveInstrument(song.instrument);
   const KEY_LABEL_OPTIONS: { keyLabel: KeyLabel; text: string; description: string }[] = [
     { keyLabel: "keyboard", text: "ASD", description: t("player.letters") },
     { keyLabel: "number", text: "123", description: t("player.numbers") },
@@ -80,9 +125,7 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
 
   // 没有保存过选择时按设备决定：触屏设备多半在玩手机版游戏，显示数字。
   useEffect(() => {
-    const savedKeyLabel = localStorage.getItem(KEY_LABEL_STORAGE_KEY) as KeyLabel | null;
-    const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
-    setKeyLabel(savedKeyLabel ?? (isTouchDevice ? "number" : "keyboard"));
+    setKeyLabel(detectDefaultKeyLabel());
   }, []);
 
   // 监听手机真实横屏与视口方向变化。
@@ -124,7 +167,7 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
 
   function changeKeyLabel(nextKeyLabel: KeyLabel) {
     setKeyLabel(nextKeyLabel);
-    localStorage.setItem(KEY_LABEL_STORAGE_KEY, nextKeyLabel);
+    persistKeyLabel(nextKeyLabel);
   }
 
   /** 手动进入横屏练：Android 等支持环境尝试全屏+锁横屏，不支持（如 iOS）则自动 CSS 旋转 90°。 */
@@ -204,12 +247,13 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
 
   const panelContent = keyLabel !== null && (
     <>
-      {mode !== "sheet" && <SampleNotice />}
+      {mode !== "sheet" && <SampleNotice instrument={instrument} />}
       {mode === "preview" && (
         <PreviewPanel
           key={rangeKey}
           sheet={sheet}
           slice={slice}
+          instrument={instrument}
           baseBpm={song.bpm}
           bpm={bpm}
           onBpmChange={setBpm}
@@ -227,6 +271,7 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
           key={rangeKey}
           sheet={sheet}
           slice={slice}
+          instrument={instrument}
           barRange={barRange}
           onSelectBar={selectBar}
           onClearBarRange={() => setBarRange(null)}
@@ -239,6 +284,7 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
           key={rangeKey}
           sheet={sheet}
           slice={slice}
+          instrument={instrument}
           baseBpm={song.bpm}
           bpm={bpm}
           onBpmChange={setBpm}
@@ -252,10 +298,23 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
       {mode === "sheet" &&
         (isLandscape ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-            <SheetView sheet={sheet} activeNoteIndex={null} keyLabel={keyLabel} compact landscape />
+            <SheetView
+              sheet={sheet}
+              activeNoteIndex={null}
+              keyLabel={keyLabel}
+              instrument={instrument}
+              compact
+              landscape
+            />
           </div>
         ) : (
-          <SheetView sheet={sheet} activeNoteIndex={null} keyLabel={keyLabel} compact />
+          <SheetView
+            sheet={sheet}
+            activeNoteIndex={null}
+            keyLabel={keyLabel}
+            instrument={instrument}
+            compact
+          />
         ))}
     </>
   );
@@ -388,6 +447,7 @@ export function SongPlayer({ song, sheet }: { song: Song; sheet: ParsedSheet }) 
 interface PracticeRangeProps {
   sheet: ParsedSheet;
   slice: SheetSlice;
+  instrument: InstrumentId;
   barRange: BarRange | null;
   onSelectBar: (barIndex: number) => void;
   onClearBarRange: () => void;
@@ -530,6 +590,7 @@ function BarRangeBar({
 function PreviewPanel({
   sheet,
   slice,
+  instrument,
   baseBpm,
   bpm,
   onBpmChange,
@@ -542,15 +603,52 @@ function PreviewPanel({
   landscape,
 }: TempoPanelProps & { loop: boolean; onLoopChange: (loop: boolean) => void }) {
   const { t } = useTranslation();
-  const preview = usePreview(slice, bpm, loop);
-  const ready = useRecorderSamples() === "ready";
+  const preview = usePreview(slice, bpm, loop, instrument);
+  const ready = useInstrumentSamples(instrument) === "ready";
   const hasNotes = slice.notes.length > 0;
+  const controlRef = useRef<HTMLDivElement>(null);
+  const controlVisible = useInViewport(controlRef, !landscape);
+
+  // 桌面端快捷键：Space 切换播放/暂停/继续，Esc 停止。
+  useEffect(() => {
+    if (!ready || !hasNotes) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.repeat ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        isEditableEventTarget(event.target) ||
+        document.querySelector("dialog[open]") !== null
+      ) {
+        return;
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (preview.status === "playing") {
+          preview.pause();
+        } else if (preview.status === "paused") {
+          void preview.resume();
+        } else {
+          void preview.start();
+        }
+      } else if (event.code === "Escape" && preview.status !== "idle") {
+        event.preventDefault();
+        preview.stop();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [hasNotes, preview, ready]);
 
   const sheetNode = (
     <SheetView
       sheet={sheet}
       activeNoteIndex={preview.activeNoteIndex}
       keyLabel={keyLabel}
+      instrument={instrument}
       compact={false}
       landscape={landscape}
       barRange={barRange}
@@ -560,9 +658,10 @@ function PreviewPanel({
 
   const keyPadNode = (
     <KeyPad
-      onPress={pressKeyTone}
-      onRelease={releaseKeyTone}
+      onPress={(key) => void pressKeyTone(key, instrument)}
+      onRelease={(key) => void releaseKeyTone(key, instrument)}
       keyLabel={keyLabel}
+      instrument={instrument}
       landscape={landscape}
       hintKey={preview.activeNoteIndex === null ? null : sheet.notes[preview.activeNoteIndex].key}
     />
@@ -573,10 +672,29 @@ function PreviewPanel({
       <>
         <div className={LANDSCAPE_CONTROL_BAR}>
           <div className="flex items-center gap-2">
-            {preview.playing ? (
-              <button type="button" onClick={preview.stop} className={COMPACT_SECONDARY_BUTTON}>
-                {t("player.stop")}
-              </button>
+            {preview.status === "playing" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={preview.pause}
+                  className={`${COMPACT_PRIMARY_BUTTON} inline-flex items-center gap-1.5`}
+                >
+                  <PauseIcon />
+                  {t("player.pause")}
+                </button>
+                <button type="button" onClick={preview.stop} className={COMPACT_SECONDARY_BUTTON}>
+                  {t("player.stop")}
+                </button>
+              </>
+            ) : preview.status === "paused" ? (
+              <>
+                <button type="button" onClick={preview.resume} className={COMPACT_PRIMARY_BUTTON}>
+                  {t("player.resume")}
+                </button>
+                <button type="button" onClick={preview.stop} className={COMPACT_SECONDARY_BUTTON}>
+                  {t("player.stop")}
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -617,21 +735,42 @@ function PreviewPanel({
 
   return (
     <>
-      <div className={CONTROL_CARD}>
-        {preview.playing ? (
-          <button type="button" onClick={preview.stop} className={SECONDARY_BUTTON}>
-            {t("player.stop")}
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={!ready || !hasNotes}
-            onClick={preview.start}
-            className={PRIMARY_BUTTON}
-          >
-            {t("player.play")}
-          </button>
-        )}
+      <div ref={controlRef} className={CONTROL_CARD}>
+        <div className="flex items-center gap-2">
+          {preview.status === "playing" ? (
+            <>
+              <button
+                type="button"
+                onClick={preview.pause}
+                className={`${PRIMARY_BUTTON} inline-flex items-center gap-2`}
+              >
+                <PauseIcon />
+                {t("player.pause")}
+              </button>
+              <button type="button" onClick={preview.stop} className={SECONDARY_BUTTON}>
+                {t("player.stop")}
+              </button>
+            </>
+          ) : preview.status === "paused" ? (
+            <>
+              <button type="button" onClick={preview.resume} className={PRIMARY_BUTTON}>
+                {t("player.resume")}
+              </button>
+              <button type="button" onClick={preview.stop} className={SECONDARY_BUTTON}>
+                {t("player.stop")}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={!ready || !hasNotes}
+              onClick={preview.start}
+              className={PRIMARY_BUTTON}
+            >
+              {t("player.play")}
+            </button>
+          )}
+        </div>
         <SpeedControl
           baseBpm={baseBpm}
           bpm={bpm}
@@ -649,6 +788,37 @@ function PreviewPanel({
           <span className="text-sm font-bold">{t("player.repeat")}</span>
         </label>
       </div>
+      {!controlVisible && preview.status !== "idle" && (
+        <section
+          aria-label={preview.playing ? t("player.playing") : t("player.paused")}
+          className="fixed top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/92 px-3 py-1.5 shadow-[0_8px_24px_rgba(98,79,104,0.16)] ring-1 ring-[#f0d9c8] backdrop-blur-md"
+        >
+          <span
+            aria-hidden
+            className={`size-2 rounded-full ${preview.playing ? "animate-pulse bg-peach" : "bg-ink/30"}`}
+          />
+          <span className="hidden text-xs font-bold text-ink/65 sm:inline">
+            {preview.playing ? t("player.playing") : t("player.paused")}
+          </span>
+          {preview.playing ? (
+            <button
+              type="button"
+              onClick={preview.pause}
+              className={`${COMPACT_PRIMARY_BUTTON} inline-flex items-center gap-1.5`}
+            >
+              <PauseIcon />
+              {t("player.pause")}
+            </button>
+          ) : (
+            <button type="button" onClick={preview.resume} className={COMPACT_PRIMARY_BUTTON}>
+              {t("player.resume")}
+            </button>
+          )}
+          <button type="button" onClick={preview.stop} className={COMPACT_SECONDARY_BUTTON}>
+            {t("player.stop")}
+          </button>
+        </section>
+      )}
       <BarRangeBar barRange={barRange} hasNotes={hasNotes} onClear={onClearBarRange} />
       {sheetNode}
       {keyPadNode}
@@ -659,6 +829,7 @@ function PreviewPanel({
 function WaitPanel({
   sheet,
   slice,
+  instrument,
   barRange,
   onSelectBar,
   onClearBarRange,
@@ -676,10 +847,15 @@ function WaitPanel({
     noteMarks[slice.notes[index].originalIndex] = "done";
   }
 
-  /** 按当前标注方式描述一个键，例如「J（sol）」或「5（sol）」。 */
+  /** 按当前乐器和标注方式描述一个键，例如「J（sol）」、「5（sol）」或「A（C）」、「C」。 */
   function describeKey(key: NoteKey) {
-    const noteKey = NOTE_KEYS.find((item) => item.key === key)!;
-    return `${keyLabel === "keyboard" ? noteKey.key : noteKey.degree}（${noteKey.solfege}）`;
+    const spec = getInstrumentKeySpec(instrument, key);
+    if (keyLabel === "keyboard") {
+      return `${spec.key}（${spec.soundName}）`;
+    }
+    return spec.mobileSubLabel === null
+      ? spec.mobileLabel
+      : `${spec.mobileLabel}（${spec.mobileSubLabel}）`;
   }
 
   const sheetNode = (
@@ -688,6 +864,7 @@ function WaitPanel({
       activeNoteIndex={currentNote === null ? null : currentNote.originalIndex}
       noteMarks={noteMarks}
       keyLabel={keyLabel}
+      instrument={instrument}
       compact={false}
       landscape={landscape}
       barRange={barRange}
@@ -698,12 +875,13 @@ function WaitPanel({
   const keyPadNode = (
     <KeyPad
       onPress={(key) => {
-        pressKeyTone(key);
+        void pressKeyTone(key, instrument);
         practice.press(key);
       }}
-      onRelease={releaseKeyTone}
+      onRelease={(key) => void releaseKeyTone(key, instrument)}
       hintKey={expectedKey}
       keyLabel={keyLabel}
+      instrument={instrument}
       landscape={landscape}
     />
   );
@@ -785,6 +963,7 @@ function WaitPanel({
 function RhythmPanel({
   sheet,
   slice,
+  instrument,
   baseBpm,
   bpm,
   onBpmChange,
@@ -796,8 +975,28 @@ function RhythmPanel({
 }: TempoPanelProps) {
   const { t } = useTranslation();
   const rhythm = useRhythmPractice(slice, bpm);
-  const ready = useRecorderSamples() === "ready";
+  const ready = useInstrumentSamples(instrument) === "ready";
   const hasNotes = slice.notes.length > 0;
+  const controlRef = useRef<HTMLDivElement>(null);
+  const controlVisible = useInViewport(controlRef, !landscape);
+
+  useEffect(() => {
+    if (rhythm.phase !== "playing") {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.code === "Escape" &&
+        !isEditableEventTarget(event.target) &&
+        document.querySelector("dialog[open]") === null
+      ) {
+        event.preventDefault();
+        rhythm.stop();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [rhythm]);
   const counts = {
     perfect: rhythm.judgments.filter((judgment) => judgment === "perfect").length,
     good: rhythm.judgments.filter((judgment) => judgment === "good").length,
@@ -841,6 +1040,7 @@ function RhythmPanel({
       activeNoteIndex={activeNote === undefined ? null : activeNote.originalIndex}
       noteMarks={noteMarks}
       keyLabel={keyLabel}
+      instrument={instrument}
       compact={false}
       landscape={landscape}
       barRange={barRange}
@@ -851,14 +1051,15 @@ function RhythmPanel({
   const keyPadNode = (
     <KeyPad
       onPress={(key) => {
-        pressKeyTone(key);
+        void pressKeyTone(key, instrument);
         rhythm.press(key);
       }}
-      onRelease={releaseKeyTone}
+      onRelease={(key) => void releaseKeyTone(key, instrument)}
       hintKey={
         rhythm.phase === "playing" && nextSliceIndex !== -1 ? slice.notes[nextSliceIndex].key : null
       }
       keyLabel={keyLabel}
+      instrument={instrument}
       landscape={landscape}
     />
   );
@@ -919,7 +1120,7 @@ function RhythmPanel({
 
   return (
     <>
-      <div className={CONTROL_CARD}>
+      <div ref={controlRef} className={CONTROL_CARD}>
         {rhythm.phase === "playing" ? (
           <button type="button" onClick={rhythm.stop} className={SECONDARY_BUTTON}>
             {t("player.stop")}
@@ -952,6 +1153,18 @@ function RhythmPanel({
           </span>
         </div>
       </div>
+      {!controlVisible && rhythm.phase === "playing" && (
+        <section
+          aria-label={t("player.rhythm")}
+          className="fixed top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/92 px-3 py-1.5 shadow-[0_8px_24px_rgba(98,79,104,0.16)] ring-1 ring-[#f0d9c8] backdrop-blur-md"
+        >
+          <span aria-hidden className="size-2 animate-pulse rounded-full bg-peach" />
+          <span className="text-xs font-bold text-ink/65">{t("player.rhythm")}</span>
+          <button type="button" onClick={rhythm.stop} className={COMPACT_SECONDARY_BUTTON}>
+            {t("player.stop")}
+          </button>
+        </section>
+      )}
 
       {rhythm.phase === "idle" && (
         <p className="mb-3 text-sm font-bold text-ink/50">{t("player.countIn")}</p>

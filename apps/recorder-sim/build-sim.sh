@@ -7,7 +7,8 @@ cd output/recorder-lab
 tools="$ANDROID_HOME/build-tools/36.0.0"
 android="$ANDROID_HOME/platforms/android-36/android.jar"
 mkdir -p sim-build/classes sim-build/dex sim-build/assets
-cp "$src/assets/recorder.jpg" "$src/../web/public/audio/recorder.wav" sim-build/assets/
+cp "$src/assets/recorder.jpg" "$src/assets/guitar.png" \
+    "$src/../web/public/audio/recorder.wav" "$src/../web/public/audio/guitar.wav" sim-build/assets/
 javac --release 17 -classpath "$android" -d sim-build/classes "$src/RecorderActivity.java" "$src/RecorderAudio.java"
 "$tools/d8" --min-api 30 --lib "$android" --output sim-build/dex sim-build/classes/top/yixiaojiu/recorder_sim/*.class
 "$tools/aapt2" link -o sim-build/sim.apk -I "$android" --manifest "$src/AndroidManifest.xml" -A sim-build/assets

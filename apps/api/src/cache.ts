@@ -16,6 +16,8 @@ export function getDefaultEdgeCache(): EdgeCache | null {
   return storage.default ?? null;
 }
 
-export function buildSongsListCacheKey(origin: string): string {
-  return `${origin}/api/v1/songs`;
+export type SongsFeedVersion = "v1" | "v2";
+
+export function buildSongsListCacheKey(origin: string, version: SongsFeedVersion = "v1"): string {
+  return `${origin}/api/${version}/songs`;
 }

@@ -98,6 +98,9 @@ describe("parseSongJson", () => {
     expect(song.instrument).toBe("recorder");
     expect(song.notes).toBe("参考 B 站简谱改编");
 
+    const guitarSong = parseSongJson(withFields({ instrument: "guitar" }));
+    expect(guitarSong.instrument).toBe("guitar");
+
     expect(() => parseSongJson(withFields({ instrument: "piano" }))).toThrow("「instrument」");
     expect(() => parseSongJson(withFields({ notes: 123 }))).toThrow("「notes」");
   });

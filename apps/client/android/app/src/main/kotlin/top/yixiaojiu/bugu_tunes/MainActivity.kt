@@ -48,15 +48,19 @@ class MainActivity : FlutterActivity() {
                     result.success(mapOf("dir" to player.dir.path, "localDir" to filesDir.path, "version" to info.versionName,
                         "code" to info.versionCode, "link" to linkedSong(intent)))
                 }
+                "accessibilityVideo", "panelVideo" -> {
+                    startActivity(Intent(this, TutorialActivity::class.java).setAction(call.method))
+                    result.success(null)
+                }
                 "readSession" -> result.success(session.read())
                 "writeSession" -> {
                     session.write(call.arguments as String?)
                     result.success(null)
                 }
                 "audioReady" -> {
-                    val key = io.flutter.FlutterInjector.instance().flutterLoader()
-                        .getLookupKeyForAsset("assets/recorder.wav")
-                    audio = RecorderAudio(assets, key) { controls.invokeMethod("position", it) }
+                    val loader = io.flutter.FlutterInjector.instance().flutterLoader()
+                    audio = RecorderAudio(assets, loader.getLookupKeyForAsset("assets/recorder.wav"),
+                        loader.getLookupKeyForAsset("assets/guitar.wav")) { controls.invokeMethod("position", it) }
                     result.success(null)
                 }
                 "preview" -> {
@@ -65,7 +69,8 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
                     audio!!.play(call.argument<List<List<Number>>>("notes")!!,call.argument<Int>("duration")!!,
-                        call.argument<Boolean>("loop")!!,call.argument<Int>("offset")!!)
+                        call.argument<Boolean>("loop")!!,call.argument<Int>("offset")!!,
+                        call.argument<String>("instrument")!! == "guitar")
                     result.success(null)
                 }
                 "silence" -> {
@@ -120,6 +125,10 @@ class MainActivity : FlutterActivity() {
                 "favorite" -> {
                     player.favorite(call.arguments as String)
                     service?.refreshLibrary()
+                    result.success(player.state())
+                }
+                "sheetLetters" -> {
+                    prefs.edit().putBoolean("sheetLetters", call.arguments as Boolean).apply()
                     result.success(player.state())
                 }
                 "language" -> {

@@ -271,18 +271,81 @@ export class CommunityRepository {
       .first<AuthUser>();
   }
 
+  async updateUsername(params: {
+    userId: string;
+    oldUsername: string;
+    newUsername: string;
+    syncAuthor: boolean;
+    now: string;
+  }): Promise<
+    { ok: true; user: AuthUser } | { ok: false; status: 404 | 409; error: LocalizedText }
+  > {
+    const statements: D1PreparedStatement[] = [
+      this.db
+        .prepare(
+          `UPDATE users
+           SET username = ?, username_lower = ?
+           WHERE id = ?
+           RETURNING id, username, role, created_at`,
+        )
+        .bind(params.newUsername, params.newUsername.toLowerCase(), params.userId),
+    ];
+    if (params.syncAuthor && params.oldUsername !== params.newUsername) {
+      statements.push(
+        this.db
+          .prepare(
+            `UPDATE community_songs
+             SET author = ?, updated_at = ?
+             WHERE owner_user_id = ? AND author = ?`,
+          )
+          .bind(params.newUsername, params.now, params.userId, params.oldUsername),
+        this.db
+          .prepare(
+            `UPDATE song_submissions
+             SET author = ?
+             WHERE owner_user_id = ? AND status = 'pending' AND author = ?`,
+          )
+          .bind(params.newUsername, params.userId, params.oldUsername),
+      );
+    }
+    try {
+      const results = await this.db.batch(statements);
+      const user = (results[0]?.results?.[0] as AuthUser | undefined) ?? null;
+      if (user === null) {
+        return { ok: false, status: 404, error: messages.login };
+      }
+      return { ok: true, user };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/unique/i.test(message) && /username_lower/i.test(message)) {
+        return { ok: false, status: 409, error: messages.usernameTaken };
+      }
+      throw error;
+    }
+  }
+
   // --- 公开曲库 ---
 
-  async listPublishedSongs(): Promise<CommunitySong[]> {
-    const result = await this.db
-      .prepare(
-        `SELECT s.*, u.username AS owner_username
-         FROM community_songs s
-         JOIN users u ON u.id = s.owner_user_id
-         WHERE s.deleted_at IS NULL
-         ORDER BY s.published_at DESC, s.id ASC`,
-      )
-      .all<CommunitySongRow>();
+  async listPublishedSongs(options?: { instrument?: InstrumentId }): Promise<CommunitySong[]> {
+    const query =
+      options?.instrument !== undefined
+        ? this.db
+            .prepare(
+              `SELECT s.*, u.username AS owner_username
+               FROM community_songs s
+               JOIN users u ON u.id = s.owner_user_id
+               WHERE s.deleted_at IS NULL AND s.instrument = ?
+               ORDER BY s.published_at DESC, s.id ASC`,
+            )
+            .bind(options.instrument)
+        : this.db.prepare(
+            `SELECT s.*, u.username AS owner_username
+             FROM community_songs s
+             JOIN users u ON u.id = s.owner_user_id
+             WHERE s.deleted_at IS NULL
+             ORDER BY s.published_at DESC, s.id ASC`,
+          );
+    const result = await query.all<CommunitySongRow>();
     return result.results.map(rowToCommunitySong);
   }
 

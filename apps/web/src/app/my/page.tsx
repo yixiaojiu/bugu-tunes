@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
@@ -9,46 +8,7 @@ import { AccountBar } from "@/features/community/account-bar";
 import { isCommunityApiEnabled } from "@/features/community/api";
 import { MySubmissions } from "@/features/community/community-song-section";
 import { ImportedSongList } from "@/features/import/imported-song-list";
-import { useFavorites } from "@/features/library/favorite-button";
-import { SongCard } from "@/features/sheet/song-card";
-
-function Favorites() {
-  const { t } = useTranslation();
-  const songs = useFavorites();
-  return (
-    <section className="mt-6">
-      <h2 className="text-xl font-black">
-        {t("my.favorites")} · {t("library.count", { count: songs.length })}
-      </h2>
-      <p className="mt-1 mb-4 text-sm font-semibold text-ink/65">{t("my.saved")}</p>
-      {songs.length === 0 ? (
-        <div className="rounded-3xl bg-white/60 px-5 py-6 text-center">
-          <Image
-            src="/yuno/heart.webp"
-            alt=""
-            width={112}
-            height={112}
-            unoptimized
-            className="mx-auto mb-3"
-          />
-          <p className="font-bold text-ink/70">{t("my.empty")}</p>
-          <Link
-            className="mt-4 inline-block rounded-full bg-ink px-5 py-2 font-black text-white"
-            href="/"
-          >
-            {t("my.browse")}
-          </Link>
-        </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {songs.map((song, index) => (
-            <SongCard key={song.id} song={song} index={index} />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
+import { FavoritesManager } from "@/features/library/favorites-manager";
 
 function MyLibrary() {
   const { t } = useTranslation();
@@ -83,7 +43,7 @@ function MyLibrary() {
             ),
         )}
       </nav>
-      {tab === null && <Favorites />}
+      {tab === null && <FavoritesManager />}
       {tab === "local" && <ImportedSongList />}
       {tab === "submissions" && apiEnabled && <MySubmissions />}
     </>

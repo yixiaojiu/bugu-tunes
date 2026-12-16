@@ -235,6 +235,7 @@ extension _Home on _RecorderPageState {
                                 Expanded(
                                   child: Text(
                                     [
+                                      instrumentName(s.instrument),
                                       if (s.owner.isNotEmpty || s.local)
                                         if (s.author.isNotEmpty) s.author,
                                       s.duration,

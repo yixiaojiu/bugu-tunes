@@ -15,6 +15,7 @@ import type {
   SubmissionStatus,
   SubmitSongRequest,
   SubmitSongResponse,
+  UpdateUsernameRequest,
 } from "@bugu-tunes/shared";
 import { useEffect, useState } from "react";
 import { i18n } from "@/i18n";
@@ -147,7 +148,7 @@ export async function fetchCommunitySongs(options?: { force?: boolean }): Promis
     return memorySongsCache.songs;
   }
 
-  const request = fetch(buildApiUrl("/api/v1/songs"), {
+  const request = fetch(buildApiUrl("/api/v2/songs"), {
     cache: force ? "reload" : "default",
   })
     .then(async (response) => {
@@ -318,6 +319,17 @@ export async function logoutAccount(): Promise<void> {
     method: "POST",
   });
   notifyAuthChanged(null);
+}
+
+export async function updateAccountUsername(payload: UpdateUsernameRequest): Promise<AuthUser> {
+  const data = await requestJson<AuthResponse>("/api/v1/auth/username", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  notifyAuthChanged(data.user);
+  invalidateCommunitySongsCache();
+  return data.user;
 }
 
 // --- 创作者管理 ---

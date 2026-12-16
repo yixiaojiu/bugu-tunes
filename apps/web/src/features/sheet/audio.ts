@@ -1,5 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { NOTE_KEYS, type NoteKey } from "@/features/sheet/notation";
+import {
+  DEFAULT_INSTRUMENT,
+  type InstrumentId,
+  NOTE_KEYS,
+  type NoteKey,
+} from "@/features/sheet/notation";
 
 /** do 到 ti 对应 C5–B5，即高音竖笛最低的一个八度；再低的音区在电脑扬声器上会发闷。 */
 const NOTE_FREQUENCIES: Record<NoteKey, number> = {
@@ -12,50 +17,78 @@ const NOTE_FREQUENCIES: Record<NoteKey, number> = {
   L: 987.77,
 };
 
+const INSTRUMENT_AUDIO_CONFIG: Record<InstrumentId, { url: string; slotSeconds: number }> = {
+  recorder: { url: "/audio/recorder.wav", slotSeconds: 1.6 },
+  guitar: { url: "/audio/guitar.wav", slotSeconds: 2.8 },
+};
+
 let audioContext: AudioContext | null = null;
-type SampleStatus = "loading" | "ready" | "error";
-let sampleStatus: SampleStatus = "loading";
-let sampleBuffer: AudioBuffer | null = null;
-let sampleRequest: Promise<void> | null = null;
-const listeners = new Set<() => void>();
+export type SampleStatus = "loading" | "ready" | "error";
 
-function subscribe(onChange: () => void) {
-  listeners.add(onChange);
-  return () => listeners.delete(onChange);
+interface SampleSlot {
+  status: SampleStatus;
+  buffer: AudioBuffer | null;
+  request: Promise<void> | null;
+  listeners: Set<() => void>;
 }
 
-function setSampleStatus(next: SampleStatus) {
-  sampleStatus = next;
-  for (const notify of listeners) notify();
+const sampleSlots: Record<InstrumentId, SampleSlot> = {
+  recorder: { status: "loading", buffer: null, request: null, listeners: new Set() },
+  guitar: { status: "loading", buffer: null, request: null, listeners: new Set() },
+};
+
+function setSampleStatus(instrument: InstrumentId, next: SampleStatus) {
+  const slot = sampleSlots[instrument];
+  slot.status = next;
+  for (const notify of slot.listeners) notify();
 }
 
-// 首页预加载与直接进入曲谱共用一次下载、解码。失败后由用户主动重试。
-export function loadRecorderSamples(): Promise<void> {
-  if (sampleRequest) return sampleRequest;
-  setSampleStatus("loading");
-  sampleRequest = fetch("/audio/recorder.wav")
+/** 按乐器按需下载并解码采样 WAV；多次并发调用共享同一份请求，失败后允许重试。 */
+export function loadInstrumentSamples(
+  instrument: InstrumentId = DEFAULT_INSTRUMENT,
+): Promise<void> {
+  const slot = sampleSlots[instrument];
+  if (slot.request) return slot.request;
+  const { url } = INSTRUMENT_AUDIO_CONFIG[instrument];
+  setSampleStatus(instrument, "loading");
+  slot.request = fetch(url)
     .then(async (response) => {
-      if (!response.ok) throw new Error(`recorder.wav: HTTP ${response.status}`);
+      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
       const decoder = new OfflineAudioContext(1, 1, 24000);
-      sampleBuffer = await decoder.decodeAudioData(await response.arrayBuffer());
-      setSampleStatus("ready");
+      slot.buffer = await decoder.decodeAudioData(await response.arrayBuffer());
+      setSampleStatus(instrument, "ready");
     })
     .catch(() => {
-      sampleRequest = null;
-      setSampleStatus("error");
+      slot.request = null;
+      setSampleStatus(instrument, "error");
     });
-  return sampleRequest;
+  return slot.request;
+}
+
+export function loadRecorderSamples(): Promise<void> {
+  return loadInstrumentSamples("recorder");
+}
+
+export function useInstrumentSamples(instrument: InstrumentId = DEFAULT_INSTRUMENT): SampleStatus {
+  useEffect(() => {
+    if (sampleSlots[instrument].status === "loading") {
+      void loadInstrumentSamples(instrument);
+    }
+  }, [instrument]);
+
+  return useSyncExternalStore(
+    (onChange) => {
+      const slot = sampleSlots[instrument];
+      slot.listeners.add(onChange);
+      return () => slot.listeners.delete(onChange);
+    },
+    () => sampleSlots[instrument].status,
+    () => "loading" as const,
+  );
 }
 
 export function useRecorderSamples(): SampleStatus {
-  useEffect(() => {
-    if (sampleStatus === "loading") void loadRecorderSamples();
-  }, []);
-  return useSyncExternalStore(
-    subscribe,
-    () => sampleStatus,
-    () => "loading" as const,
-  );
+  return useInstrumentSamples("recorder");
 }
 
 /**
@@ -100,16 +133,18 @@ function getNoiseBuffer(context: AudioContext) {
   return noiseBuffer;
 }
 
-interface FluteVoice {
+interface InstrumentVoice {
   /** 在音频时钟的 `time` 秒处开始收尾，收尾结束后释放所有节点。 */
   release: (time: number) => void;
+  /** 立即淡出并停止（用于暂停、切弦或切换曲目时及时切断声音）。 */
+  cancel: (now: number) => void;
 }
 
-// WAV 依照 NOTE_KEYS 排列，每音 1.6 秒。起音只播放一次，循环结束后留 40ms 重采样余量。
-function startFluteVoice(context: AudioContext, key: NoteKey, time: number): FluteVoice {
+// 竖笛 WAV 依照 NOTE_KEYS 排列，每音 1.6 秒。起音只播放一次，循环结束后留 40ms 重采样余量。
+function startRecorderVoice(context: AudioContext, key: NoteKey, time: number): InstrumentVoice {
   const offset = NOTE_KEYS.findIndex((note) => note.key === key) * 1.6;
   const source = context.createBufferSource();
-  source.buffer = sampleBuffer;
+  source.buffer = sampleSlots.recorder.buffer;
   source.loop = true;
   source.loopStart = offset + 0.4;
   source.loopEnd = offset + 1.56;
@@ -123,6 +158,60 @@ function startFluteVoice(context: AudioContext, key: NoteKey, time: number): Flu
       volume.gain.linearRampToValueAtTime(0, releaseTime + 0.08);
       source.stop(releaseTime + 0.08);
     },
+    cancel(now) {
+      try {
+        volume.gain.cancelScheduledValues(now);
+        if (now < time) {
+          volume.gain.setValueAtTime(0, now);
+          source.stop(now);
+        } else {
+          volume.gain.setValueAtTime(volume.gain.value, now);
+          volume.gain.linearRampToValueAtTime(0, now + 0.02);
+          source.stop(now + 0.025);
+        }
+      } catch {
+        // 已经结束的音源忽略停止异常。
+      }
+    },
+  };
+}
+
+// 吉他 WAV 依照 NOTE_KEYS（C–G7）排列，每和弦 2.8 秒，单次拨弦自然衰减，不循环。
+function startGuitarVoice(context: AudioContext, key: NoteKey, time: number): InstrumentVoice {
+  const { slotSeconds } = INSTRUMENT_AUDIO_CONFIG.guitar;
+  const offset = NOTE_KEYS.findIndex((note) => note.key === key) * slotSeconds;
+  const source = context.createBufferSource();
+  source.buffer = sampleSlots.guitar.buffer;
+  source.loop = false;
+  const volume = context.createGain();
+  source.connect(volume).connect(context.destination);
+  source.start(time, offset, slotSeconds);
+
+  return {
+    release(releaseTime) {
+      // 吉他新和弦切音或排程到达边界时做 15ms 顺滑切音，避免爆音。
+      if (releaseTime >= time + slotSeconds) {
+        return;
+      }
+      volume.gain.setValueAtTime(1, releaseTime);
+      volume.gain.linearRampToValueAtTime(0, releaseTime + 0.015);
+      source.stop(releaseTime + 0.02);
+    },
+    cancel(now) {
+      try {
+        volume.gain.cancelScheduledValues(now);
+        if (now < time) {
+          volume.gain.setValueAtTime(0, now);
+          source.stop(now);
+        } else {
+          volume.gain.setValueAtTime(volume.gain.value, now);
+          volume.gain.linearRampToValueAtTime(0, now + 0.015);
+          source.stop(now + 0.02);
+        }
+      } catch {
+        // 已经结束的音源忽略停止异常。
+      }
+    },
   };
 }
 
@@ -130,7 +219,11 @@ function startFluteVoice(context: AudioContext, key: NoteKey, time: number): Flu
  * 在音频时钟的 `time` 秒处开始吹一个竖笛音，持续到调用 release 为止。
  * 声音由三部分组成：带颤音的基音与泛音、起音瞬间的气声、贯穿全程的轻微气息。
  */
-export function startSynthVoice(context: AudioContext, key: NoteKey, time: number): FluteVoice {
+export function startSynthVoice(
+  context: AudioContext,
+  key: NoteKey,
+  time: number,
+): InstrumentVoice {
   const frequency = NOTE_FREQUENCIES[key];
 
   const output = context.createGain();
@@ -192,15 +285,46 @@ export function startSynthVoice(context: AudioContext, key: NoteKey, time: numbe
         source.stop(releaseTime + RELEASE_TIME_CONSTANT * 6);
       }
     },
+    cancel(now) {
+      try {
+        output.gain.cancelScheduledValues(now);
+        if (now < time) {
+          output.gain.setValueAtTime(0.0001, now);
+          for (const source of sources) {
+            source.stop(now);
+          }
+        } else {
+          output.gain.setValueAtTime(Math.max(0.0001, output.gain.value), now);
+          output.gain.linearRampToValueAtTime(0.0001, now + 0.02);
+          for (const source of sources) {
+            source.stop(now + 0.025);
+          }
+        }
+      } catch {
+        // 已经结束的音源忽略停止异常。
+      }
+    },
   };
 }
 
 /**
- * 在音频时钟的 `time` 秒处吹一个持续 `duration` 秒的竖笛音，用于试听排程。
- * @param duration 音符时值，单位：秒；到时后柔和收尾。
+ * 在音频时钟的 `time` 秒处播放一个音符或和弦，用于试听排程。
+ * @param duration 竖笛为音符持续秒数；吉他为直到下一和弦切音前的最大发声窗口（自然余音最长 2.8s）。
+ * @returns 可立即取消该音符的清理函数。
  */
-export function playTone(context: AudioContext, key: NoteKey, time: number, duration: number) {
-  startFluteVoice(context, key, time).release(time + duration);
+export function playTone(
+  context: AudioContext,
+  key: NoteKey,
+  time: number,
+  duration: number,
+  instrument: InstrumentId = DEFAULT_INSTRUMENT,
+): (now: number) => void {
+  const voice =
+    instrument === "guitar"
+      ? startGuitarVoice(context, key, time)
+      : startRecorderVoice(context, key, time);
+  voice.release(time + duration);
+  return (now) => voice.cancel(now);
 }
 
 /**
@@ -241,37 +365,51 @@ export function releaseMonophonicKey(state: MonophonicKeyState, key: NoteKey): N
 }
 
 const heldKeyState = createMonophonicKeyState();
-let activeVoice: { token: number; voice: FluteVoice } | null = null;
+let activeRecorderVoice: { token: number; voice: InstrumentVoice } | null = null;
+let activeGuitarVoice: InstrumentVoice | null = null;
 
-function syncActiveVoice(context: AudioContext) {
+function syncActiveRecorderVoice(context: AudioContext) {
   const targetKey = heldKeyState.stack.at(-1) ?? null;
   if (targetKey === null) {
-    activeVoice?.voice.release(context.currentTime);
-    activeVoice = null;
+    activeRecorderVoice?.voice.release(context.currentTime);
+    activeRecorderVoice = null;
     return;
   }
-  if (activeVoice !== null && activeVoice.token === heldKeyState.token) {
+  if (activeRecorderVoice !== null && activeRecorderVoice.token === heldKeyState.token) {
     return;
   }
-  activeVoice?.voice.release(context.currentTime);
-  activeVoice = {
+  activeRecorderVoice?.voice.release(context.currentTime);
+  activeRecorderVoice = {
     token: heldKeyState.token,
-    voice: startFluteVoice(context, targetKey, context.currentTime),
+    voice: startRecorderVoice(context, targetKey, context.currentTime),
   };
 }
 
-/** 玩家按下一个键：立即切到该音（单音后按优先，与游戏内竖笛一致）。 */
-export async function pressKeyTone(key: NoteKey) {
+/**
+ * 玩家按下一个键：
+ * - 竖笛：立即切到该音（单音后按优先，持续发声直到松键）。
+ * - 吉他：立即切断上一和弦的余音并单次拨响新和弦（长按无效、松键不截断）。
+ */
+export async function pressKeyTone(key: NoteKey, instrument: InstrumentId = DEFAULT_INSTRUMENT) {
+  if (instrument === "guitar") {
+    const context = await prepareAudio();
+    activeGuitarVoice?.cancel(context.currentTime);
+    activeGuitarVoice = startGuitarVoice(context, key, context.currentTime);
+    return;
+  }
   pushMonophonicKey(heldKeyState, key);
   const context = await prepareAudio();
-  syncActiveVoice(context);
+  syncActiveRecorderVoice(context);
 }
 
-/** 玩家松开一个键：若它是当前发声音则停止，并自动切回此前仍按住的最后一个键。 */
-export async function releaseKeyTone(key: NoteKey) {
+/** 玩家松开一个键：竖笛停止或回切到前一个按住的键；吉他单点自然余音不受松键影响。 */
+export async function releaseKeyTone(key: NoteKey, instrument: InstrumentId = DEFAULT_INSTRUMENT) {
+  if (instrument === "guitar") {
+    return;
+  }
   releaseMonophonicKey(heldKeyState, key);
   const context = await prepareAudio();
-  syncActiveVoice(context);
+  syncActiveRecorderVoice(context);
 }
 
 /** 节奏模式预备拍的提示音，`accent` 为每小节第一拍。 */

@@ -30,6 +30,7 @@ void main() {
       File('${dir.path}/${feed.name}.json').writeAsStringSync(
         jsonEncode({
           'data': data,
+          'path': feed.path,
           'expires': DateTime.now()
               .add(const Duration(hours: 1))
               .millisecondsSinceEpoch,
@@ -44,6 +45,7 @@ void main() {
       'bpm': 0,
       'bar': 0,
       'repeat': false,
+      'sheetLetters': false,
       'favorites': <String>[],
       'recent': <String>[],
       'language': 'zh',
@@ -58,6 +60,8 @@ void main() {
           openedUrl = a as String;
           return true;
         case 'readSession':
+        case 'accessibilityVideo':
+        case 'panelVideo':
         case 'audioReady':
         case 'silence':
         case 'awake':
@@ -82,6 +86,8 @@ void main() {
           prefs['favorites'] = [a];
         case 'language':
           prefs['language'] = a;
+        case 'sheetLetters':
+          prefs['sheetLetters'] = a;
         case 'enable':
           prefs['floating'] = true;
         case 'disable':
@@ -219,7 +225,7 @@ void main() {
     expect(find.text('长曲库 0999'), findsOneWidget);
   });
 
-  testWidgets('看谱拍内均分，只显示数字，竖屏两列横屏四列', (tester) async {
+  testWidgets('看谱拍内均分，数字字母切换，竖屏两列横屏四列', (tester) async {
     final file = File('${dir.path}/builtin.json');
     final cache = jsonDecode(file.readAsStringSync());
     final song = cache['data']['songs'][0];
@@ -237,7 +243,7 @@ void main() {
         tester.getTopLeft(find.byKey(ValueKey('bar-$bar'))).dy;
     expect(top(0), top(1));
     expect(top(2), greaterThan(top(0)));
-    expect(find.text('ASD'), findsNothing);
+    expect(find.text('ASD'), findsOneWidget);
     expect(find.text('A'), findsNothing);
     final digits = tester
         .widgetList<Text>(find.byType(Text))
@@ -248,10 +254,85 @@ void main() {
         .join();
     expect(digits, startsWith('12211221'));
     expect(digits, hasLength(31));
+    await tap(tester, 'ASD');
+    expect(find.text('A'), findsWidgets);
+    expect(find.text('0'), findsNothing);
+    expect(find.text('-'), findsNothing);
+    expect(find.text('1'), findsOneWidget); // 只剩小节编号
+    await tap(tester, '123');
+    expect(find.text('A'), findsNothing);
     tester.view.physicalSize = const Size(800, 360);
     await tester.pumpAndSettle();
     expect(top(0), top(3));
     expect(top(4), greaterThan(top(3)));
+  });
+
+  testWidgets('横屏看谱保持阅读小节，返回和退出按钮都恢复系统方向', (tester) async {
+    final file = File('${dir.path}/builtin.json');
+    final cache = jsonDecode(file.readAsStringSync());
+    final song = cache['data']['songs'][0];
+    song['sheet'] = List.filled(80, 'A S D F').join(' | ');
+    file.writeAsStringSync(jsonEncode(cache));
+    link = song['id'];
+    await open(tester, size: const Size(360, 800));
+    expect(find.byTooltip('横屏看谱'), findsNothing);
+    await tap(tester, '看谱');
+    final platform = <MethodCall>[];
+    channel.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      platform.add(call);
+      return null;
+    });
+    addTearDown(
+      () => channel.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final bar = find.byKey(const ValueKey('bar-32'));
+    await Scrollable.ensureVisible(tester.element(bar));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('横屏看谱'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(800, 360);
+    await tester.pumpAndSettle();
+    expect(find.text('试听'), findsNothing);
+    expect(find.byTooltip('收藏'), findsNothing);
+    expect(bar.hitTestable(), findsOneWidget);
+    final top = tester.getTopLeft(bar).dy;
+    await tap(tester, 'ASD');
+    expect(find.text('A'), findsWidgets);
+    expect(tester.getTopLeft(bar).dy, top);
+    expect(
+      platform.map((c) => c.arguments),
+      contains('SystemUiMode.immersiveSticky'),
+    );
+    expect(
+      platform
+          .firstWhere(
+            (c) => c.method == 'SystemChrome.setPreferredOrientations',
+          )
+          .arguments,
+      ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(360, 800);
+    await tester.pumpAndSettle();
+    expect(bar.hitTestable(), findsOneWidget);
+    expect(find.text('看谱'), findsOneWidget);
+    expect(find.text('A'), findsWidgets);
+    expect(
+      platform
+          .lastWhere((c) => c.method == 'SystemChrome.setPreferredOrientations')
+          .arguments,
+      isEmpty,
+    );
+    expect(
+      platform.map((c) => c.arguments),
+      contains('SystemUiMode.edgeToEdge'),
+    );
+    await tester.tap(find.byTooltip('横屏看谱'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('退出全屏'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('横屏看谱'), findsOneWidget);
   });
 
   testWidgets('试听速度可微调、取消和复原，自动演奏单独保存 BPM', (tester) async {
@@ -320,11 +401,75 @@ void main() {
       expect(tester.widget<Text>(current).style!.color, orange);
       expect(tester.widget<Text>(find.text('10')), same(otherBar));
     }
+    final before = calls.length;
+    await tap(tester, 'ASD');
+    expect(calls.skip(before), ['sheetLetters']);
+    expect(find.text('1 – 2'), findsOneWidget);
+    expect(find.text('A'), findsWidgets);
     await tap(tester, '停止');
     await tap(tester, '1 – 2');
     expect(find.text('1 – 2'), findsNothing);
     await tap(tester, '看谱');
     expect(find.text('播放'), findsNothing);
+  });
+
+  testWidgets('写谱和歌曲共用标注，保留选区、分拍、休止和未闭合括号', (tester) async {
+    await open(tester, size: const Size(320, 720));
+    await tap(tester, '小星星');
+    await tap(tester, 'ASD');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, '创作');
+    await tap(tester, '自己写谱');
+    await tap(tester, '填入示例');
+    final input = find.byType(TextField).at(2);
+    final sheet = tester.widget<TextField>(input).controller!;
+    expect(sheet.text, startsWith('A A J J'));
+    await tester.enterText(input, '1 [s3] - 0 |\n4 5 [67');
+    expect(sheet.text, 'A [SD] - 0 |\nF J [KL');
+    const selection = TextSelection(baseOffset: 3, extentOffset: 5);
+    sheet.selection = selection;
+    await tap(tester, '123');
+    expect(sheet.text, '1 [23] - 0 |\n4 5 [67');
+    expect(sheet.selection, selection);
+    expect(prefs['sheetLetters'], false);
+    await tap(tester, 'ASD');
+    await tester.enterText(input, '');
+    await tap(tester, 'L');
+    await tap(tester, 'K');
+    expect(sheet.text, 'L K');
+    await tap(tester, '试听');
+    expect(
+      find.descendant(of: find.byType(BottomSheet), matching: find.text('L')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('吉他写谱与试听使用和弦键，分拍时键盘位置固定', (tester) async {
+    await open(tester, size: const Size(360, 780));
+    await tap(tester, '创作');
+    await tap(tester, '自己写谱');
+    await tap(tester, '吉他');
+    expect(find.text('123'), findsOneWidget);
+    final top = tester.getTopLeft(find.text('Dm')).dy;
+    await tap(tester, 'C');
+    expect(previewDuration, 2800);
+    await tap(tester, '[ ]');
+    expect(tester.getTopLeft(find.text('Dm')).dy, top);
+    await tap(tester, 'Dm');
+    await tap(tester, 'G7');
+    await tap(tester, '[ ]');
+    await tap(tester, 'ASD');
+    expect(find.text('A [SL]'), findsOneWidget);
+    await tap(tester, '123');
+    expect(find.text('1 [27]'), findsOneWidget);
+    await tap(tester, '试听');
+    expect(
+      find.descendant(of: find.byType(BottomSheet), matching: find.text('G7')),
+      findsOneWidget,
+    );
+    await tap(tester, '播放');
+    expect(previewDuration, 1200);
   });
 
   testWidgets('写谱页试听后回到编辑区，保留输入和数字键', (tester) async {
@@ -434,6 +579,14 @@ void main() {
       await tester.tap(find.byTooltip(guide));
       await tester.pumpAndSettle();
       expect(find.text(guide), findsOneWidget);
+      expect(
+        find.text(switch (language) {
+          'zh' => '设置演示 · 0:08',
+          'ja' => '設定動画 · 0:08',
+          _ => 'Setup video · 0:08',
+        }).hitTestable(),
+        findsOneWidget,
+      );
       expect(find.text(help), findsOneWidget);
       expect(find.textContaining(path), findsWidgets);
       final menus = switch (language) {
@@ -474,13 +627,31 @@ void main() {
     await tester.ensureVisible(find.text('查看设置图解'));
     await tap(tester, '查看设置图解');
     expect(find.text('使用服务'), findsOneWidget);
+    expect(calls, isNot(contains('accessibilityVideo')));
+    final play = find.byIcon(Icons.play_arrow_rounded);
+    final cover = find.ancestor(of: play, matching: find.byType(Ink));
+    ImageProvider coverImage() =>
+        (tester.widget<Ink>(cover).decoration as BoxDecoration).image!.image;
+    expect(
+      coverImage(),
+      const AssetImage('assets/tutorial/accessibility.webp'),
+    );
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    expect(calls.last, 'accessibilityVideo');
     expect(find.textContaining('第 7 键'), findsNothing);
     await tester.ensureVisible(find.text('校准与演奏'));
     await tap(tester, '校准与演奏');
     expect(find.text('使用服务'), findsNothing);
+    expect(find.text('设置演示 · 0:08'), findsNothing);
+    expect(coverImage(), const AssetImage('assets/tutorial/panel.webp'));
+    await tester.ensureVisible(find.text('悬浮球演示 · 0:30'));
+    await tap(tester, '悬浮球演示 · 0:30');
+    expect(calls.last, 'panelVideo');
     expect(find.textContaining('第 7 键'), findsOneWidget);
     await tester.ensureVisible(find.text('服务经常断开？'));
     await tap(tester, '服务经常断开？');
+    expect(find.text('悬浮球演示 · 0:30'), findsNothing);
     expect(find.textContaining('第 7 键'), findsNothing);
     expect(find.textContaining('一键清理'), findsOneWidget);
     await tester.ensureVisible(find.text('开启无障碍服务'));
@@ -558,9 +729,11 @@ void main() {
     await tap(tester, '创作');
     await tap(tester, 'AI 导入');
     expect(find.textContaining('布谷小调」的竖笛按键谱'), findsOneWidget);
+    await tap(tester, '吉他');
+    expect(find.textContaining('L=G7'), findsOneWidget);
     await tester.enterText(
       find.byType(TextField).last,
-      '{"title":"PrivateDemo","bpm":90,"sheet":"1 - 3 [04] | 5 0 4 2"}',
+      '{"title":"PrivateDemo","instrument":"guitar","bpm":90,"sheet":"1 - 3 [04] | 5 0 4 2"}',
     );
     await tester.ensureVisible(find.text('预览与编辑'));
     await tester.pumpAndSettle();
@@ -583,6 +756,19 @@ void main() {
     expect(
       jsonDecode(File('${dir.path}/imports.json').readAsStringSync()),
       hasLength(1),
+    );
+    await tap(tester, 'PrivateDemo');
+    expect(find.text('Dm'), findsOneWidget);
+    await tap(tester, 'ASD');
+    expect(find.text('A - D [0F] | J 0 F S'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, 'PrivateDemo');
+    expect(find.text('A - D [0F] | J 0 F S'), findsOneWidget);
+    expect(
+      jsonDecode(File('${dir.path}/imports.json').readAsStringSync())
+          .single['sheet'],
+      'A - D [0F] | J 0 F S',
     );
     expect(calls, isNot(contains('enable')));
   });

@@ -9,10 +9,14 @@ describe("getInstrumentGuide", () => {
     expect(getInstrumentGuide("", guides)?.id).toBe(DEFAULT_INSTRUMENT);
   });
 
-  it("传入 recorder 返回竖笛指南，传入未知乐器返回 undefined", () => {
+  it("传入 recorder / guitar 返回对应指南，传入未知乐器返回 undefined", () => {
     const recorderGuide = getInstrumentGuide("recorder", guides);
     expect(recorderGuide?.id).toBe("recorder");
     expect(recorderGuide?.tips.length).toBeGreaterThan(0);
+
+    const guitarGuide = getInstrumentGuide("guitar", guides);
+    expect(guitarGuide?.id).toBe("guitar");
+    expect(guitarGuide?.tips.length).toBeGreaterThan(0);
 
     expect(getInstrumentGuide("unknown-instrument", guides)).toBeUndefined();
   });

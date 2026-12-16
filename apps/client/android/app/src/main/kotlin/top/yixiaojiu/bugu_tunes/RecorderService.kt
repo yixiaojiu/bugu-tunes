@@ -47,10 +47,12 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     private class Performance(
         val screen: RecorderScreen,
         val keys: List<KeyPoint>,
-        val score: Score,
+        var score: Score,
         val songId: String,
     ) {
         var next = 0
+        var origin = 0L
+        var duration = score.duration
         val point get() = keys[score.notes[next].key]
     }
 
@@ -61,6 +63,8 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     private val targetPackages by lazy { resources.getStringArray(R.array.recorder_targets).toSet() }
     private var generation = 0
     private val timing = Handler(Looper.getMainLooper())
+    private var editingTempo = false
+    private var waitingForRelease = false
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) hidePanel() else syncPanel()
@@ -155,11 +159,12 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     }
 
     fun refreshLibrary() {
-        if (playingId == null && performance == null) panel?.refreshLibrary()
+        if (!playing) panel?.refreshLibrary()
     }
 
     fun reloadPanel(reset: Boolean, catalogChanged: Boolean = false) {
         if (catalogChanged) player.songs.clear()
+        if (reset && player.songs.isNotEmpty()) player.resetSelection()
         if (reset) performance = null
         cancelTiming()
         panel?.close()
@@ -168,8 +173,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     }
 
     fun hidePanel() {
-        cancelTiming()
-        performance = null
+        resetPlayback()
         panel?.close()
         panel = null
     }
@@ -191,14 +195,20 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
 
     private fun cancelTiming() {
         playingId = null
+        editingTempo = false
+        waitingForRelease = false
         generation++
         timing.removeCallbacksAndMessages(null)
     }
 
-    fun stop() {
+    fun resetPlayback() {
         cancelTiming()
         performance = null
-        panel?.idle(text("已停止","Stopped","停止しました"))
+    }
+
+    fun stop() {
+        resetPlayback()
+        panel?.idle()
     }
 
     fun pause(reason: String = text("已暂停","Paused","一時停止中")) {
@@ -206,15 +216,42 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         panel?.paused(reason)
     }
 
+    fun beginTempoEdit() {
+        editingTempo = true
+    }
+
+    fun endTempoEdit(score: Score?) {
+        editingTempo = false
+        val song = performance ?: return
+        if (score != null) song.score = score
+        if (waitingForRelease) {
+            waitingForRelease = false
+            sendNext(song, SystemClock.uptimeMillis())
+        }
+    }
+
+    private fun showTime(song: Performance) {
+        if (!waitingForRelease) {
+            val elapsed = (SystemClock.uptimeMillis() - song.origin).toInt()
+            panel?.progress(elapsed, song.duration)
+        }
+        timing.postDelayed({ showTime(song) }, 200)
+    }
+
     fun play(keys: List<KeyPoint>, score: Score, id: String) {
         val source = panel ?: return
         syncPanel()
         if (source !== panel || !source.screen.landscape) return
-        val resuming = performance != null
-        val song = performance ?: Performance(source.screen, keys, score, id)
+        // 演奏中切歌保留窗口约束，在校验新曲首个触点后废弃旧曲的全部回调。
+        val switching = playing
+        val resuming = !switching && performance != null
+        // 暂停时可能重新校准或调速，继续只沿用下一音的位置。
+        val song = Performance(source.screen, keys, score, id)
+        if (resuming) song.next = requireNotNull(performance).next
         val window = targetWindow(song.point)
+        if (switching || window == null) cancelTiming()
+        if (switching) performance = null
         if (window == null) {
-            cancelTiming()
             if (resuming) source.paused(text("请先返回目标应用","Return to the instrument","楽器の画面に戻ってください"))
             else source.idle(text("请打开乐器并确保按键未被遮挡","Open instrument and uncover keys","楽器を開きキーを表示してください"))
             return
@@ -222,21 +259,35 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         MainActivity.audio?.stop()
         performance = song
         playingId = window
-        val start = SystemClock.uptimeMillis() + 3000
+        val countdown = if (switching) 0 else 3
+        val start = SystemClock.uptimeMillis() + countdown * 1000L
         val first = song.score.notes[song.next].start
-        val origin = if (resuming) start - first else start
-        for (second in 3 downTo 1) {
+        for (second in countdown downTo 1) {
             timing.postAtTime({
-                if (checkTarget()) panel?.progress(text("准备","Ready","準備") + "  $second")
+                if (checkTarget()) panel?.countdown(second)
             }, start - second * 1000L)
         }
-        timing.postAtTime({ sendNext(song, origin) }, origin + first)
+        val due = if (resuming) start else start + first
+        song.origin = due - first
+        song.duration = song.score.duration
+        timing.postAtTime({ showTime(song) }, start)
+        timing.postAtTime({ sendNext(song, due) }, due)
     }
 
-    private fun sendNext(song: Performance, origin: Long) {
+    private fun sendNext(song: Performance, due: Long) {
         syncPanel()
         if (!checkTarget()) return
-        val tone = song.score.notes[song.next]
+        // 系统手势的抬手会打断滑杆，从展开开始挂起下一音，松手后按新速度继续。
+        if (editingTempo) {
+            waitingForRelease = true
+            return
+        }
+        // 当前音和下一起音的间距使用同一份谱。中途调速从下一音对齐新时间轴。
+        val score = song.score
+        val tone = score.notes[song.next]
+        val origin = due - tone.start
+        song.origin = origin
+        song.duration = score.duration
         val hold = tone.holdMillis(SystemClock.uptimeMillis() - origin)
         if (hold <= 0) {
             pause(text("节拍延迟，请降低速度","Timing delayed · slow down","遅延発生・速度を下げてください"))
@@ -246,17 +297,17 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, hold))
             .build()
-        panel?.progress("♪ ${tone.key + 1}  ·  ${song.next + 1}/${song.score.notes.size}")
         val current = generation
         val sent = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) {
                 if (current != generation) return
-                if (song.next == song.score.notes.lastIndex) {
-                    timing.postAtTime({ finishSong(song) }, origin + song.score.duration)
+                if (song.next == score.notes.lastIndex) {
+                    timing.postAtTime({ finishSong(song) }, origin + score.duration)
                     return
                 }
                 song.next++
-                timing.postAtTime({ sendNext(song, origin) }, origin + song.score.notes[song.next].start)
+                val nextDue = origin + score.notes[song.next].start
+                timing.postAtTime({ sendNext(song, nextDue) }, nextDue)
             }
 
             override fun onCancelled(gestureDescription: GestureDescription) {
@@ -278,8 +329,10 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         if (prefs.getBoolean("repeat", false)) {
             // 保留当前窗口和已裁好的谱面，下一轮从所选小节开始，含开头的休止符。
             song.next = 0
-            val origin = SystemClock.uptimeMillis()
-            timing.postAtTime({ sendNext(song, origin) }, origin + song.score.notes.first().start)
+            song.origin = SystemClock.uptimeMillis()
+            song.duration = song.score.duration
+            val due = song.origin + song.score.notes.first().start
+            timing.postAtTime({ sendNext(song, due) }, due)
         } else {
             cancelTiming()
             performance = null

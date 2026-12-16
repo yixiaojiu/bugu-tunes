@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Select,
@@ -15,6 +15,13 @@ import { fetchCommunitySongs, isCommunityApiEnabled } from "@/features/community
 import { loadRecorderSamples } from "@/features/sheet/audio";
 import { INSTRUMENTS, type InstrumentId } from "@/features/sheet/notation";
 import { SongCard } from "@/features/sheet/song-card";
+import {
+  type LibrarySourceFilter,
+  parseLibraryFilter,
+  readStoredLibrarySearch,
+  serializeLibraryFilter,
+  writeStoredLibrarySearch,
+} from "./library-filter";
 import { RecentSongs } from "./recent-songs";
 import { type PublishedSongSummary, type SongSummary, songSummary } from "./saved-songs";
 import {
@@ -37,7 +44,7 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
     "max-w-32 bg-white/70 ring-1 ring-white hover:bg-white data-[state=open]:bg-white max-sm:text-xs";
   const apiEnabled = isCommunityApiEnabled();
   const [query, setQuery] = useState("");
-  const [source, setSource] = useState("all");
+  const [source, setSource] = useState<LibrarySourceFilter>("all");
   const [difficulty, setDifficulty] = useState<SongSummary["difficulty"]>();
   const [tag, setTag] = useState("");
   const [instrument, setInstrument] = useState<InstrumentId>();
@@ -45,15 +52,71 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
   const [community, setCommunity] = useState<PublishedSongSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [day, setDay] = useState(0);
+  const filterHydratedRef = useRef(false);
 
   // 不阻塞曲库渲染，进入曲谱时可直接复用已解码的音色。
   useEffect(() => {
     void loadRecorderSamples();
   }, []);
 
-  // 静态导出的页面在浏览器中按北京时间确定当天的展示顺序，浏览期间不重排。
+  // 静态导出的页面在浏览器中按北京时间确定当天的展示顺序，并恢复离开曲库前的筛选条件。
   useLayoutEffect(() => {
     setDay(Math.floor((Date.now() + 8 * 60 * 60 * 1000) / 86_400_000));
+    const initialSearch = window.location.search || readStoredLibrarySearch();
+    if (initialSearch !== "") {
+      const restored = parseLibraryFilter(initialSearch);
+      setQuery(restored.query);
+      setSource(restored.source);
+      setDifficulty(restored.difficulty);
+      setTag(restored.tag);
+      setInstrument(restored.instrument);
+      setExpanded(restored.expanded);
+      const normalized = serializeLibraryFilter(restored);
+      writeStoredLibrarySearch(normalized);
+      if (window.location.search !== normalized) {
+        window.history.replaceState(
+          window.history.state,
+          "",
+          normalized || window.location.pathname,
+        );
+      }
+    }
+    filterHydratedRef.current = true;
+  }, []);
+
+  // 筛选条件实时同步到 URL 与 sessionStorage，从歌曲页返回后自动保留。
+  useEffect(() => {
+    if (!filterHydratedRef.current) {
+      return;
+    }
+    const nextSearch = serializeLibraryFilter({
+      query,
+      source,
+      difficulty,
+      tag,
+      instrument,
+      expanded,
+    });
+    writeStoredLibrarySearch(nextSearch);
+    if (window.location.search !== nextSearch) {
+      window.history.replaceState(window.history.state, "", nextSearch || window.location.pathname);
+    }
+  }, [difficulty, expanded, instrument, query, source, tag]);
+
+  // 支持浏览器前进/后退时同步筛选条件。
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = parseLibraryFilter(window.location.search);
+      setQuery(next.query);
+      setSource(next.source);
+      setDifficulty(next.difficulty);
+      setTag(next.tag);
+      setInstrument(next.instrument);
+      setExpanded(next.expanded);
+      writeStoredLibrarySearch(serializeLibraryFilter(next));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
   const searching = Boolean(query.trim() || difficulty || tag || instrument || source !== "all");
@@ -118,7 +181,12 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
             title={t("library.searchHint")}
             className="min-w-0 flex-1 bg-transparent px-2 sm:px-3 py-2 text-base font-bold placeholder:text-ink/55 max-sm:placeholder:text-sm focus-visible:outline-none!"
           />
-          <Select value={source} onValueChange={setSource}>
+          <Select
+            value={source}
+            onValueChange={(value) =>
+              setSource(value === "bugu" || value === "player" ? value : "all")
+            }
+          >
             <span aria-hidden className="h-6 w-px shrink-0 bg-ink/15 sm:mr-1" />
             <SelectTrigger
               aria-label={t("library.source")}

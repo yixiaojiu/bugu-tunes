@@ -67,6 +67,12 @@ export interface LoginRequest {
   turnstile_token?: string;
 }
 
+export interface UpdateUsernameRequest {
+  username: string;
+  /** 是否同步更新本人名下与原用户名完全一致的署名（默认 true）。 */
+  sync_author?: boolean;
+}
+
 export interface AuthResponse {
   user: AuthUser;
 }

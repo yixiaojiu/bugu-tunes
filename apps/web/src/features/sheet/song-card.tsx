@@ -4,6 +4,12 @@ import { useTranslation } from "react-i18next";
 import { StarIcon } from "@/components/decorations";
 import { FavoriteButton } from "@/features/library/favorite-button";
 import type { SongSummary } from "@/features/library/saved-songs";
+import { type InstrumentId, resolveInstrument } from "@/features/sheet/notation";
+
+const INSTRUMENT_BADGE_CLASSES: Record<InstrumentId, string> = {
+  recorder: "bg-[#e3f2ff] text-[#286399]",
+  guitar: "bg-[#ffefd6] text-[#9b5518]",
+};
 
 const CARD_TINTS = [
   "bg-[#fff0de]",
@@ -29,6 +35,7 @@ export function SongCard({
   prefetch?: boolean;
 }) {
   const { t } = useTranslation();
+  const instrument = resolveInstrument(song.instrument);
   // 历史投稿只有原署名，站内投稿的整理者和投稿账号可能不同。
   const submitter =
     song.source === "player" && song.owner_username === undefined
@@ -60,6 +67,9 @@ export function SongCard({
               {t("sheet.latest")}
             </span>
           )}
+          <span className={`rounded-full px-2 py-0.5 ${INSTRUMENT_BADGE_CLASSES[instrument]}`}>
+            {t(`${instrument}.name`)}
+          </span>
           {song.difficulty !== undefined && (
             <span className="mr-1 flex">
               <span className="sr-only">{t("sheet.level", { level: song.difficulty })}</span>

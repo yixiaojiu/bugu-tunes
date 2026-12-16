@@ -85,6 +85,46 @@ export function instrumentGuides(t: TFunction): Record<InstrumentId, InstrumentG
         },
       ],
     },
+    guitar: {
+      id: "guitar",
+      name: t("guitar.name"),
+      title: t("guitar.title"),
+      subtitle: t("guitar.subtitle"),
+      intro: t("guitar.intro"),
+      tips: [
+        {
+          id: "guitar-chords",
+          title: t("guitar.chords"),
+          tag: t("guitar.basics"),
+          summary: t("guitar.chordTips"),
+          points: [t("guitar.desktop"), t("guitar.mobile")],
+          example: {
+            label: t("guitar.layout"),
+            keys: ["C", "Dm", "Em", "F", "·", "G", "Am", "G7"],
+            note: t("guitar.chordNote"),
+          },
+        },
+        {
+          id: "guitar-strum",
+          title: t("guitar.strum"),
+          tag: t("guitar.timing"),
+          summary: t("guitar.strumTips"),
+          points: [t("guitar.tapOnly"), t("guitar.cutOff")],
+          example: {
+            label: t("guitar.exampleStrum"),
+            keys: ["C", "—", "G", "—", "Am", "—", "F", "—"],
+            note: t("guitar.strumNote"),
+          },
+        },
+        {
+          id: "guitar-practice",
+          title: t("recorder.slow"),
+          tag: t("recorder.practice"),
+          summary: t("recorder.slowHint"),
+          points: [t("recorder.loop"), t("recorder.tempo")],
+        },
+      ],
+    },
   };
 }
 

@@ -46,7 +46,7 @@ A=do(1) S=re(2) D=mi(3) F=fa(4) J=sol(5) K=la(6) L=ti(7)
 - author：我提供的昵称；我没提供就省略。
 - author_url：我提供的个人主页链接（如 GitHub、B 站主页，需为 http:// 或 https:// 开头，仅在填了 author 时填写）；我没提供就省略。
 - notes：可选的改编说明或演奏提醒（例如参考来源、移调说明）；不需要就省略。
-- instrument：适用乐器，目前仅支持 "recorder"（竖笛），可省略。
+- instrument：适用乐器，支持 "recorder"（竖笛，默认，7 个单音）和 "guitar"（吉他，7 个和弦：A=C S=Dm D=Em F=F J=G K=Am L=G7），可省略。
 - tags：1–3 个标签，例如「童谣」「动漫」「入门」。
 - difficulty：难度，1 简单 / 2 中等 / 3 较难（八分音符、切分多时选 3）。
 
@@ -86,7 +86,7 @@ Optional fields, only when known
 - subtitle — original title or source
 - author and author_url — only the nickname and http:// or https:// profile I provide. Omit author_url without author.
 - notes — arrangement or performance tips
-- instrument — only "recorder" is supported
+- instrument — "recorder" (default, 7 single notes) or "guitar" (7 chords: A=C S=Dm D=Em F=F J=G K=Am L=G7)
 - tags — one to three descriptive strings
 - difficulty — 1 easy, 2 medium, 3 hard (frequent eighth notes or syncopation)
 
@@ -121,7 +121,7 @@ A=ド(1) S=レ(2) D=ミ(3) F=ファ(4) J=ソ(5) K=ラ(6) L=シ(7)
 - subtitle は原題や出典
 - author は私が伝えたニックネーム、author_url は私が伝えた http:// または https:// のプロフィールURLです。author がないときは author_url も省略します。
 - notes は編曲メモや演奏のヒント
-- instrument は "recorder" のみ
+- instrument は "recorder"（既定・7単音）または "guitar"（7コード：A=C S=Dm D=Em F=F J=G K=Am L=G7）
 - tags は特徴を表す文字列1〜3個の配列
 - difficulty は1が簡単、2が普通、3が難しい曲（8分音符やシンコペーションが多い曲）
 

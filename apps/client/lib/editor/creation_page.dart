@@ -190,12 +190,20 @@ extension _Creation on _RecorderPageState {
 
   /// AI 导入：与网站 /import 一样先展示完整提示词，再粘贴 AI 回复的 JSON。
   Future<void> importSong() async {
-    final prompt =
+    final recorderPrompt =
         (jsonDecode(await rootBundle.loadString('assets/import-prompts.json'))
                 as Map<String, dynamic>)[api.locale]
             as String;
     if (!mounted) return;
     String input = '';
+    var guitar = false;
+    final guitarInstructions = t(
+      '请把我指定的歌曲改编为吉他和弦伴奏，只输出一个 JSON 对象。每拍用空格分隔，| 分小节，- 让和弦自然延续，0 休止，[AS] 在一拍内依次拨两个和弦。谱面只用按键字母，不能直接写和弦名。',
+      'Arrange my song for guitar accompaniment. Output one JSON object only. Separate beats with spaces and bars with |. Use - to let a chord ring, 0 to rest and [AS] for two successive strums in one beat. Write key letters only, never chord names.',
+      '指定曲をギター伴奏に編曲し、JSON オブジェクトのみを出力してください。空白は拍、| は小節、- は余韻、0 は休符、[AS] は1拍で順に2回弾きます。コード名ではなくキーの英字を使ってください。',
+    );
+    final guitarPrompt =
+        '$guitarInstructions\nA=C S=Dm D=Em F=F J=G K=Am L=G7\n{"title":"…","instrument":"guitar","bpm":100,"sheet":"A - J - | K - F -"}';
     String? error;
     bool copied = false;
     Widget step(int n, String title, String hint, List<Widget> children) =>
@@ -265,6 +273,14 @@ extension _Creation on _RecorderPageState {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     children: [
                       heading(t('AI 导入', 'AI import', 'AI 読み込み')),
+                      _SheetSwitch(
+                        labels: Instrument.values.map(instrumentName).toList(),
+                        second: guitar,
+                        onChanged: (next) => update(() {
+                          guitar = next;
+                          copied = false;
+                        }),
+                      ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 6, 4, 18),
                         child: Text(
@@ -297,7 +313,7 @@ extension _Creation on _RecorderPageState {
                             child: SingleChildScrollView(
                               padding: const EdgeInsets.all(12),
                               child: SelectableText(
-                                prompt,
+                                guitar ? guitarPrompt : recorderPrompt,
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   height: 1.55,
@@ -321,7 +337,11 @@ extension _Creation on _RecorderPageState {
                                   : t('复制提示词', 'Copy prompt', 'プロンプトをコピー'),
                               onPressed: () async {
                                 await Clipboard.setData(
-                                  ClipboardData(text: prompt),
+                                  ClipboardData(
+                                    text: guitar
+                                        ? guitarPrompt
+                                        : recorderPrompt,
+                                  ),
                                 );
                                 update(() => copied = true);
                               },

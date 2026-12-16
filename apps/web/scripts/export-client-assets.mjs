@@ -6,6 +6,7 @@ const root = resolve(import.meta.dirname, '..');
 const dir = resolve(root, '../client/assets');
 mkdirSync(dir, { recursive: true });
 copyFileSync(resolve(root, 'public/audio/recorder.wav'), resolve(dir, 'recorder.wav'));
+copyFileSync(resolve(root, 'public/audio/guitar.wav'), resolve(dir, 'guitar.wav'));
 const { outputFiles } = await build({
   entryPoints: [resolve(root, 'src/features/import/import-prompt.ts')],
   bundle: true, write: false, format: 'esm', platform: 'node',

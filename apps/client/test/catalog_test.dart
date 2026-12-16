@@ -29,6 +29,7 @@ void main() {
   late HttpServer server;
   late Catalog catalog;
   late List<String?> tags;
+  late List<String> paths;
   late int status;
   late Object payload;
   setUp(() async {
@@ -36,12 +37,14 @@ void main() {
     dir = await Directory.systemTemp.createTemp('bugu-cache');
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     tags = [];
+    paths = [];
     status = 200;
     payload = {
       'songs': [item],
     };
     server.listen((req) async {
       tags.add(req.headers.value('if-none-match'));
+      paths.add(req.uri.path);
       req.response.statusCode = status;
       req.response.headers.set('etag', '"abc"');
       if (status != 304) req.response.write(jsonEncode(payload));
@@ -58,6 +61,37 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
     await server.close(force: true);
     await dir.delete(recursive: true);
+  });
+  test('v2 内置与投稿曲库分别拉取，升级保留离线曲目但不复用旧 ETag', () async {
+    await File('${dir.path}/builtin.json').writeAsString(
+      jsonEncode({
+        'data': payload,
+        'etag': '"legacy"',
+        'expires': DateTime.now()
+            .add(const Duration(minutes: 10))
+            .millisecondsSinceEpoch,
+      }),
+    );
+    await catalog.load();
+    expect(catalog.builtIn.single.title, 'song');
+    payload = {
+      'songs': [
+        item,
+        {...item, 'id': 'guitar01', 'instrument': 'guitar'},
+      ],
+    };
+    await catalog.update(Feed.builtin);
+    expect(catalog.builtIn.last.instrument.name, 'guitar');
+    payload = {
+      'songs': [
+        {...item, 'id': 'guitar02', 'instrument': 'guitar'},
+      ],
+    };
+    await catalog.update(Feed.community);
+    expect(catalog.songs, hasLength(3));
+    expect(paths, ['/client/v2/songs.json', '/api/v2/songs']);
+    expect(tags, [null, null]);
+    expect(catalog.complete, isTrue);
   });
   test('15 分钟缓存，去重、重启、304、下架同步', () async {
     expect(Feed.community.ttl, const Duration(minutes: 15));

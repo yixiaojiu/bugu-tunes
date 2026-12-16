@@ -244,16 +244,27 @@ Widget pill(String text, {Color color = const Color(0xbfffffff)}) => Container(
   ),
 );
 
-/// 游戏里的圆形琴键：上方简谱数字、下方唱名，键盘字母挂在下面。
+/// 竖笛显示唱名，吉他标注和弦对应的键位。
 class RoundKey extends StatelessWidget {
-  const RoundKey({super.key, required this.index, this.onTap});
+  const RoundKey({
+    super.key,
+    required this.index,
+    this.instrument = Instrument.recorder,
+    this.letters = false,
+    this.onTap,
+  });
   final int index;
+  final bool letters;
+  final Instrument instrument;
+  String get label => letters ? noteLetters[index] : noteDigits[index];
+  String get caption =>
+      instrument == Instrument.guitar ? guitarChords[index] : solfege[index];
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    label: '${index + 1} ${solfege[index]}',
+    label: '$label $caption',
     child: GestureDetector(
       onTap: onTap,
       child: AspectRatio(
@@ -277,7 +288,7 @@ class RoundKey extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '${index + 1}',
+                    label,
                     style: const TextStyle(
                       fontSize: 26,
                       height: 1,
@@ -285,7 +296,7 @@ class RoundKey extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    solfege[index],
+                    caption,
                     style: const TextStyle(
                       fontSize: 11,
                       height: 1.2,

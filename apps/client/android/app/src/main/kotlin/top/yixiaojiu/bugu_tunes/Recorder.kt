@@ -25,9 +25,12 @@ object KeyRow {
     fun ordered(points: List<KeyPoint>) = points.zipWithNext().all { (a, b) -> a.x < b.x }
 }
 
-data class Tone(val key: Int, val start: Int, val end: Int) {
+data class Tone(val key: Int, val start: Int, val end: Int, val guitar: Boolean = false) {
     // 相邻音间留出抬手时间。按绝对拍点调度，回调耗时不会逐音累加。
-    fun holdMillis(elapsed: Long): Long = end - elapsed - minOf(75, (end - start) / 3)
+    fun holdMillis(elapsed: Long): Long {
+        val available = end - elapsed - minOf(75, (end - start) / 3)
+        return if (guitar) minOf(35L, available) else available
+    }
 }
 
 data class RecorderScreen(val width: Int, val height: Int, val rotation: Int, val density: Int) {
@@ -38,10 +41,20 @@ data class RecorderScreen(val width: Int, val height: Int, val rotation: Int, va
 data class Beat(val key: Int, val start: Double, val end: Double)
 data class Score(val notes: List<Tone>, val duration: Int)
 
-fun scoreAt(beats: List<Beat>, total: Int, bpm: Int, from: Int): Score {
+fun adjacentSong(order: List<String>, current: String, direction: Int): String {
+    val index = order.indexOf(current)
+    require(index >= 0)
+    return order[(index + direction + order.size) % order.size]
+}
+
+// 与客户端精调滑杆使用相同的整数 BPM 上下限。连续切歌始终用原倍速计算。
+fun tempoAt(original: Int, rate: Double) =
+    (original * rate).roundToInt().coerceIn(maxOf(1, original / 2), original + original / 2)
+
+fun scoreAt(beats: List<Beat>, total: Int, bpm: Int, from: Int, guitar: Boolean = false): Score {
     fun millis(beat: Double) = ((beat - from) * 60000.0 / bpm).roundToInt()
-    val notes = beats.filter { it.end > from }.map {
-        Tone(it.key, maxOf(0, millis(it.start)), millis(it.end))
+    val notes = beats.filter { if (guitar) it.start >= from else it.end > from }.map {
+        Tone(it.key, maxOf(0, millis(it.start)), millis(it.end), guitar)
     }
     return Score(notes, millis(total.toDouble()))
 }

@@ -2,7 +2,12 @@ part of '../main.dart';
 
 extension _Guide on _RecorderPageState {
   void instrumentGuide() {
-    showPanel(t('竖笛弹奏指南', 'Recorder guide', 'リコーダーガイド'), [
+    showPanel(t('弹奏指南', 'Guide', 'ガイド'), [
+      Text(
+        instrumentName(Instrument.recorder),
+        style: const TextStyle(fontWeight: FontWeight.w900),
+      ),
+      const SizedBox(height: 10),
       Row(
         spacing: 6,
         children: [
@@ -15,6 +20,29 @@ extension _Guide on _RecorderPageState {
           '从左到右是 do 到 ti。左手负责 1–4，右手负责 5–7。按住延音，切换时先按新键再松开旧键。',
           'Keys run from do to ti. Use your left hand for 1–4 and your right for 5–7. Hold a note to sustain it. Press the next key before releasing the last.',
           '左からド〜シ。1〜4 は左手、5〜7 は右手で。音をつなぐには次のキーを押してから前のキーを離します。',
+        ),
+      ),
+      const SizedBox(height: 18),
+      Text(
+        instrumentName(Instrument.guitar),
+        style: const TextStyle(fontWeight: FontWeight.w900),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        spacing: 6,
+        children: [
+          for (var i = 0; i < 7; i++)
+            Expanded(
+              child: RoundKey(index: i, instrument: Instrument.guitar),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Text(
+        t(
+          '点一下拨响和弦，松手后自然衰减。下一个和弦会切断余音。写谱时用 1–7 或 ASDFJKL 表示这七个键，延音只占拍，不重复拨弦。',
+          'Tap once per chord. It rings until it fades or another chord starts. Write 1–7 or ASDFJKL. A hold adds time without another strum.',
+          'タップでコードを鳴らします。余韻は次のコードで止まります。入力は 1〜7 または ASDFJKL で、延長では弾き直しません。',
         ),
       ),
       const SizedBox(height: 16),

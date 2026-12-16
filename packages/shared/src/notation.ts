@@ -1,6 +1,6 @@
 import { ValidationError } from "./language";
 /** 当前支持的乐器标识，未来游戏上线新乐器时在此扩展。 */
-export const INSTRUMENTS = ["recorder"] as const;
+export const INSTRUMENTS = ["recorder", "guitar"] as const;
 
 export type InstrumentId = (typeof INSTRUMENTS)[number];
 
@@ -19,7 +19,62 @@ export const NOTE_KEYS = [
 
 export type NoteKey = (typeof NOTE_KEYS)[number]["key"];
 
-/** 谱面上按键的标注方式：PC 版游戏按键盘字母，手机版游戏点数字按钮。 */
+/** 吉他 7 键对应的和弦名（与游戏内键位一一对应）。 */
+export const GUITAR_CHORDS: Record<NoteKey, string> = {
+  A: "C",
+  S: "Dm",
+  D: "Em",
+  F: "F",
+  J: "G",
+  K: "Am",
+  L: "G7",
+};
+
+export interface InstrumentKeySpec {
+  key: NoteKey;
+  degree: number;
+  /** 手机端键位大字（竖笛为 1–7，吉他为 C–G7）。 */
+  mobileLabel: string;
+  /** 竖笛为唱名 do–ti；吉他不需要额外副标题时为空。 */
+  mobileSubLabel: string | null;
+  /** PC 字母模式下的副标注（竖笛为 1–7，吉他为 C–G7）。 */
+  keyboardSubLabel: string;
+  /** 语音/提示用名称（do–ti 或 C–G7）。 */
+  soundName: string;
+}
+
+const INSTRUMENT_KEY_SPECS: Record<InstrumentId, readonly InstrumentKeySpec[]> = {
+  recorder: NOTE_KEYS.map((item) => ({
+    key: item.key,
+    degree: item.degree,
+    mobileLabel: String(item.degree),
+    mobileSubLabel: item.solfege,
+    keyboardSubLabel: String(item.degree),
+    soundName: item.solfege,
+  })),
+  guitar: NOTE_KEYS.map((item) => ({
+    key: item.key,
+    degree: item.degree,
+    mobileLabel: String(item.degree),
+    mobileSubLabel: GUITAR_CHORDS[item.key],
+    keyboardSubLabel: GUITAR_CHORDS[item.key],
+    soundName: GUITAR_CHORDS[item.key],
+  })),
+};
+
+export function resolveInstrument(instrument?: InstrumentId): InstrumentId {
+  return instrument ?? DEFAULT_INSTRUMENT;
+}
+
+export function getInstrumentKeys(instrument: InstrumentId): readonly InstrumentKeySpec[] {
+  return INSTRUMENT_KEY_SPECS[instrument];
+}
+
+export function getInstrumentKeySpec(instrument: InstrumentId, key: NoteKey): InstrumentKeySpec {
+  return INSTRUMENT_KEY_SPECS[instrument].find((item) => item.key === key)!;
+}
+
+/** 谱面上按键的标注方式：PC 版游戏按键盘字母，手机版游戏点数字或和弦按钮。 */
 export type KeyLabel = "keyboard" | "number";
 
 export interface Song {

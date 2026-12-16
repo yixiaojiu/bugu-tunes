@@ -11,6 +11,21 @@ class PlayerStore(context: Context) {
     val prefs = context.getSharedPreferences(if (debug) "recorder" else "recorder-release", Context.MODE_PRIVATE)
     val catalog = File(dir, "panel.json")
     val songs = linkedMapOf<String, JSONObject>()
+    // 从分类选曲时记下顺序。播放会更新最近记录，不能让它改变上一首、下一首。
+    lateinit var order: List<String>
+    var rate = 1.0
+
+    fun resetSelection() {
+        val current = songs.getValue(prefs.getString("song", null)!!)
+        order = sameInstrument(songs.keys, current)
+        rate = prefs.getInt("bpm", 0).toDouble() / current.getInt("bpm")
+    }
+
+    fun sameInstrument(ids: Collection<String>, current: JSONObject): List<String> {
+        val instrument = current.optString("instrument", "recorder")
+        return ids.filter { songs[it]?.optString("instrument", "recorder") == instrument }
+    }
+
     fun readSongs() {
         val data = JSONArray(catalog.readText())
         songs.clear()
@@ -18,6 +33,7 @@ class PlayerStore(context: Context) {
             val item = data.getJSONObject(i)
             songs[item.getString("id")] = item
         }
+        resetSelection()
     }
 
     fun ids(name: String): List<String> {
@@ -46,6 +62,7 @@ class PlayerStore(context: Context) {
         "bpm" to prefs.getInt("bpm", 0),
         "bar" to prefs.getInt("bar", 0),
         "repeat" to prefs.getBoolean("repeat", false),
+        "sheetLetters" to prefs.getBoolean("sheetLetters", false),
         "language" to prefs.getString("language", "auto"),
         "favorites" to ids("favorites"), "recent" to ids("recent")
     )
