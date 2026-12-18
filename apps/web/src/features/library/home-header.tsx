@@ -6,6 +6,8 @@ import { StarIcon } from "@/components/decorations";
 import { LanguageSelect } from "@/components/language-select";
 import { AccountBar } from "@/features/community/account-bar";
 import { DEFAULT_INSTRUMENT } from "@/features/guide/guides";
+import { GITHUB_REPO_URL } from "@/lib/site";
+
 export function HomeHeader() {
   const { t } = useTranslation();
   return (
@@ -26,6 +28,19 @@ export function HomeHeader() {
           {t("site.my")}
         </Link>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t("site.github")}
+            title={t("site.github")}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/75 p-2 text-xs font-black text-ink/75 ring-1 ring-white transition hover:bg-white hover:text-ink sm:px-3 sm:py-1.5 sm:text-sm"
+          >
+            <svg aria-hidden viewBox="0 0 24 24" className="size-4 fill-current">
+              <path d="M12 1.5C6.2 1.5 1.5 6.2 1.5 12c0 4.64 3.01 8.58 7.18 9.97.53.1.72-.23.72-.51 0-.25-.01-.92-.01-1.8-2.92.63-3.54-1.41-3.54-1.41-.48-1.21-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.07 1.61 1.08 1.61 1.08.94 1.61 2.46 1.14 3.06.87.09-.68.37-1.14.67-1.41-2.33-.26-4.78-1.17-4.78-5.19 0-1.15.41-2.09 1.08-2.82-.11-.27-.47-1.33.1-2.78 0 0 .88-.28 2.89 1.08a10.03 10.03 0 0 1 5.26 0c2-1.36 2.88-1.08 2.88-1.08.57 1.45.21 2.51.1 2.78.67.73 1.08 1.67 1.08 2.82 0 4.03-2.46 4.92-4.8 5.18.38.33.71.97.71 1.95 0 1.41-.01 2.55-.01 2.89 0 .28.19.61.73.51A10.51 10.51 0 0 0 22.5 12C22.5 6.2 17.8 1.5 12 1.5Z" />
+            </svg>
+            <span className="hidden sm:inline">GitHub</span>
+          </a>
           <LanguageSelect />
           <AccountBar />
         </div>
