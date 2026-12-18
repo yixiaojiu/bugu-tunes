@@ -16,6 +16,7 @@ import {
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
+import { queryAdminAnalytics, recordSongsFeedVisit } from "./analytics";
 import {
   buildSongsListCacheKey,
   type EdgeCache,
@@ -196,7 +197,7 @@ export function createApp(options: AppOptions = {}) {
     cors({
       origin: (origin) => origin,
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowHeaders: ["Content-Type", "If-None-Match"],
+      allowHeaders: ["Content-Type", "If-None-Match", "X-Client-Platform", "X-Client-Version"],
       exposeHeaders: ["ETag", "X-Cache", "Expires"],
       credentials: true,
       maxAge: 86_400,
@@ -211,6 +212,7 @@ export function createApp(options: AppOptions = {}) {
     c: Context<{ Bindings: Env }>,
     version: SongsFeedVersion,
   ): Promise<Response> {
+    await runBackground(c, recordSongsFeedVisit(c, version, now()));
     const cache = resolveCache();
     const cacheKey = buildSongsListCacheKey(new URL(c.req.url).origin, version);
     const ifNoneMatch = c.req.header("If-None-Match");
@@ -591,6 +593,27 @@ export function createApp(options: AppOptions = {}) {
 
     await purgeSongsListCache(c);
     return c.json({ deleted: true, song_id: songId });
+  });
+
+  app.get("/api/v1/admin/analytics", async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+
+    const rawDays = c.req.query("days");
+    const parsedDays = rawDays === undefined ? 14 : Number(rawDays);
+    const days = Number.isFinite(parsedDays)
+      ? Math.min(30, Math.max(1, Math.trunc(parsedDays)))
+      : 14;
+
+    try {
+      const report = await queryAdminAnalytics(c.env, { days, fetchImpl });
+      c.header("Cache-Control", "no-store");
+      return c.json(report);
+    } catch {
+      return c.json({ error: messages.analyticsUnavailable[requestLanguage(c)] }, 502);
+    }
   });
 
   return app;

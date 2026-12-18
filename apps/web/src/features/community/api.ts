@@ -1,4 +1,5 @@
 import type {
+  AdminAnalyticsResponse,
   AdminReviewRequest,
   AdminReviewResponse,
   AdminSubmissionItem,
@@ -431,4 +432,10 @@ export async function adminTakedownSong(songId: string): Promise<void> {
   });
   mySongsCache = null;
   invalidateCommunitySongsCache();
+}
+
+export async function adminGetAnalytics(days = 14): Promise<AdminAnalyticsResponse> {
+  return requestJson<AdminAnalyticsResponse>(
+    `/api/v1/admin/analytics?days=${encodeURIComponent(String(days))}`,
+  );
 }

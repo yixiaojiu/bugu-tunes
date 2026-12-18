@@ -121,4 +121,9 @@ export const messages = {
     en: "This submission was edited, withdrawn or reviewed. Refresh the queue.",
     ja: "投稿が変更、取り消し、または審査済みです。一覧を更新してください。",
   },
+  analyticsUnavailable: {
+    "zh-CN": "统计数据查询失败，请稍后重试或检查 Cloudflare 只读 Token 配置",
+    en: "Unable to load analytics. Try again later or verify your Cloudflare read-only token.",
+    ja: "統計データの取得に失敗しました。しばらく待ってから再試行するか、Cloudflareの読み取りトークンを確認してください。",
+  },
 } satisfies Record<string, LocalizedText>;

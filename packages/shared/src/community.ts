@@ -113,6 +113,30 @@ export interface AdminReviewResponse {
   song: CommunitySong | null;
 }
 
+export interface ClientVersionStat {
+  feed_version: "v1" | "v2";
+  client_version: string;
+  uv: number;
+  requests: number;
+}
+
+export interface DailyTrafficStat {
+  /** 北京时间自然日（YYYY-MM-DD）。 */
+  day: string;
+  android_uv: number;
+  android_requests: number;
+  web_uv: number;
+  web_requests: number;
+  android_versions: ClientVersionStat[];
+}
+
+export interface AdminAnalyticsResponse {
+  configured: boolean;
+  days: number;
+  dataset: string;
+  daily: DailyTrafficStat[];
+}
+
 export const AUTH_LIMITS = {
   usernameMin: 2,
   usernameMax: 24,

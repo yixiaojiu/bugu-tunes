@@ -1,5 +1,10 @@
 export interface Env {
   DB: D1Database;
+  ANALYTICS?: AnalyticsEngineDataset;
+  CF_ACCOUNT_ID?: string;
+  CF_ANALYTICS_TOKEN?: string;
+  ANALYTICS_DATASET?: string;
+  ANALYTICS_SALT?: string;
   TURNSTILE_SECRET_KEY?: string;
   FEISHU_APP_ID?: string;
   FEISHU_APP_SECRET?: string;
