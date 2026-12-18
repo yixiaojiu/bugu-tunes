@@ -1,4 +1,5 @@
 import type {
+  AdminBatchApproveResponse,
   AdminReviewResponse,
   AdminSubmissionsResponse,
   AuthMeResponse,
@@ -492,5 +493,124 @@ describe("投稿、审核与并发事务", () => {
     expect((await repo.listSubmissionsForAdmin("rejected"))[0].current_song).toBeNull();
     expect(await repo.takedownByAdmin("song_2", review.now)).toBe(false);
     expect(await repo.listSubmissionsForAdmin("pending")).toHaveLength(99);
+  });
+
+  it("管理员可批量通过当前待审列表并安全跳过失效/不存在的 ID，新到投稿不受影响", async () => {
+    const { app, env } = setup();
+
+    const creator = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "batch_author", password: "password123" }),
+    });
+    const admin = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "batch_admin", password: "password123" }),
+    });
+    await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?")
+      .bind(admin.data.user.id)
+      .run();
+
+    const sub1 = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      "/api/v1/my/songs",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "批量曲目一" } }),
+      },
+      creator.cookie,
+    );
+    const sub2 = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      "/api/v1/my/songs",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "批量曲目二" } }),
+      },
+      creator.cookie,
+    );
+    const sub3 = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      "/api/v1/my/songs",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "新到达未选曲目三" } }),
+      },
+      creator.cookie,
+    );
+
+    // 普通用户无权调用
+    const forbidden = await jsonRequest<{ error: string }>(
+      app,
+      env,
+      "/api/v1/admin/submissions/approve-batch",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ submission_ids: [sub1.data.submission.id] }),
+      },
+      creator.cookie,
+    );
+    expect(forbidden.status).toBe(403);
+
+    // 空列表返回 400
+    const bad = await jsonRequest<{ error: string }>(
+      app,
+      env,
+      "/api/v1/admin/submissions/approve-batch",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ submission_ids: [] }),
+      },
+      admin.cookie,
+    );
+    expect(bad.status).toBe(400);
+
+    // 批量通过 sub1 + sub2 + 一个不存在的 ID；sub3 未包含在请求中应保持 pending
+    const batch = await jsonRequest<AdminBatchApproveResponse>(
+      app,
+      env,
+      "/api/v1/admin/submissions/approve-batch",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          submission_ids: [
+            sub1.data.submission.id,
+            sub2.data.submission.id,
+            sub1.data.submission.id,
+            "sub_missing",
+          ],
+        }),
+      },
+      admin.cookie,
+    );
+    expect(batch.status).toBe(200);
+    expect(batch.data.approved_ids).toEqual([sub1.data.submission.id, sub2.data.submission.id]);
+    expect(batch.data.skipped_ids).toEqual(["sub_missing"]);
+
+    const published = await jsonRequest<PublicSongsResponse>(app, env, "/api/v2/songs");
+    expect(published.data.songs.map((song) => song.title).sort()).toEqual([
+      "批量曲目一",
+      "批量曲目二",
+    ]);
+
+    const remainingPending = await jsonRequest<AdminSubmissionsResponse>(
+      app,
+      env,
+      "/api/v1/admin/submissions?status=pending",
+      {},
+      admin.cookie,
+    );
+    expect(remainingPending.data.submissions).toHaveLength(1);
+    expect(remainingPending.data.submissions[0].id).toBe(sub3.data.submission.id);
   });
 });

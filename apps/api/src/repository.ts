@@ -657,6 +657,28 @@ export class CommunityRepository {
     return { ok: true, submission: rowToSubmission(row), song };
   }
 
+  async approveSubmissionsBatch(params: {
+    submissionIds: string[];
+    now: string;
+  }): Promise<{ approvedIds: string[]; skippedIds: string[] }> {
+    const approvedIds: string[] = [];
+    const skippedIds: string[] = [];
+    for (const submissionId of params.submissionIds) {
+      const result = await this.reviewSubmission({
+        submissionId,
+        decision: "approve",
+        reviewNote: null,
+        now: params.now,
+      });
+      if (result.ok) {
+        approvedIds.push(submissionId);
+      } else {
+        skippedIds.push(submissionId);
+      }
+    }
+    return { approvedIds, skippedIds };
+  }
+
   async takedownByAdmin(songId: string, now: string): Promise<boolean> {
     const [deleted] = await this.db.batch([
       this.db

@@ -66,6 +66,11 @@ export const messages = {
     en: "Specify approve or reject for decision.",
     ja: "decisionには approve または reject を指定してください。",
   },
+  batchIds: {
+    "zh-CN": "submission_ids 需要为 1–100 条待审 ID 列表",
+    en: "submission_ids must be a list of 1–100 submission IDs.",
+    ja: "submission_idsは1〜100件の投稿IDリストで指定してください。",
+  },
   note: {
     "zh-CN": "review_note 需要是字符串",
     en: "review_note must be a string.",

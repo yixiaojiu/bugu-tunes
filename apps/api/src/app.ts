@@ -1,4 +1,5 @@
 import {
+  type AdminBatchApproveRequest,
   type AdminReviewRequest,
   type AuthUser,
   errorMessage,
@@ -576,6 +577,39 @@ export function createApp(options: AppOptions = {}) {
       await purgeSongsListCache(c);
     }
     return c.json({ submission: result.submission, song: result.song });
+  });
+
+  app.post("/api/v1/admin/submissions/approve-batch", async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) {
+      return auth.response;
+    }
+
+    const body = await parseJsonBody<AdminBatchApproveRequest>(c);
+    if (body === null || !Array.isArray(body.submission_ids)) {
+      return c.json({ error: messages.batchIds[requestLanguage(c)] }, 400);
+    }
+    const uniqueIds = [
+      ...new Set(
+        body.submission_ids
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0 && item.length <= 64),
+      ),
+    ];
+    if (uniqueIds.length === 0 || uniqueIds.length > 100) {
+      return c.json({ error: messages.batchIds[requestLanguage(c)] }, 400);
+    }
+
+    const repo = new CommunityRepository(c.env.DB);
+    const { approvedIds, skippedIds } = await repo.approveSubmissionsBatch({
+      submissionIds: uniqueIds,
+      now: now(),
+    });
+    if (approvedIds.length > 0) {
+      await purgeSongsListCache(c);
+    }
+    return c.json({ approved_ids: approvedIds, skipped_ids: skippedIds });
   });
 
   app.delete("/api/v1/admin/songs/:id", async (c) => {

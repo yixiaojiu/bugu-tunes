@@ -113,6 +113,15 @@ export interface AdminReviewResponse {
   song: CommunitySong | null;
 }
 
+export interface AdminBatchApproveRequest {
+  submission_ids: string[];
+}
+
+export interface AdminBatchApproveResponse {
+  approved_ids: string[];
+  skipped_ids: string[];
+}
+
 export interface ClientVersionStat {
   feed_version: "v1" | "v2";
   client_version: string;

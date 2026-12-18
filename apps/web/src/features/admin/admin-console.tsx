@@ -11,7 +11,9 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Dialog } from "@/components/dialog";
 import {
+  adminBatchApproveSubmissions,
   adminListSubmissions,
   adminReviewSubmission,
   adminTakedownSong,
@@ -53,6 +55,9 @@ export function AdminConsole() {
   const [error, setError] = useState<string | null>(null);
   const [noteById, setNoteById] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchNotice, setBatchNotice] = useState<string | null>(null);
+  const confirmBatchRef = useRef<HTMLDialogElement>(null);
 
   const listRequest = useRef(0);
   const loadList = useCallback(async (status: SubmissionStatus | "all") => {
@@ -236,6 +241,7 @@ export function AdminConsole() {
   async function handleTakedown(songId: string) {
     setBusyId(songId);
     setError(null);
+    setBatchNotice(null);
     try {
       await adminTakedownSong(songId);
       if (
@@ -256,6 +262,42 @@ export function AdminConsole() {
     }
   }
 
+  async function handleApproveAll() {
+    const ids = submissions.filter((item) => item.status === "pending").map((item) => item.id);
+    if (ids.length === 0) return;
+    confirmBatchRef.current?.close();
+    setBatchBusy(true);
+    setError(null);
+    setBatchNotice(null);
+    try {
+      const { approved_ids, skipped_ids } = await adminBatchApproveSubmissions(ids);
+      setNoteById((prev) => {
+        const next = { ...prev };
+        for (const id of approved_ids) {
+          delete next[id];
+        }
+        return next;
+      });
+      await loadList(statusFilter);
+      setBatchNotice(
+        skipped_ids.length > 0
+          ? t("admin.approveAllPartial", {
+              approved: approved_ids.length,
+              skipped: skipped_ids.length,
+            })
+          : t("admin.approveAllDone", { count: approved_ids.length }),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  const pendingItems =
+    statusFilter === "pending" ? submissions.filter((item) => item.status === "pending") : [];
+  const actionDisabled = busyId !== null || batchBusy;
+
   return (
     <main className="mx-auto max-w-4xl px-4 pb-12">
       {pageTitle}
@@ -273,8 +315,11 @@ export function AdminConsole() {
           </span>
           <button
             type="button"
-            disabled={loading || busyId !== null}
-            onClick={() => void loadList(statusFilter)}
+            disabled={loading || actionDisabled}
+            onClick={() => {
+              setBatchNotice(null);
+              void loadList(statusFilter);
+            }}
             className="rounded-full bg-white px-3 py-1.5 text-xs font-black text-ink/75 ring-1 ring-[#e8d2c3] hover:bg-cream"
           >
             {t("admin.refresh")}
@@ -296,13 +341,16 @@ export function AdminConsole() {
         </p>
       </header>
 
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         {FILTER_TABS.map((tab) => (
           <button
             key={tab.value}
             type="button"
-            disabled={busyId !== null}
-            onClick={() => setStatusFilter(tab.value)}
+            disabled={actionDisabled}
+            onClick={() => {
+              setBatchNotice(null);
+              setStatusFilter(tab.value);
+            }}
             className={`rounded-full px-4 py-1.5 text-sm font-black transition ${
               statusFilter === tab.value
                 ? "bg-peach text-white shadow-[0_3px_0_#e07f4a]"
@@ -312,7 +360,25 @@ export function AdminConsole() {
             {tab.label}
           </button>
         ))}
+        {statusFilter === "pending" && pendingItems.length > 0 && (
+          <button
+            type="button"
+            disabled={loading || actionDisabled}
+            onClick={() => confirmBatchRef.current?.showModal()}
+            className="ml-auto rounded-full bg-[#38a169] px-4 py-1.5 text-sm font-black text-white shadow-[0_3px_0_#27794d] transition hover:brightness-105 disabled:opacity-50"
+          >
+            {batchBusy
+              ? t("admin.approveAllBusy")
+              : t("admin.approveAll", { count: pendingItems.length })}
+          </button>
+        )}
       </div>
+
+      {batchNotice !== null && (
+        <p className="mb-4 rounded-2xl bg-[#e6f7ee] px-4 py-2.5 text-sm font-bold text-[#27794d]">
+          {batchNotice}
+        </p>
+      )}
 
       {error !== null && (
         <p className="mb-4 rounded-2xl bg-[#ffe7ef] px-4 py-2.5 text-sm font-bold text-[#c0446b]">
@@ -334,7 +400,7 @@ export function AdminConsole() {
               item={item}
               note={noteById[item.id] ?? ""}
               onNoteChange={(value) => setNoteById((prev) => ({ ...prev, [item.id]: value }))}
-              busy={busyId === item.id || busyId === item.song_id}
+              busy={batchBusy || busyId === item.id || busyId === item.song_id}
               onApprove={() => void handleReview(item.id, "approve")}
               onReject={() => void handleReview(item.id, "reject")}
               onTakedown={() => void handleTakedown(item.song_id)}
@@ -342,6 +408,30 @@ export function AdminConsole() {
           ))}
         </div>
       )}
+
+      <Dialog ref={confirmBatchRef}>
+        <h2 className="text-lg font-black">{t("admin.approveAllConfirmTitle")}</h2>
+        <p className="mt-2 text-sm font-semibold text-ink/70">
+          {t("admin.approveAllConfirmBody", { count: pendingItems.length })}
+        </p>
+        <div className="mt-5 flex items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => confirmBatchRef.current?.close()}
+            className="rounded-full bg-white px-4 py-2 text-xs font-black text-ink/70 ring-1 ring-[#e8d2c3] hover:bg-cream"
+          >
+            {t("common.cancel")}
+          </button>
+          <button
+            type="button"
+            disabled={batchBusy}
+            onClick={() => void handleApproveAll()}
+            className="rounded-full bg-[#38a169] px-5 py-2 text-xs font-black text-white shadow-[0_3px_0_#27794d] transition hover:brightness-105 disabled:opacity-50"
+          >
+            {t("admin.approveAllConfirmAction", { count: pendingItems.length })}
+          </button>
+        </div>
+      </Dialog>
 
       <AdminAnalyticsPanel />
     </main>

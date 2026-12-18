@@ -1,5 +1,6 @@
 import type {
   AdminAnalyticsResponse,
+  AdminBatchApproveResponse,
   AdminReviewRequest,
   AdminReviewResponse,
   AdminSubmissionItem,
@@ -432,6 +433,24 @@ export async function adminTakedownSong(songId: string): Promise<void> {
   });
   mySongsCache = null;
   invalidateCommunitySongsCache();
+}
+
+export async function adminBatchApproveSubmissions(
+  submissionIds: string[],
+): Promise<AdminBatchApproveResponse> {
+  const result = await requestJson<AdminBatchApproveResponse>(
+    "/api/v1/admin/submissions/approve-batch",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ submission_ids: submissionIds }),
+    },
+  );
+  if (result.approved_ids.length > 0) {
+    mySongsCache = null;
+    invalidateCommunitySongsCache();
+  }
+  return result;
 }
 
 export async function adminGetAnalytics(days = 14): Promise<AdminAnalyticsResponse> {
