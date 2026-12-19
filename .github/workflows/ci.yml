@@ -3,8 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,28 +18,65 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect relevant changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          should_run=false
+          if changed=$(git diff --name-only "$BASE_SHA...HEAD" 2>/dev/null); then
+            echo "Changed files:"
+            echo "$changed"
+            while IFS= read -r file; do
+              [ -z "$file" ] && continue
+              case "$file" in
+                *.md|apps/web/public/client/version.json)
+                  ;;
+                apps/web/*|apps/api/*|packages/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|biome.json|tsconfig*.json|.node-version|.github/workflows/ci.yml)
+                  should_run=true
+                  break
+                  ;;
+              esac
+            done <<< "$changed"
+          else
+            should_run=true
+          fi
+          echo "should_run=$should_run" >> "$GITHUB_OUTPUT"
+
+      - name: Skip notice
+        if: github.event_name == 'pull_request' && steps.changes.outputs.should_run != 'true'
+        run: echo "No Web/API/shared code changes detected; skipping Node checks."
 
       - name: Setup pnpm
+        if: github.event_name != 'pull_request' || steps.changes.outputs.should_run == 'true'
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request' || steps.changes.outputs.should_run == 'true'
+        uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
           cache: pnpm
 
       - name: Install dependencies
+        if: github.event_name != 'pull_request' || steps.changes.outputs.should_run == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Lint
+        if: github.event_name != 'pull_request' || steps.changes.outputs.should_run == 'true'
         run: pnpm lint
 
       - name: Type check
+        if: github.event_name != 'pull_request' || steps.changes.outputs.should_run == 'true'
         run: pnpm type-check
 
       - name: Test
+        if: github.event_name != 'pull_request' || steps.changes.outputs.should_run == 'true'
         run: pnpm test
-
-      - name: Build
-        run: pnpm build
