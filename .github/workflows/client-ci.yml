@@ -2,10 +2,24 @@ name: Client CI
 
 on:
   workflow_call:
+    inputs:
+      platform:
+        type: string
+        required: false
+        default: all
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform to check
+        type: choice
+        options:
+          - all
+          - android
+          - windows
+        default: all
 
 concurrency:
-  group: client-ci-${{ github.ref }}
+  group: client-ci-${{ inputs.platform || 'all' }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
@@ -13,6 +27,7 @@ permissions:
 
 jobs:
   android:
+    if: ${{ (inputs.platform || 'all') == 'all' || inputs.platform == 'android' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -64,6 +79,55 @@ jobs:
           path: |
             apps/client/build/app/outputs/apk/release/app-release-unsigned.apk
             apps/client/build/app/outputs/apk/release/output-metadata.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  windows:
+    if: ${{ (inputs.platform || 'all') == 'all' || inputs.platform == 'windows' }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: node --test apps/client/test/release.test.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @bugu-tunes/web assets:android
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - name: Check Flutter client
+        working-directory: apps/client
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - name: Build Windows x64 release
+        working-directory: apps/client
+        run: flutter build windows --release --no-pub
+      - name: Run Windows native C++ tests
+        working-directory: apps/client
+        run: .\build\windows\x64\runner\Release\bugu_windows_tests.exe
+      - name: Package portable Windows ZIP
+        if: github.ref_type == 'tag'
+        run: node apps/client/windows/package-release.mjs
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: windows-release
+          path: |
+            output/windows/bugu-tunes-*-windows-x64.zip
+            output/windows/version.draft.json
           if-no-files-found: error
           retention-days: 1
           compression-level: 0

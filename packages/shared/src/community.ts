@@ -122,8 +122,12 @@ export interface AdminBatchApproveResponse {
   skipped_ids: string[];
 }
 
+export type ClientPlatform = "android" | "windows" | "web";
+
+export type AnalyticsFeedVersion = "v1" | "v2" | "builtin-v2";
+
 export interface ClientVersionStat {
-  feed_version: "v1" | "v2";
+  feed_version: AnalyticsFeedVersion;
   client_version: string;
   uv: number;
   requests: number;
@@ -134,9 +138,12 @@ export interface DailyTrafficStat {
   day: string;
   android_uv: number;
   android_requests: number;
+  windows_uv: number;
+  windows_requests: number;
   web_uv: number;
   web_requests: number;
   android_versions: ClientVersionStat[];
+  windows_versions: ClientVersionStat[];
 }
 
 export interface AdminAnalyticsResponse {

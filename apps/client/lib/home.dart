@@ -44,74 +44,215 @@ extension _Home on _RecorderPageState {
       Icons.edit_note_rounded,
       Icons.person_rounded,
     ];
+    final width = MediaQuery.sizeOf(context).width;
+    final desktopNav = isDesktopPlatform && width >= 740;
     return Backdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: SafeArea(
           bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: IndexedStack(
-                index: section,
-                sizing: StackFit.expand,
+          child: Column(
+            children: [
+              if (desktopNav) ...[
+                const BuntingBar(),
+                _desktopHeader(titles, icons),
+              ],
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: desktopNav ? 1080 : 720,
+                    ),
+                    child: IndexedStack(
+                      index: section,
+                      sizing: StackFit.expand,
+                      children: [
+                        libraryPage(),
+                        performancePage(),
+                        creationPage(),
+                        profilePage(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: desktopNav
+            ? null
+            : DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: Color(0xf5fffaf6),
+                  border: Border(top: BorderSide(color: Colors.white)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    height: 60,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < titles.length; i++)
+                          Expanded(
+                            child: Semantics(
+                              selected: section == i,
+                              button: true,
+                              child: InkResponse(
+                                onTap: () {
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                  change(() => section = i);
+                                  if (i == 1 && isWindowsPlatform) {
+                                    unawaited(winAction('winStatus'));
+                                  }
+                                },
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Badge(
+                                      isLabelVisible: i == 3 && unreadUpdate,
+                                      child: Icon(
+                                        icons[i],
+                                        size: 26,
+                                        color: section == i
+                                            ? peachDeep
+                                            : const Color(0xffb6a6b9),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        titles[i],
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: section == i
+                                              ? FontWeight.w900
+                                              : FontWeight.w700,
+                                          color: section == i ? ink : softInk,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+
+  /// 与网站顶部导航风格一致的桌面端头部栏（不含管理员入口）。
+  Widget _desktopHeader(List<String> titles, List<IconData> icons) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1080),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
+        child: Row(
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => change(() => section = 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  libraryPage(),
-                  performancePage(),
-                  creationPage(),
-                  profilePage(),
+                  Transform.rotate(
+                    angle: -.08,
+                    child: Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(15),
+                        color: Colors.white,
+                        boxShadow: const [
+                          BoxShadow(color: keyShadow, offset: Offset(0, 3)),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.asset(
+                          'assets/yuno.webp',
+                          width: 38,
+                          height: 38,
+                          excludeFromSemantics: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    appName(context),
+                    style: const TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -.4,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.star_rounded, color: sunny, size: 18),
                 ],
               ),
             ),
-          ),
-        ),
-        bottomNavigationBar: DecoratedBox(
-          decoration: const BoxDecoration(
-            color: Color(0xf5fffaf6),
-            border: Border(top: BorderSide(color: Colors.white)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: SizedBox(
-              height: 60,
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: ShapeDecoration(
+                color: const Color(0xa6ffffff),
+                shape: const StadiumBorder(
+                  side: BorderSide(color: Colors.white),
+                ),
+                shadows: const [
+                  BoxShadow(color: Color(0x14694465), offset: Offset(0, 3)),
+                ],
+              ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   for (var i = 0; i < titles.length; i++)
-                    Expanded(
-                      child: Semantics(
-                        selected: section == i,
-                        button: true,
-                        child: InkResponse(
-                          onTap: () {
-                            FocusManager.instance.primaryFocus?.unfocus();
-                            change(() => section = i);
-                          },
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                    Semantics(
+                      selected: section == i,
+                      button: true,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(24),
+                        onTap: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          change(() => section = i);
+                          if (i == 1 && isWindowsPlatform) {
+                            unawaited(winAction('winStatus'));
+                          }
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 140),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 7,
+                          ),
+                          decoration: ShapeDecoration(
+                            color: section == i ? ink : Colors.transparent,
+                            shape: const StadiumBorder(),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Badge(
                                 isLabelVisible: i == 3 && unreadUpdate,
                                 child: Icon(
                                   icons[i],
-                                  size: 26,
-                                  color: section == i
-                                      ? peachDeep
-                                      : const Color(0xffb6a6b9),
+                                  size: 17,
+                                  color: section == i ? Colors.white : ink,
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  titles[i],
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: section == i
-                                        ? FontWeight.w900
-                                        : FontWeight.w700,
-                                    color: section == i ? ink : softInk,
-                                  ),
+                              const SizedBox(width: 6),
+                              Text(
+                                titles[i],
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: section == i ? Colors.white : ink,
                                 ),
                               ),
                             ],
@@ -121,6 +262,252 @@ extension _Home on _RecorderPageState {
                     ),
                 ],
               ),
+            ),
+            const Spacer(),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (updateAvailable) ...[
+                  Material(
+                    color: const Color(0xfffff0c8),
+                    shape: const StadiumBorder(
+                      side: BorderSide(color: Colors.white),
+                    ),
+                    child: InkWell(
+                      customBorder: const StadiumBorder(),
+                      onTap: showRelease,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.system_update_rounded,
+                              size: 16,
+                              color: peachDeep,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'v${catalog.release!.version}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: peachDeep,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Material(
+                  color: const Color(0xbfffffff),
+                  shape: const StadiumBorder(
+                    side: BorderSide(color: Colors.white),
+                  ),
+                  child: InkWell(
+                    customBorder: const StadiumBorder(),
+                    onTap: instrumentGuide,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.menu_book_rounded,
+                            size: 16,
+                            color: orange,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            t('弹奏指南', 'Guide', 'ガイド'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: t('刷新曲库', 'Refresh songs', '曲一覧を更新'),
+                  onPressed: syncing ? null : () => sync(manual: true),
+                  icon: syncing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 20),
+                ),
+                IconButton(
+                  tooltip: t('设置', 'Settings', '設定'),
+                  onPressed: settings,
+                  icon: Badge(
+                    isLabelVisible: unreadUpdate,
+                    child: const Icon(Icons.settings_outlined, size: 20),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  /// 与网站 SongCard 一致的马卡龙配色卡片（用于桌面端多列曲库网格）。
+  Widget songCard(
+    Song s, {
+    required int index,
+    bool isNew = false,
+    VoidCallback? tap,
+  }) {
+    final saved = ids('favorites').contains(s.id);
+    final tint = webCardTints[index % webCardTints.length];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tint,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white, width: 1.2),
+        boxShadow: const [
+          BoxShadow(color: Color(0x16624f68), offset: Offset(0, 3)),
+        ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: tap ?? () => detail(s),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          instrumentBadge(
+                            s.instrument,
+                            instrumentName(s.instrument),
+                          ),
+                          if (isNew)
+                            pill(
+                              t('最新', 'New', '新着'),
+                              color: const Color(0xffffddc7),
+                            ),
+                          if (s.owner.isNotEmpty)
+                            pill(
+                              t('玩家投稿', 'Community', '投稿曲'),
+                              color: const Color(0xffdff5e8),
+                            ),
+                          if (s.local)
+                            pill(
+                              t('本机谱面', 'Local', '端末'),
+                              color: lilac.withValues(alpha: .3),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Material(
+                      color: const Color(0xccffffff),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => action('favorite', s.id),
+                        child: Padding(
+                          padding: const EdgeInsets.all(7),
+                          child: Icon(
+                            saved
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_outline_rounded,
+                            color: saved ? danger : const Color(0xffc3b3c5),
+                            size: 18,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  s.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    height: 1.25,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                if (s.subtitle.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      s.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: softInk,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                const Spacer(),
+                if (s.tags.isNotEmpty) ...[
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    children: [
+                      for (final tagName in s.tags.take(3))
+                        pill(tagName, color: const Color(0xccffffff)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    if (s.difficulty != null) ...[
+                      stars(s.difficulty!, size: 15),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        [
+                          if ((s.owner.isNotEmpty || s.local) &&
+                              s.author.isNotEmpty)
+                            s.author,
+                          '${s.bpm} BPM',
+                          s.duration,
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: softInk,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),

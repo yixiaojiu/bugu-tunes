@@ -58,7 +58,7 @@ class _EditorState extends State<_Editor> {
     error = null;
   });
   void insert(String key) {
-    FocusManager.instance.primaryFocus?.unfocus();
+    if (!isDesktopPlatform) FocusManager.instance.primaryFocus?.unfocus();
     final text = sheet.text, sel = sheet.selection;
     var start = sel.isValid ? sel.start : text.length;
     final end = sel.isValid ? sel.end : start;
@@ -612,40 +612,47 @@ class _EditorState extends State<_Editor> {
             ),
           ),
           bottomNavigationBar: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        error!,
-                        style: const TextStyle(
-                          color: orange,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  Row(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: Chunky(
-                          icon: Icons.save_alt_rounded,
-                          label: t('保存到本机', 'Save locally', '端末に保存'),
-                          onPressed: busy ? null : () => finish('save'),
+                      if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            error!,
+                            style: const TextStyle(
+                              color: orange,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      TextButton.icon(
-                        icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                        onPressed: busy ? null : () => finish('submit'),
-                        label: Text(t('提交审核', 'Submit', '投稿')),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Chunky(
+                              icon: Icons.save_alt_rounded,
+                              label: t('保存到本机', 'Save locally', '端末に保存'),
+                              onPressed: busy ? null : () => finish('save'),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          TextButton.icon(
+                            icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                            onPressed: busy ? null : () => finish('submit'),
+                            label: Text(t('提交审核', 'Submit', '投稿')),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

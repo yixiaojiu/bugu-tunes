@@ -1,5 +1,7 @@
 part of '../main.dart';
 
+enum PlayerMode { preview, wait, rhythm, sheet }
+
 class _SongPage extends StatefulWidget {
   const _SongPage({required this.home, required this.song});
   final _RecorderPageState home;
@@ -9,7 +11,8 @@ class _SongPage extends StatefulWidget {
 }
 
 class _SongPageState extends State<_SongPage> {
-  bool readOnly = false;
+  PlayerMode mode = PlayerMode.preview;
+  bool get readOnly => mode == PlayerMode.sheet;
   bool fullscreen = false;
   _RecorderPageState get home => widget.home;
   Song get song => widget.song;
@@ -30,18 +33,22 @@ class _SongPageState extends State<_SongPage> {
     ModalRoute.of(context)!.addLocalHistoryEntry(
       LocalHistoryEntry(
         onRemove: () {
-          SystemChrome.setPreferredOrientations([]);
-          SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+          if (!isDesktopPlatform) {
+            SystemChrome.setPreferredOrientations([]);
+            SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+          }
           if (mounted) setState(() => fullscreen = false);
         },
       ),
     );
     setState(() => fullscreen = true);
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (!isDesktopPlatform) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
   }
 
   void info() {
@@ -98,14 +105,47 @@ class _SongPageState extends State<_SongPage> {
     final notation = _notationSwitch(home, (_) {
       if (mounted) setState(() {});
     });
-    final modes = _SheetSwitch(
-      labels: [t('试听', 'Listen', '試聴'), t('看谱', 'Sheet', '楽譜')],
-      second: readOnly,
-      onChanged: (next) {
-        home.audio.stop();
-        setState(() => readOnly = next);
-      },
-    );
+    final modes = isDesktopPlatform
+        ? _DesktopModeSwitch(
+            mode: mode,
+            items: [
+              (
+                PlayerMode.preview,
+                t('试听', 'Listen', '試聴'),
+                t('先听一遍，键位会跟着亮', 'Listen & watch keys', '音に合わせて光る'),
+              ),
+              (
+                PlayerMode.wait,
+                t('跟弹', 'Play along', '演奏'),
+                t('按对了才往下走', 'Waits for your key', '正しいキーまで待機'),
+              ),
+              (
+                PlayerMode.rhythm,
+                t('节奏', 'Rhythm', 'リズム'),
+                t('跟着节拍弹测准度', 'Play to the beat', '拍に合わせて判定'),
+              ),
+              (
+                PlayerMode.sheet,
+                t('看谱', 'Sheet', '楽譜'),
+                t('紧凑排版适合看谱', 'Compact score view', '見やすく一覧表示'),
+              ),
+            ],
+            onChanged: (next) {
+              if (next == mode) return;
+              home.audio.stop();
+              setState(() => mode = next);
+            },
+          )
+        : _SheetSwitch(
+            labels: [t('试听', 'Listen', '試聴'), t('看谱', 'Sheet', '楽譜')],
+            second: readOnly,
+            onChanged: (next) {
+              home.audio.stop();
+              setState(
+                () => mode = next ? PlayerMode.sheet : PlayerMode.preview,
+              );
+            },
+          );
     final meta = [
       home.instrumentName(song.instrument),
       '${song.bpm} BPM',
@@ -117,8 +157,16 @@ class _SongPageState extends State<_SongPage> {
       if (song.owner.isNotEmpty || song.local)
         if (song.author.isNotEmpty) song.author,
     ].join(' · ');
-    return Backdrop(
-      child: Scaffold(
+    return CallbackShortcuts(
+      bindings: isDesktopPlatform
+          ? {
+              const SingleActivator(LogicalKeyboardKey.escape): () {
+                if (Navigator.canPop(context)) Navigator.maybePop(context);
+              },
+            }
+          : const {},
+      child: Backdrop(
+        child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           toolbarHeight: fullscreen
@@ -163,14 +211,25 @@ class _SongPageState extends State<_SongPage> {
                   PopupMenuButton<String>(
                     tooltip: t('更多', 'More', 'その他'),
                     icon: const Icon(Icons.more_horiz_rounded),
-                    onSelected: (value) => value == 'info'
-                        ? info()
-                        : controls.invokeMethod<void>(
-                            'share',
-                            song.local
-                                ? jsonEncode(song.payload)
-                                : '$site/song?id=${song.id}',
-                          ),
+                    onSelected: (value) async {
+                      if (value == 'info') {
+                        info();
+                        return;
+                      }
+                      await controls.invokeMethod<void>(
+                        'share',
+                        song.local
+                            ? jsonEncode(song.payload)
+                            : '$site/song?id=${song.id}',
+                      );
+                      if (isWindowsPlatform && mounted) {
+                        home.notice(
+                          song.local
+                              ? t('已复制谱面 JSON', 'Score JSON copied', '楽譜 JSON をコピーしました')
+                              : t('已复制分享链接', 'Share link copied', '共有リンクをコピーしました'),
+                        );
+                      }
+                    },
                     itemBuilder: (_) => [
                       PopupMenuItem(
                         value: 'info',
@@ -253,23 +312,22 @@ class _SongPageState extends State<_SongPage> {
                           notation,
                           if (readOnly)
                             IconButton(
-                              tooltip: t(
-                                '横屏看谱',
-                                'Fullscreen sheet',
-                                '横画面で楽譜を表示',
-                              ),
+                              tooltip: isDesktopPlatform
+                                  ? t('专注看谱', 'Focus sheet', '集中表示')
+                                  : t('横屏看谱', 'Fullscreen sheet', '横画面で楽譜を表示'),
                               onPressed: enterFullscreen,
                               icon: const Icon(Icons.fullscreen_rounded),
                             ),
                         ],
                       ),
-                    Expanded(child: _Preview(home, song, readOnly: readOnly)),
+                    Expanded(child: _Preview(home, song, mode: mode)),
                   ],
                 ),
               ),
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -291,6 +349,89 @@ Widget _notationSwitch(_RecorderPageState home, ValueChanged<bool> changed) {
       },
     ),
   );
+}
+
+/// 桌面端 4 模式切换条（试听 / 跟弹 / 节奏 / 看谱），风格与网站 SongPlayer 一致。
+class _DesktopModeSwitch extends StatelessWidget {
+  const _DesktopModeSwitch({
+    required this.mode,
+    required this.items,
+    required this.onChanged,
+  });
+  final PlayerMode mode;
+  final List<(PlayerMode, String, String)> items;
+  final ValueChanged<PlayerMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final showHint = MediaQuery.sizeOf(context).width >= 760;
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: const Color(0x8cffffff),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: Colors.white),
+      ),
+      child: Row(
+        children: [
+          for (final (value, label, hint) in items)
+            Expanded(
+              child: Semantics(
+                selected: mode == value,
+                button: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onChanged(value),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: showHint ? 7 : 9,
+                    ),
+                    margin: EdgeInsets.only(bottom: mode == value ? 3 : 0),
+                    decoration: BoxDecoration(
+                      color: mode == value ? Colors.white : Colors.transparent,
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: mode == value
+                          ? const [
+                              BoxShadow(color: keyShadow, offset: Offset(0, 3)),
+                            ]
+                          : null,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: mode == value ? ink : softInk,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 15,
+                          ),
+                        ),
+                        if (showHint)
+                          Text(
+                            hint,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: softInk.withValues(alpha: .85),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 两段式切换：选中的一侧是带硬阴影的白色胶囊。

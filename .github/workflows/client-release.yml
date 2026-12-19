@@ -32,9 +32,19 @@ jobs:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.platforms), 'android')
     uses: ./.github/workflows/client-ci.yml
+    with:
+      platform: android
 
-  draft:
-    needs: android
+  windows:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'windows')
+    uses: ./.github/workflows/client-ci.yml
+    with:
+      platform: windows
+
+  draft-android:
+    needs: [plan, android]
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'android')
     runs-on: ubuntu-latest
     environment: android-release
     permissions:
@@ -82,3 +92,51 @@ jobs:
           gh release create "$GITHUB_REF_NAME" output/android/*.apk \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "$GITHUB_REF_NAME" --generate-notes
+
+  draft-windows:
+    needs: [plan, windows, draft-android]
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.windows.result == 'success' && (!contains(fromJSON(needs.plan.outputs.platforms), 'android') || needs.draft-android.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-release
+          path: output/windows
+      - name: Verify Windows archive against draft metadata
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { fileInfo } from "./apps/client/scripts/release.mjs";
+            const draft = JSON.parse(readFileSync("output/windows/version.draft.json", "utf8"));
+            const file = fileInfo(`output/windows/${draft.filename}`);
+            if (draft.sha256 !== file.sha256 || draft.size !== file.size) {
+              throw new Error("Windows archive does not match version.draft.json");
+            }
+          '
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-metadata
+          path: output/windows/version.draft.json
+          if-no-files-found: error
+      - name: Publish Windows ZIP to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_CREATED: ${{ needs.draft-android.result == 'success' }}
+        run: |
+          set -eu
+          if [ "$DRAFT_CREATED" = "true" ]; then
+            gh release upload "$GITHUB_REF_NAME" output/windows/*.zip \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" output/windows/*.zip \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "$GITHUB_REF_NAME" --generate-notes
+          fi

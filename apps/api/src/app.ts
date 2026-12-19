@@ -18,6 +18,7 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { queryAdminAnalytics, recordSongsFeedVisit } from "./analytics";
+import { builtInSongs as defaultBuiltInSongs } from "./builtin-songs";
 import {
   buildSongsListCacheKey,
   type EdgeCache,
@@ -90,12 +91,15 @@ export interface AppOptions {
   now?: () => string;
   /** 注入边缘缓存实现；默认在 Workers/Pages 运行时自动使用 caches.default。 */
   cache?: EdgeCache | null;
+  /** 注入内置曲库列表（默认复用网站内置曲库，供测试覆写）。 */
+  builtInSongs?: readonly unknown[];
 }
 
 export function createApp(options: AppOptions = {}) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? (() => new Date().toISOString());
   const resolveCache = () => (options.cache !== undefined ? options.cache : getDefaultEdgeCache());
+  const builtInSongs = options.builtInSongs ?? defaultBuiltInSongs;
   const app = new Hono<{ Bindings: Env }>();
 
   async function purgeSongsListCache(c: Context<{ Bindings: Env }>): Promise<void> {
@@ -224,9 +228,12 @@ export function createApp(options: AppOptions = {}) {
       response = new Response(cached.body, cached);
       response.headers.set("X-Cache", "HIT");
     } else {
-      const songs = await new CommunityRepository(c.env.DB).listPublishedSongs(
-        version === "v1" ? { instrument: "recorder" } : undefined,
-      );
+      const songs =
+        version === "builtin-v2"
+          ? builtInSongs
+          : await new CommunityRepository(c.env.DB).listPublishedSongs(
+              version === "v1" ? { instrument: "recorder" } : undefined,
+            );
       const generatedAt = now();
       // 仅对曲库内容算哈希，生成时间变化时仍可复用 ETag。
       const etag = `"${(await sha256Hex(JSON.stringify(songs))).slice(0, 16)}"`;
@@ -253,6 +260,8 @@ export function createApp(options: AppOptions = {}) {
 
   app.get("/api/v1/songs", (c) => handlePublicSongsList(c, "v1"));
   app.get("/api/v2/songs", (c) => handlePublicSongsList(c, "v2"));
+  // 客户端内置曲库专用读接口：走 Worker 边缘缓存并搭便车记录多端埋点统计（0 D1 读取）。
+  app.get("/api/v2/builtin-songs", (c) => handlePublicSongsList(c, "builtin-v2"));
 
   // --- 创作者与管理员统一登录认证 ---
 

@@ -1,5 +1,8 @@
 part of '../main.dart';
 
+/// 练习模式下的音格标记：跟弹已弹过为 done，节奏模式为判定结果。
+enum NoteMark { done, perfect, good, miss }
+
 class _Bar extends StatelessWidget {
   const _Bar({
     required this.beats,
@@ -10,6 +13,7 @@ class _Bar extends StatelessWidget {
     required this.activeNote,
     required this.compact,
     required this.onTap,
+    this.marks,
   });
 
   final List<List<SheetStep>> beats;
@@ -18,6 +22,7 @@ class _Bar extends StatelessWidget {
   final Instrument instrument;
   final int? activeNote;
   final VoidCallback? onTap;
+  final Map<int, NoteMark>? marks;
 
   @override
   Widget build(BuildContext context) {
@@ -93,22 +98,56 @@ class _Bar extends StatelessWidget {
     );
   }
 
-  /// 音格按音高染上对应颜色，正在发声的格子填满颜色。
+  /// 音格按音高染上对应颜色，正在发声的格子填满颜色；练习模式下按标记着色。
   Widget cell(SheetStep step) {
     final active = activeNote != null && step.noteIndex == activeNote;
+    final mark = step.noteIndex == null ? null : marks?[step.noteIndex!];
     final symbol = step.symbol;
     final key = noteLetters.indexOf(symbol);
     final color = key < 0 ? peach : noteColors[key];
+
+    Color bg;
+    Color textColor;
+    Color subColor;
+    if (active) {
+      bg = key < 0 ? color.withValues(alpha: .35) : color;
+      textColor = Colors.white;
+      subColor = Colors.white;
+    } else if (mark != null) {
+      (bg, textColor, subColor) = switch (mark) {
+        NoteMark.done => (
+          const Color(0x66ffffff),
+          ink.withValues(alpha: .32),
+          ink.withValues(alpha: .26),
+        ),
+        NoteMark.perfect => (
+          sunny.withValues(alpha: .70),
+          ink,
+          ink.withValues(alpha: .65),
+        ),
+        NoteMark.good => (
+          mint.withValues(alpha: .55),
+          ink,
+          ink.withValues(alpha: .65),
+        ),
+        NoteMark.miss => (
+          const Color(0xfff6d6de),
+          ink.withValues(alpha: .38),
+          ink.withValues(alpha: .30),
+        ),
+      };
+    } else {
+      bg = key < 0 ? const Color(0x66fff8ef) : color.withValues(alpha: .16);
+      textColor = ink;
+      subColor = Color.lerp(color, ink, .45)!;
+    }
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 90),
       height: compact ? 38 : 54,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: active
-            ? (key < 0 ? color.withValues(alpha: .35) : color)
-            : key < 0
-            ? const Color(0x66fff8ef)
-            : color.withValues(alpha: .16),
+        color: bg,
         borderRadius: BorderRadius.circular(compact ? 8 : 12),
       ),
       child: switch (symbol) {
@@ -141,7 +180,7 @@ class _Bar extends StatelessWidget {
                   fontSize: compact ? 15 : 20,
                   height: 1.05,
                   fontWeight: FontWeight.w900,
-                  color: active ? Colors.white : ink,
+                  color: textColor,
                 ),
               ),
               if (!compact || instrument == Instrument.guitar)
@@ -152,7 +191,7 @@ class _Bar extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 10,
                     height: 1.2,
-                    color: active ? Colors.white : Color.lerp(color, ink, .45),
+                    color: subColor,
                     fontWeight: FontWeight.w800,
                   ),
                 ),

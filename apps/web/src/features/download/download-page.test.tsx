@@ -31,12 +31,15 @@ it("按清单顺序直接展示全部下载源和对应的提取码，每个链�
   };
   const html = renderToStaticMarkup(
     <I18nextProvider i18n={i18n}>
-      <DownloadPage android={android} />
+      <DownloadPage android={android} windows={null} />
     </I18nextProvider>,
   );
-  expect(html).not.toContain("即将发布");
   expect(html).toContain("v1.2.3 · 1.5 MB");
   expect(html).toContain("下载 APK");
+  expect(html).toContain("Windows 怎么打开");
+  expect(html).toContain("bugu_tunes.exe");
+  expect(html).toContain("user_data/");
+  expect(html).toContain("仍要运行");
   const links = html.split("<details")[0].match(/<a href="https:[^>]*>.*?<\/a>/g);
   expect(links).toHaveLength(android.sources.length);
   android.sources.forEach(({ name, url }, index) => {
@@ -48,4 +51,26 @@ it("按清单顺序直接展示全部下载源和对应的提取码，每个链�
   expect(html).toMatch(/网盘.*<\/a>.*提取码.*1234/);
   expect(html).toContain(android.notes);
   expect(html).toContain(android.sha256);
+});
+
+it("Windows 发布后展示版本号、压缩包下载源和新手教程", () => {
+  const win = {
+    versionName: "0.3.0",
+    versionCode: 6,
+    publishedAt: "2026-12-20T00:00:00.000Z",
+    size: 13631488,
+    notes: "首发 Windows 绿色便携版",
+    sha256: "cd".repeat(32),
+    sources: [{ name: "GitHub", url: "https://example.org/bugu-win.zip" }],
+  };
+  const html = renderToStaticMarkup(
+    <I18nextProvider i18n={i18n}>
+      <DownloadPage android={null} windows={win} />
+    </I18nextProvider>,
+  );
+  expect(html).toContain("v0.3.0 · 13.0 MB · x64 · ZIP");
+  expect(html).toContain("下载 Windows 压缩包");
+  expect(html).toContain("https://example.org/bugu-win.zip");
+  expect(html).toContain("右键 → 全部解压缩");
+  expect(html).toContain("① 更多信息");
 });

@@ -150,15 +150,29 @@ extension _Profile on _RecorderPageState {
                     if (name == null)
                       const Icon(Icons.chevron_right_rounded, color: softInk)
                     else
-                      TextButton(
-                        onPressed: () async {
-                          try {
-                            await api.request('POST', 'auth/logout');
-                          } catch (e) {
-                            notice(apiError(e));
-                          }
-                        },
-                        child: Text(t('退出', 'Sign out', 'ログアウト')),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: t('修改用户名', 'Rename', '名前を変更'),
+                            onPressed: _renameUsername,
+                            icon: const Icon(
+                              Icons.edit_rounded,
+                              size: 19,
+                              color: softInk,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              try {
+                                await api.request('POST', 'auth/logout');
+                              } catch (e) {
+                                notice(apiError(e));
+                              }
+                            },
+                            child: Text(t('退出', 'Sign out', 'ログアウト')),
+                          ),
+                        ],
                       ),
                   ],
                 ),
@@ -236,6 +250,19 @@ extension _Profile on _RecorderPageState {
     );
   }
 
+  Future<void> _renameUsername() async {
+    final currentName = api.username;
+    if (currentName == null) return;
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (_) => _RenameUsernameDialog(home: this, initial: currentName),
+    );
+    if (updated == true && mounted) {
+      notice(t('用户名已更新', 'Username updated', 'ユーザー名を更新しました'));
+      unawaited(sync(manual: true));
+    }
+  }
+
   void savedList(String kind) {
     final title = kind == 'local'
         ? t('本机谱面', 'Local scores', '端末の楽譜')
@@ -243,37 +270,151 @@ extension _Profile on _RecorderPageState {
         ? t('最近浏览', 'Recent', '最近見た曲')
         : t('我的收藏', 'Favorites', 'お気に入り');
     page(
-      Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: ListenableBuilder(
-          listenable: changes,
-          builder: (ctx, _) {
-            final map = {for (final s in songs) s.id: s};
-            final list = kind == 'local'
-                ? songs.where((s) => s.local).toList()
-                : ids(kind).map((id) => map[id]).whereType<Song>().toList();
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (list.isEmpty)
-                  _emptySongList(
-                    t('这里还没有曲目', 'No songs here yet', '曲がありません'),
-                    illustration: kind == 'favorites'
-                        ? 'assets/yuno/heart.webp'
-                        : null,
-                  ),
-                for (final (i, song) in list.indexed)
-                  songTile(
-                    song,
-                    first: i == 0,
-                    last: i == list.length - 1,
-                    actionIcon: song.local ? localMenu(song) : null,
-                  ),
-              ],
-            );
-          },
+      Backdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(title: Text(title)),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: ListenableBuilder(
+                listenable: changes,
+                builder: (ctx, _) {
+                  final map = {for (final s in songs) s.id: s};
+                  final list = kind == 'local'
+                      ? songs.where((s) => s.local).toList()
+                      : ids(kind).map((id) => map[id]).whereType<Song>().toList();
+                  return ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      if (list.isEmpty)
+                        _emptySongList(
+                          t('这里还没有曲目', 'No songs here yet', '曲がありません'),
+                          illustration: kind == 'favorites'
+                              ? 'assets/yuno/heart.webp'
+                              : null,
+                        ),
+                      for (final (i, song) in list.indexed)
+                        songTile(
+                          song,
+                          first: i == 0,
+                          last: i == list.length - 1,
+                          actionIcon: song.local ? localMenu(song) : null,
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _RenameUsernameDialog extends StatefulWidget {
+  const _RenameUsernameDialog({required this.home, required this.initial});
+  final _RecorderPageState home;
+  final String initial;
+
+  @override
+  State<_RenameUsernameDialog> createState() => _RenameUsernameDialogState();
+}
+
+class _RenameUsernameDialogState extends State<_RenameUsernameDialog> {
+  late final ctrl = TextEditingController(text: widget.initial);
+  bool syncAuthor = true;
+  bool saving = false;
+  String? err;
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final next = ctrl.text.trim();
+    if (next.isEmpty) return;
+    setState(() {
+      saving = true;
+      err = null;
+    });
+    try {
+      await widget.home.api.request('PATCH', 'auth/username', {
+        'username': next,
+        'sync_author': syncAuthor,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          saving = false;
+          err = widget.home.apiError(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.home.t;
+    return AlertDialog(
+      title: Text(t('修改用户名', 'Change username', 'ユーザー名を変更')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: ctrl,
+            autofocus: true,
+            onSubmitted: (_) => saving ? null : _save(),
+            decoration: InputDecoration(
+              labelText: t('新用户名', 'New username', '新しいユーザー名'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: syncAuthor,
+            onChanged: saving
+                ? null
+                : (v) => setState(() => syncAuthor = v ?? true),
+            title: Text(
+              t(
+                '同步更新我名下同署名的已发布谱面',
+                'Also update matching author name on my songs',
+                '投稿曲の作者名も同期更新する',
+              ),
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+          if (err != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                err!,
+                style: const TextStyle(
+                  color: danger,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: saving ? null : () => Navigator.pop(context, false),
+          child: Text(t('取消', 'Cancel', 'キャンセル')),
+        ),
+        FilledButton(
+          onPressed: saving ? null : _save,
+          child: Text(t('保存', 'Save', '保存')),
+        ),
+      ],
     );
   }
 }

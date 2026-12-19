@@ -30,6 +30,8 @@ void main() {
   late Catalog catalog;
   late List<String?> tags;
   late List<String> paths;
+  late List<String?> platforms;
+  late List<String?> versions;
   late int status;
   late Object payload;
   setUp(() async {
@@ -38,6 +40,8 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     tags = [];
     paths = [];
+    platforms = [];
+    versions = [];
     status = 200;
     payload = {
       'songs': [item],
@@ -45,6 +49,8 @@ void main() {
     server.listen((req) async {
       tags.add(req.headers.value('if-none-match'));
       paths.add(req.uri.path);
+      platforms.add(req.headers.value('x-client-platform'));
+      versions.add(req.headers.value('x-client-version'));
       req.response.statusCode = status;
       req.response.headers.set('etag', '"abc"');
       if (status != 304) req.response.write(jsonEncode(payload));
@@ -54,6 +60,7 @@ void main() {
       dir,
       origin: 'http://127.0.0.1:${server.port}',
       api: 'http://127.0.0.1:${server.port}',
+      clientVersion: '0.2.0',
     );
     await catalog.load();
   });
@@ -89,9 +96,25 @@ void main() {
     };
     await catalog.update(Feed.community);
     expect(catalog.songs, hasLength(3));
-    expect(paths, ['/client/v2/songs.json', '/api/v2/songs']);
+    expect(paths, ['/api/v2/builtin-songs', '/api/v2/songs']);
+    expect(platforms, ['android', 'android']);
+    expect(versions, ['0.2.0', '0.2.0']);
     expect(tags, [null, null]);
     expect(catalog.complete, isTrue);
+  });
+  test('Windows 平台拉取新内置曲库接口时上报 windows 平台与版本头', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final winCatalog = Catalog(
+      dir,
+      origin: 'http://127.0.0.1:${server.port}',
+      api: 'http://127.0.0.1:${server.port}',
+      clientVersion: '0.2.0',
+    );
+    await winCatalog.load();
+    await winCatalog.update(Feed.builtin);
+    expect(paths, ['/api/v2/builtin-songs']);
+    expect(platforms, ['windows']);
+    expect(versions, ['0.2.0']);
   });
   test('15 分钟缓存，去重、重启、304、下架同步', () async {
     expect(Feed.community.ttl, const Duration(minutes: 15));

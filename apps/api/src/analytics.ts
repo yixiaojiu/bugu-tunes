@@ -1,5 +1,7 @@
 import type {
   AdminAnalyticsResponse,
+  AnalyticsFeedVersion,
+  ClientPlatform,
   ClientVersionStat,
   DailyTrafficStat,
 } from "@bugu-tunes/shared";
@@ -31,8 +33,11 @@ export function resolveDatasetName(raw?: string): string {
 export function detectClientPlatform(
   userAgent: string,
   platformHeader?: string,
-): "android" | "web" {
+): ClientPlatform {
   const normalizedHeader = platformHeader?.trim().toLowerCase();
+  if (normalizedHeader === "windows") {
+    return "windows";
+  }
   if (normalizedHeader === "android") {
     return "android";
   }
@@ -43,7 +48,7 @@ export function detectClientPlatform(
 }
 
 export function resolveClientVersion(
-  platform: "android" | "web",
+  platform: ClientPlatform,
   feedVersion: SongsFeedVersion,
   versionHeader?: string,
 ): string {
@@ -53,6 +58,9 @@ export function resolveClientVersion(
   }
   if (platform === "android") {
     return feedVersion === "v1" ? "0.1.x" : "0.2.x";
+  }
+  if (platform === "windows") {
+    return "windows";
   }
   return "web";
 }
@@ -109,8 +117,9 @@ interface DailyPlatformRow {
   uv?: number | string;
 }
 
-interface AndroidVersionRow {
+interface ClientVersionRow {
   day?: string;
+  platform?: string;
   feed_version?: string;
   client_version?: string;
   requests?: number | string;
@@ -194,21 +203,22 @@ ORDER BY day DESC
   const versionSql = `
 SELECT
   blob3 AS day,
-  blob2 AS feed_version,
+  blob1 AS platform,
+  MAX(blob2) AS feed_version,
   blob5 AS client_version,
   SUM(_sample_interval) AS requests,
   COUNT(DISTINCT blob4) AS uv
 FROM ${dataset}
 WHERE timestamp >= NOW() - INTERVAL '${lookbackDays}' DAY
-  AND blob1 = 'android'
+  AND blob1 IN ('android', 'windows')
   AND blob3 != ''
-GROUP BY day, feed_version, client_version
+GROUP BY day, platform, client_version
 ORDER BY day DESC, uv DESC
 `.trim();
 
   const [platformResult, versionResult] = await Promise.all([
     runAnalyticsSql<DailyPlatformRow>(accountId, token, platformSql, fetchImpl),
-    runAnalyticsSql<AndroidVersionRow>(accountId, token, versionSql, fetchImpl),
+    runAnalyticsSql<ClientVersionRow>(accountId, token, versionSql, fetchImpl),
   ]);
 
   if (platformResult.missingDataset || versionResult.missingDataset) {
@@ -223,9 +233,12 @@ ORDER BY day DESC, uv DESC
         day,
         android_uv: 0,
         android_requests: 0,
+        windows_uv: 0,
+        windows_requests: 0,
         web_uv: 0,
         web_requests: 0,
         android_versions: [],
+        windows_versions: [],
       };
       byDay.set(day, entry);
     }
@@ -239,37 +252,55 @@ ORDER BY day DESC, uv DESC
     if (row.platform === "android") {
       entry.android_uv = toCount(row.uv);
       entry.android_requests = toCount(row.requests);
+    } else if (row.platform === "windows") {
+      entry.windows_uv = toCount(row.uv);
+      entry.windows_requests = toCount(row.requests);
     } else if (row.platform === "web") {
       entry.web_uv = toCount(row.uv);
       entry.web_requests = toCount(row.requests);
     }
   }
 
+  const normalizeFeedVersion = (raw?: string): AnalyticsFeedVersion =>
+    raw === "v1" || raw === "builtin-v2" ? raw : "v2";
+
   for (const row of versionResult.rows) {
     const day = row.day?.trim();
     if (!day) continue;
-    const feedVersion = row.feed_version === "v1" ? "v1" : "v2";
-    const clientVersion = row.client_version?.trim() || (feedVersion === "v1" ? "0.1.x" : "0.2.x");
+    const platform = row.platform === "windows" ? "windows" : "android";
+    const feedVersion = normalizeFeedVersion(row.feed_version);
+    const clientVersion =
+      row.client_version?.trim() ||
+      (platform === "windows" ? "windows" : feedVersion === "v1" ? "0.1.x" : "0.2.x");
     const versionStat: ClientVersionStat = {
       feed_version: feedVersion,
       client_version: clientVersion,
       uv: toCount(row.uv),
       requests: toCount(row.requests),
     };
-    ensureDay(day).android_versions.push(versionStat);
+    const target = ensureDay(day);
+    if (platform === "windows") {
+      target.windows_versions.push(versionStat);
+    } else {
+      target.android_versions.push(versionStat);
+    }
   }
+
+  const sortVersions = (items: ClientVersionStat[]) =>
+    items.sort(
+      (a, b) =>
+        b.uv - a.uv ||
+        b.requests - a.requests ||
+        a.client_version.localeCompare(b.client_version),
+    );
 
   const daily = [...byDay.values()]
     .sort((a, b) => b.day.localeCompare(a.day))
     .slice(0, days)
     .map((entry) => ({
       ...entry,
-      android_versions: entry.android_versions.sort(
-        (a, b) =>
-          b.uv - a.uv ||
-          b.requests - a.requests ||
-          a.client_version.localeCompare(b.client_version),
-      ),
+      android_versions: sortVersions(entry.android_versions),
+      windows_versions: sortVersions(entry.windows_versions),
     }));
 
   return { configured: true, days, dataset, daily };

@@ -145,8 +145,10 @@ class _SubmissionsState extends State<_Submissions> {
   @override
   Widget build(BuildContext context) {
     final t = h.t;
-    return Scaffold(
-      appBar: AppBar(
+    return Backdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
         title: Text(t('我的投稿', 'My submissions', '自分の投稿')),
         actions: [
           IconButton(
@@ -172,10 +174,13 @@ class _SubmissionsState extends State<_Submissions> {
           final list = s.data!;
           return RefreshIndicator(
             onRefresh: reload,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
-              children: [
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: [
                 if (list.isEmpty)
                   _emptySongList(
                     t('暂无投稿', 'No submissions', '投稿はまだありません'),
@@ -207,9 +212,12 @@ class _SubmissionsState extends State<_Submissions> {
                 ],
               ],
             ),
+          ),
+        ),
           );
         },
       ),
+    ),
     );
   }
 }
