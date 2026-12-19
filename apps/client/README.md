@@ -92,9 +92,7 @@ flutter build apk --debug --target-platform android-arm64
 
 ## GitHub Actions 发版
 
-[Client CI](../../.github/workflows/client-ci.yml) 在面向 main 的 PR 涉及客户端代码、依赖或打包资源时运行。它会检查发版脚本、同步资源、运行 Flutter 静态分析及 Flutter 和 Kotlin 测试。PR 只生成 Android 构建配置，发版 Tag 才打包 ARM64 APK。同一 PR 的新提交会取消旧检查。
-
-只改文档或网站下载清单时跳过客户端 CI。合并到 main 后不会重复运行客户端 CI。
+[Client CI](../../.github/workflows/client-ci.yml) 不再随每次 PR 自动触发，仅在推送发版 Tag 时由 [Client release](../../.github/workflows/client-release.yml) 自动调用（或在 GitHub Actions 页面手动 `workflow_dispatch` 触发）。它会检查发版脚本、同步资源、运行 Flutter 静态分析及 Flutter 和 Kotlin 测试；手动触发只生成构建配置并跑单元测试，发版 Tag 才打包 ARM64 APK。
 
 首次发版前，在 GitHub 仓库 Settings → Environments 创建 `android-release`，将部署范围限制到可信的客户端发行 Tag，配置两个 Environment secrets。只允许可信维护者创建这些 Tag。
 

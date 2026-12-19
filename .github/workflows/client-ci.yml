@@ -1,27 +1,12 @@
 name: Client CI
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'apps/client/**'
-      - '!apps/client/**/*.md'
-      - '!apps/client/docs/**'
-      - 'apps/web/public/audio/recorder.wav'
-      - 'apps/web/public/audio/guitar.wav'
-      - 'apps/web/scripts/export-client-assets.mjs'
-      - 'apps/web/src/features/import/import-prompt.ts'
-      - 'apps/web/src/songs/dango-daikazoku.ts'
-      - 'apps/web/package.json'
-      - '.github/workflows/client-*.yml'
-      - '.node-version'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
   workflow_call:
+  workflow_dispatch:
 
 concurrency:
   group: client-ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: read
@@ -60,9 +45,9 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
           flutter test --no-pub
-      # Flutter 生成未入库的 gradlew 和 local.properties，PR 无需组装 APK。
+      # Flutter 生成未入库的 gradlew 和 local.properties，手动检查无需组装正式 APK。
       - name: Configure Android for unit tests
-        if: github.event_name == 'pull_request'
+        if: github.ref_type != 'tag'
         working-directory: apps/client
         run: flutter build apk --config-only --debug --no-pub --target-platform android-arm64
       - name: Build ARM64 release APK
