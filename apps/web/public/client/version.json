@@ -22,5 +22,27 @@
       }
     ]
   },
-  "windows": null
+  "windows": {
+    "versionCode": 5,
+    "versionName": "0.2.0",
+    "publishedAt": "2026-12-19T17:42:35.846Z",
+    "notes": "Windows 桌面端绿色便携版首发：支持离线看谱、写谱试听、跟弹与节奏练习、游戏内竖笛/吉他自动演奏（F8 启停与一键管理员提权）、软件内一键自动更新，所有数据保存在同级 user_data 目录。",
+    "size": 14266024,
+    "sha256": "c0e22316fa0bc94edf514e382e961d0905d055a303ad3c8e86ab7997c42c015a",
+    "sources": [
+      {
+        "name": "GitHub 中国加速",
+        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-windows-v0.2.0/bugu-tunes-0.2.0-windows-x64.zip"
+      },
+      {
+        "name": "GitHub",
+        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-windows-v0.2.0/bugu-tunes-0.2.0-windows-x64.zip"
+      },
+      {
+        "name": "百度网盘",
+        "url": "https://pan.baidu.com/s/1T1CsSTJf4N3nFdXykSFhPg?pwd=t695",
+        "password": "t695"
+      }
+    ]
+  }
 }
