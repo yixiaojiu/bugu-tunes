@@ -170,6 +170,10 @@ extension _Library on _RecorderPageState {
         ? results.length
         : math.min(12, results.length);
     final failed = catalog.errors.any((f) => f != Feed.version);
+    final width = MediaQuery.sizeOf(context).width;
+    final desktopGrid = isDesktopPlatform && width >= 740;
+    final desktopNav = isDesktopPlatform && width >= 740;
+    final gridColumns = width >= 980 ? 3 : 2;
     return RefreshIndicator(
       onRefresh: () => sync(manual: true),
       child: CustomScrollView(
@@ -183,77 +187,79 @@ extension _Library on _RecorderPageState {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          color: Colors.white,
-                          boxShadow: const [
-                            BoxShadow(color: keyShadow, offset: Offset(0, 3)),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: Image.asset(
-                            'assets/yuno.webp',
-                            width: 42,
-                            height: 42,
-                            excludeFromSemantics: true,
+                  if (!desktopNav) ...[
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            color: Colors.white,
+                            boxShadow: const [
+                              BoxShadow(color: keyShadow, offset: Offset(0, 3)),
+                            ],
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            appName(context),
-                            style: const TextStyle(
-                              fontSize: 30,
-                              height: 1.1,
-                              fontWeight: FontWeight.w900,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Image.asset(
+                              'assets/yuno.webp',
+                              width: 42,
+                              height: 42,
+                              excludeFromSemantics: true,
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Material(
-                        color: const Color(0xbfffffff),
-                        shape: const StadiumBorder(),
-                        child: InkWell(
-                          customBorder: const StadiumBorder(),
-                          onTap: instrumentGuide,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              appName(context),
+                              style: const TextStyle(
+                                fontSize: 30,
+                                height: 1.1,
+                                fontWeight: FontWeight.w900,
+                              ),
                             ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.menu_book_rounded,
-                                  size: 17,
-                                  color: orange,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  t('弹奏指南', 'Guide', 'ガイド'),
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Material(
+                          color: const Color(0xbfffffff),
+                          shape: const StadiumBorder(),
+                          child: InkWell(
+                            customBorder: const StadiumBorder(),
+                            onTap: instrumentGuide,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.menu_book_rounded,
+                                    size: 17,
+                                    color: orange,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    t('弹奏指南', 'Guide', 'ガイド'),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   Container(
                     decoration: BoxDecoration(
                       color: Colors.white,
@@ -313,6 +319,43 @@ extension _Library on _RecorderPageState {
                       ],
                     ),
                   ),
+                  if (desktopGrid)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final item in [null, ...Instrument.values])
+                            ChoiceChip(
+                              label: Text(
+                                item == null
+                                    ? t('全部乐器', 'All', 'すべて')
+                                    : instrumentName(item),
+                              ),
+                              selected: item == instrumentFilter,
+                              onSelected: (_) =>
+                                  change(() => instrumentFilter = item),
+                            ),
+                          const SizedBox(width: 4),
+                          for (final e in sources.entries)
+                            ChoiceChip(
+                              label: Text(e.value),
+                              selected: e.key == source,
+                              onSelected: (_) => change(() => source = e.key),
+                            ),
+                          const SizedBox(width: 4),
+                          for (var n = 1; n <= 3; n++)
+                            ChoiceChip(
+                              label: stars(n, size: 15),
+                              selected: difficulty == n,
+                              onSelected: (v) =>
+                                  change(() => difficulty = v ? n : null),
+                            ),
+                        ],
+                      ),
+                    ),
                   if (filtering)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -391,38 +434,113 @@ extension _Library on _RecorderPageState {
               ),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverList.builder(
-              itemCount: count,
-              itemBuilder: (_, i) {
-                final start = i == 0 || (!searching && i == 3);
-                final tile = songTile(
-                  results[i],
-                  first: start,
-                  last: i == count - 1 || (!searching && i == 2),
-                );
-                if (!start) return tile;
-                return Column(
-                  children: [
-                    sectionTitle(
-                      searching
-                          ? t('共 $count 首', '$count songs', '$count 曲')
-                          : i == 0
-                          ? t('最新上架', 'New arrivals', '新着')
-                          : t('今日轮换', 'Daily mix', '今日の曲'),
-                      searching
-                          ? peach
-                          : i == 0
-                          ? sakura
-                          : const Color(0xff7cc2ff),
+          if (desktopGrid && count > 0) ...[
+            if (searching) ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: sectionTitle(
+                    t('共 $count 首', '$count songs', '$count 曲'),
+                    peach,
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                sliver: SliverGrid.builder(
+                  itemCount: count,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: gridColumns,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    mainAxisExtent: 176,
+                  ),
+                  itemBuilder: (_, i) => songCard(results[i], index: i),
+                ),
+              ),
+            ] else ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: sectionTitle(
+                    t('最新上架', 'New arrivals', '新着'),
+                    sakura,
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                sliver: SliverGrid.builder(
+                  itemCount: math.min(3, count),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: gridColumns,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    mainAxisExtent: 176,
+                  ),
+                  itemBuilder: (_, i) =>
+                      songCard(results[i], index: i, isNew: true),
+                ),
+              ),
+              if (count > 3) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: sectionTitle(
+                      t('今日轮换', 'Daily mix', '今日の曲'),
+                      sky,
                     ),
-                    tile,
-                  ],
-                );
-              },
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  sliver: SliverGrid.builder(
+                    itemCount: count - 3,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: gridColumns,
+                      crossAxisSpacing: 14,
+                      mainAxisSpacing: 14,
+                      mainAxisExtent: 176,
+                    ),
+                    itemBuilder: (_, i) =>
+                        songCard(results[i + 3], index: i + 3),
+                  ),
+                ),
+              ],
+            ],
+          ] else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList.builder(
+                itemCount: count,
+                itemBuilder: (_, i) {
+                  final start = i == 0 || (!searching && i == 3);
+                  final tile = songTile(
+                    results[i],
+                    first: start,
+                    last: i == count - 1 || (!searching && i == 2),
+                  );
+                  if (!start) return tile;
+                  return Column(
+                    children: [
+                      sectionTitle(
+                        searching
+                            ? t('共 $count 首', '$count songs', '$count 曲')
+                            : i == 0
+                            ? t('最新上架', 'New arrivals', '新着')
+                            : t('今日轮换', 'Daily mix', '今日の曲'),
+                        searching
+                            ? peach
+                            : i == 0
+                            ? sakura
+                            : const Color(0xff7cc2ff),
+                      ),
+                      tile,
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
           if (!searching && results.length > 12)
             SliverToBoxAdapter(
               child: Center(

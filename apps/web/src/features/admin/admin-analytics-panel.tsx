@@ -49,6 +49,8 @@ export function AdminAnalyticsPanel() {
         latestDay: null as string | null,
         latestAndroidUv: 0,
         latestAndroidRequests: 0,
+        latestWindowsUv: 0,
+        latestWindowsRequests: 0,
         latestWebUv: 0,
         latestWebRequests: 0,
         avgAndroidUv: 0,
@@ -64,6 +66,8 @@ export function AdminAnalyticsPanel() {
       latestDay: latest.day,
       latestAndroidUv: latest.android_uv,
       latestAndroidRequests: latest.android_requests,
+      latestWindowsUv: latest.windows_uv,
+      latestWindowsRequests: latest.windows_requests,
       latestWebUv: latest.web_uv,
       latestWebRequests: latest.web_requests,
       avgAndroidUv: Math.round(totalAndroidUv / rows.length),
@@ -124,7 +128,7 @@ export function AdminAnalyticsPanel() {
         </p>
       ) : report !== null ? (
         <>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl bg-cream/85 p-3.5 ring-1 ring-[#f0d9c8]">
               <p className="text-xs font-bold text-ink/55">
                 {t("admin.analyticsLatestAndroid", { day: summary.latestDay ?? "" })}
@@ -132,6 +136,15 @@ export function AdminAnalyticsPanel() {
               <p className="mt-1 text-2xl font-black text-ink">{summary.latestAndroidUv}</p>
               <p className="mt-0.5 text-[11px] font-semibold text-ink/50">
                 {t("admin.analyticsRequestsCount", { count: summary.latestAndroidRequests })}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-cream/85 p-3.5 ring-1 ring-[#f0d9c8]">
+              <p className="text-xs font-bold text-ink/55">
+                {t("admin.analyticsLatestWindows", { day: summary.latestDay ?? "" })}
+              </p>
+              <p className="mt-1 text-2xl font-black text-ink">{summary.latestWindowsUv}</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-ink/50">
+                {t("admin.analyticsRequestsCount", { count: summary.latestWindowsRequests })}
               </p>
             </div>
             <div className="rounded-2xl bg-cream/85 p-3.5 ring-1 ring-[#f0d9c8]">
@@ -155,13 +168,14 @@ export function AdminAnalyticsPanel() {
           </div>
 
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[680px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[#f0d9c8] text-ink/55">
                   <th className="py-2 pr-3 font-black">{t("admin.analyticsColDay")}</th>
                   <th className="py-2 pr-3 font-black">{t("admin.analyticsColAndroidUv")}</th>
                   <th className="py-2 pr-3 font-black">{t("admin.analyticsColAndroidReq")}</th>
                   <th className="py-2 pr-3 font-black">{t("admin.analyticsColVersions")}</th>
+                  <th className="py-2 pr-3 font-black">{t("admin.analyticsColWindows")}</th>
                   <th className="py-2 font-black">{t("admin.analyticsColWeb")}</th>
                 </tr>
               </thead>
@@ -200,6 +214,21 @@ export function AdminAnalyticsPanel() {
                               </span>
                             ))
                           )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="font-bold text-ink">
+                            {row.windows_uv} / {row.windows_requests}
+                          </span>
+                          {row.windows_versions.map((ver) => (
+                            <span
+                              key={`win-${ver.feed_version}-${ver.client_version}`}
+                              className="rounded-full bg-[#e6f3ff] px-2 py-0.5 text-[11px] font-bold text-[#286399]"
+                            >
+                              {ver.client_version} · {ver.uv}
+                            </span>
+                          ))}
                         </div>
                       </td>
                       <td className="py-2.5 font-semibold text-ink/60">

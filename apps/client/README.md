@@ -105,9 +105,9 @@ flutter build apk --debug --target-platform android-arm64
 
 | Tag 示例 | 目标 |
 | --- | --- |
-| `client-v0.3.0` | 全部已接入平台，目前仅 Android |
+| `client-v0.3.0` | 全部已接入平台（Android + Windows，合并到同一个 Release 草稿） |
 | `client-android-v0.3.0` | 仅 Android |
-| `client-windows-v0.3.0` | 尚未接入，会在检查阶段报错 |
+| `client-windows-v0.3.0` | 仅 Windows（绿色便携版 ZIP，无需 Android 签名密钥） |
 
 以下命令在仓库根目录执行。第一条只检查当前版本和目标，最后一条才会触发远端构建。
 
@@ -119,9 +119,9 @@ git push origin refs/tags/client-v0.3.0
 
 [Client release](../../.github/workflows/client-release.yml) 检查新建 Tag 后，复用 CI 构建未签名 Release 包。独立任务从环境密钥签名并验证 APK，创建 GitHub Release **草稿**。不会发布草稿、修改网站或部署更新清单。
 
-1. 从 Release 草稿下载签名 APK，例如 `bugu-tunes-0.3.0-android-arm64.apk`。从同一次 Actions 运行的 `android-metadata` 产物解压 `version.draft.json`。将两者放在仓库根目录的 `output/android/`。
-2. 验收后编辑发布说明并手动发布草稿。将同一份 APK 放到其他下载源，核对各源下载文件的 SHA-256 与草稿一致。
-3. 按下文生成网站清单并提交网站 PR。只有网站部署新清单后，客户端才会提示更新。
+1. 从 Release 草稿下载安装包（如 `bugu-tunes-0.3.0-android-arm64.apk` 或 `bugu-tunes-0.3.0-windows-x64.zip`）。从同一次 Actions 运行的 `android-metadata` / `windows-metadata` 产物解压 `version.draft.json`，放在仓库根目录对应的 `output/android/` 或 `output/windows/`。
+2. 验收后编辑发布说明并手动发布草稿。将同一份安装包放到其他下载源，核对各源下载文件的 SHA-256 与草稿一致。
+3. 按下文生成网站清单并提交网站 PR。只有网站部署新清单后，客户端才会提示更新（Windows 端支持软件内直链 `.zip` 一键自动更新）。
 
 ## 本地签名
 

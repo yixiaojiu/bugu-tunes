@@ -5,7 +5,7 @@ import manifest from "../../../public/client/version.json";
 
 const title = `客户端下载 · ${SITE_NAME}`;
 const description =
-  "查看布谷小调 Android 客户端的发布与下载信息，了解离线看谱、写谱和游戏内自动演奏。";
+  "查看布谷小调 Android 与 Windows 客户端的下载信息与新手安装运行教程，支持离线看谱、写谱、跟弹、节奏练习与游戏内自动演奏。";
 
 export const metadata: Metadata = {
   description,
@@ -20,5 +20,5 @@ export const metadata: Metadata = {
 };
 
 export default function Download() {
-  return <DownloadPage android={manifest.android} />;
+  return <DownloadPage android={manifest.android} windows={manifest.windows} />;
 }

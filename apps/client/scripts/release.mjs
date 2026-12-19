@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../../..");
-const platforms = ["android"];
+const platforms = ["android", "windows"];
 
 export function clientVersion() {
   const pubspec = readFileSync(resolve(root, "apps/client/pubspec.yaml"), "utf8");

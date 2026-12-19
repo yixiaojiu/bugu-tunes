@@ -1,10 +1,16 @@
 part of '../main.dart';
 
 class CommunityApi {
-  CommunityApi(this.language, this.changed, {this.origin = apiOrigin});
+  CommunityApi(
+    this.language,
+    this.changed, {
+    this.origin = apiOrigin,
+    this.clientVersion,
+  });
   final String Function() language;
   final VoidCallback changed;
   final String origin;
+  final String? clientVersion;
   Map<String, dynamic>? _session;
   String? get username => _session?['name'];
   String? get userId => _session?['id'];
@@ -47,6 +53,13 @@ class CommunityApi {
       );
       req.followRedirects = false;
       req.headers.set('Accept-Language', locale);
+      req.headers.set(
+        'X-Client-Platform',
+        defaultTargetPlatform.name.toLowerCase(),
+      );
+      if (clientVersion != null && clientVersion!.trim().isNotEmpty) {
+        req.headers.set('X-Client-Version', clientVersion!.trim());
+      }
       if (session != null) {
         req.cookies.add(Cookie('bugu_session', session['token']));
       }
@@ -85,6 +98,14 @@ class CommunityApi {
         await controls.invokeMethod<void>('writeSession', jsonEncode(saved));
         invalidate();
         _session = saved;
+        changed();
+      }
+      if (path == 'auth/username' && method == 'PATCH' && _session != null) {
+        final user = result['user'];
+        final updated = {..._session!, 'name': user['username']};
+        await controls.invokeMethod<void>('writeSession', jsonEncode(updated));
+        invalidate();
+        _session = updated;
         changed();
       }
       if (path == 'auth/logout') await clear();
@@ -130,6 +151,24 @@ extension _Community on _RecorderPageState {
 
   Future<String?> verification() async {
     if (kDebugMode) return '';
+    if (isWindowsPlatform) {
+      final uri = '$webOrigin/client/turnstile?lang=${api.locale}';
+      try {
+        return await controls.invokeMethod<String>('turnstile', {
+          'url': uri,
+          'title': t('人机验证', 'Verification', '認証'),
+        });
+      } on PlatformException {
+        notice(
+          t(
+            '人机验证无法加载，请确认系统已安装 Microsoft Edge WebView2 运行时',
+            'Verification failed to load. Please ensure Microsoft Edge WebView2 Runtime is installed.',
+            '認証を読み込めませんでした。Microsoft Edge WebView2 Runtime が必要です。',
+          ),
+        );
+        return null;
+      }
+    }
     return page<String>(_Verification(this));
   }
 }

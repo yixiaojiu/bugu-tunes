@@ -9,6 +9,7 @@ const entryPoint = resolve(webDir, "../api/src/pages-worker.ts");
 await build({
   entryPoints: [entryPoint],
   outfile: resolve(outDir, "_worker.js"),
+  tsconfig: resolve(webDir, "tsconfig.json"),
   bundle: true,
   format: "esm",
   target: "es2022",

@@ -20,6 +20,9 @@ extension _Creation on _RecorderPageState {
           deleteSong(s);
         case 'share':
           controls.invokeMethod<void>('share', jsonEncode(s.payload));
+          if (isWindowsPlatform) {
+            notice(t('已复制谱面 JSON', 'Score JSON copied', '楽譜 JSON をコピーしました'));
+          }
       }
     },
     itemBuilder: (_) => [
@@ -273,6 +276,7 @@ extension _Creation on _RecorderPageState {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     children: [
                       heading(t('AI 导入', 'AI import', 'AI 読み込み')),
+                      const SizedBox(height: 12),
                       _SheetSwitch(
                         labels: Instrument.values.map(instrumentName).toList(),
                         second: guitar,

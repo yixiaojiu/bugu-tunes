@@ -83,6 +83,48 @@ describe("analytics piggyback & admin query", () => {
     expect(fake.points[2].blobs?.slice(0, 3)).toEqual(["web", "v2", "2026-12-12"]);
     expect(fake.points[2].blobs?.[4]).toBe("web");
     expect(fake.points[2].blobs?.[3]).not.toBe(fake.points[0].blobs?.[3]);
+
+    // Windows 客户端拉取新的内置曲库接口 /api/v2/builtin-songs（带平台与版本头 + 边缘缓存 + 304）
+    const winBuiltin = await app.request(
+      "/api/v2/builtin-songs",
+      {
+        headers: {
+          "User-Agent": "Dart/3.14 (dart:io)",
+          "X-Client-Platform": "windows",
+          "X-Client-Version": "0.2.0",
+          "CF-Connecting-IP": "198.51.100.88",
+        },
+      },
+      env,
+    );
+    expect(winBuiltin.status).toBe(200);
+    expect(winBuiltin.headers.get("x-cache")).toBe("MISS");
+    const winPayload = (await winBuiltin.json()) as { songs: Array<{ id: string }>; generated_at: string };
+    expect(winPayload.songs.length).toBeGreaterThan(20);
+    const builtinEtag = winBuiltin.headers.get("etag");
+    expect(builtinEtag).toBeTruthy();
+
+    const winBuiltin304 = await app.request(
+      "/api/v2/builtin-songs",
+      {
+        headers: {
+          "User-Agent": "Dart/3.14 (dart:io)",
+          "X-Client-Platform": "windows",
+          "X-Client-Version": "0.2.0",
+          "CF-Connecting-IP": "198.51.100.88",
+          "If-None-Match": builtinEtag ?? "",
+        },
+      },
+      env,
+    );
+    expect(winBuiltin304.status).toBe(304);
+    expect(winBuiltin304.headers.get("x-cache")).toBe("HIT");
+
+    expect(fake.points).toHaveLength(5);
+    expect(fake.points[3].blobs?.slice(0, 3)).toEqual(["windows", "builtin-v2", "2026-12-12"]);
+    expect(fake.points[3].blobs?.[4]).toBe("0.2.0");
+    expect(fake.points[4].blobs?.slice(0, 3)).toEqual(["windows", "builtin-v2", "2026-12-12"]);
+    expect(fake.points[4].blobs?.[3]).toBe(fake.points[3].blobs?.[3]);
   });
 
   it("按北京时间（UTC+8）切分自然日", () => {
@@ -107,6 +149,7 @@ describe("analytics piggyback & admin query", () => {
           data: [
             {
               day: "2026-12-19",
+              platform: "android",
               feed_version: "v2",
               client_version: "0.2.x",
               requests: "180",
@@ -114,10 +157,19 @@ describe("analytics piggyback & admin query", () => {
             },
             {
               day: "2026-12-19",
+              platform: "android",
               feed_version: "v1",
               client_version: "0.1.x",
               requests: "40",
               uv: "20",
+            },
+            {
+              day: "2026-12-19",
+              platform: "windows",
+              feed_version: "builtin-v2",
+              client_version: "0.2.0",
+              requests: "64",
+              uv: "32",
             },
           ],
         });
@@ -125,6 +177,7 @@ describe("analytics piggyback & admin query", () => {
       return Response.json({
         data: [
           { day: "2026-12-19", platform: "android", requests: "220", uv: "110" },
+          { day: "2026-12-19", platform: "windows", requests: "64", uv: "32" },
           { day: "2026-12-19", platform: "web", requests: "500", uv: "310" },
           { day: "2026-12-18", platform: "android", requests: "160", uv: "88" },
         ],
@@ -176,20 +229,28 @@ describe("analytics piggyback & admin query", () => {
         day: "2026-12-19",
         android_uv: 110,
         android_requests: 220,
+        windows_uv: 32,
+        windows_requests: 64,
         web_uv: 310,
         web_requests: 500,
         android_versions: [
           { feed_version: "v2", client_version: "0.2.x", uv: 95, requests: 180 },
           { feed_version: "v1", client_version: "0.1.x", uv: 20, requests: 40 },
         ],
+        windows_versions: [
+          { feed_version: "builtin-v2", client_version: "0.2.0", uv: 32, requests: 64 },
+        ],
       },
       {
         day: "2026-12-18",
         android_uv: 88,
         android_requests: 160,
+        windows_uv: 0,
+        windows_requests: 0,
         web_uv: 0,
         web_requests: 0,
         android_versions: [],
+        windows_versions: [],
       },
     ]);
     expect(sqlQueries.length).toBe(2);

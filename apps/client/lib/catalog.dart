@@ -10,7 +10,7 @@ const webOrigin = kDebugMode ? 'http://localhost:3721' : site;
 const apiOrigin = kDebugMode ? 'http://localhost:8787' : site;
 
 enum Feed {
-  builtin('/client/v2/songs.json', Duration(minutes: 15)),
+  builtin('/api/v2/builtin-songs', Duration(minutes: 15)),
   community('/api/v2/songs', Duration(minutes: 15)),
   version('/client/version.json', Duration(hours: 24));
 
@@ -73,10 +73,12 @@ class Catalog {
     this.origin = webOrigin,
     this.api = apiOrigin,
     this.localDir,
+    this.clientVersion,
   });
   final Directory dir;
   final String? localDir;
   final String origin, api;
+  final String? clientVersion;
   final _cache = <Feed, Map<String, dynamic>>{};
   final _pending = <Feed, Future<bool>>{};
   final _attempt = <Feed, DateTime>{};
@@ -124,8 +126,8 @@ class Catalog {
   void _apply(Feed feed, Map<String, dynamic> data) {
     if (feed == Feed.version) {
       final platform = defaultTargetPlatform.name.toLowerCase();
-      if (!data.containsKey(platform)) throw FormatException(platform);
-      release = data[platform] == null ? null : ClientRelease(data[platform]);
+      final entry = data[platform];
+      release = entry == null ? null : ClientRelease(entry);
       return;
     }
     final items = readSongs(data);
@@ -175,9 +177,16 @@ class Catalog {
     _attempt[feed] = DateTime.now();
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
-      final host = feed == Feed.community ? api : origin;
+      final host = feed == Feed.version ? origin : api;
       final request = await client.getUrl(Uri.parse(host + feed.path));
       request.followRedirects = false;
+      request.headers.set(
+        'X-Client-Platform',
+        defaultTargetPlatform.name.toLowerCase(),
+      );
+      if (clientVersion != null && clientVersion!.trim().isNotEmpty) {
+        request.headers.set('X-Client-Version', clientVersion!.trim());
+      }
       if (saved?['etag'] != null) {
         request.headers.set(HttpHeaders.ifNoneMatchHeader, saved!['etag']);
       }
@@ -207,7 +216,7 @@ class Catalog {
       final expires = DateTime.now().add(feed.ttl);
       final edge = response.headers.expires;
       next['expires'] =
-          (feed == Feed.community && edge != null && edge.isBefore(expires)
+          (feed != Feed.version && edge != null && edge.isBefore(expires)
                   ? edge
                   : expires)
               .millisecondsSinceEpoch;

@@ -11,13 +11,16 @@ import 'package:flutter/services.dart';
 
 import 'catalog.dart';
 import 'songs.dart';
+import 'windows_updater.dart';
 
 part 'ui.dart';
+part 'windows_store.dart';
 part 'settings.dart';
 part 'home.dart';
 part 'library/library_page.dart';
 part 'library/guide_page.dart';
 part 'performance/performance_page.dart';
+part 'performance/windows_performance_page.dart';
 part 'performance/guide.dart';
 part 'sheet/song_page.dart';
 part 'sheet/sheet_view.dart';
@@ -66,7 +69,8 @@ class _BuguTunesState extends State<BuguTunes> {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     supportedLocales: const [Locale('zh'), Locale('en'), Locale('ja')],
     locale: language == 'auto' ? null : Locale(language),
-    localeListResolutionCallback: (locales, _) => preferredLocale(locales!),
+    localeListResolutionCallback: (locales, _) =>
+        preferredLocale(locales ?? const []),
     theme: theme,
     home: RecorderPage(
       onLanguage: (value) {
@@ -227,6 +231,9 @@ class _RecorderPageState extends State<RecorderPage>
   final search = TextEditingController();
   final scroll = ScrollController();
   late Catalog catalog;
+  WindowsPlayerStore? winStore;
+  Map<String, dynamic> winStatus = {};
+  bool winAlwaysOnTop = false;
   late String version;
   late int code;
   Map<String, dynamic> player = {};
@@ -274,9 +281,21 @@ class _RecorderPageState extends State<RecorderPage>
         case 'connection':
           if (ready) await action('status');
         case 'position':
-          audio.position.value = call.arguments as int;
+          final nextPos = call.arguments as int;
+          if (nextPos < 0) audio.auditioning = false;
+          if (!audio.auditioning || nextPos < 0) {
+            audio.position.value = nextPos;
+          }
         case 'playerChanged':
           if (ready) apply(Map<String, dynamic>.from(call.arguments as Map));
+        case 'winStateChanged':
+          if (mounted) {
+            setState(
+              () => winStatus = Map<String, dynamic>.from(
+                call.arguments as Map,
+              ),
+            );
+          }
         case 'openSong':
           link = call.arguments as String;
           if (ready) await resolveLink();
@@ -301,9 +320,13 @@ class _RecorderPageState extends State<RecorderPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive) audio.stop();
+    if (state == AppLifecycleState.inactive && !isDesktopPlatform) {
+      audio.stop();
+    }
+    if (state == AppLifecycleState.detached) audio.stop();
     if (state == AppLifecycleState.resumed && ready) {
       action('status');
+      if (isWindowsPlatform) winAction('winStatus');
       sync();
     }
   }
@@ -316,11 +339,57 @@ class _RecorderPageState extends State<RecorderPage>
   }
 
   Future<void> action(String method, [Object? args]) async {
+    if (winStore != null) {
+      final result = await winStore!.handle(
+        method,
+        args,
+        connected: winStatus['gameRunning'] == true,
+        floating: winStatus['inputEnabled'] == true,
+      );
+      apply(result);
+      if (method == 'select' || method == 'catalog') {
+        unawaited(syncWinTrack());
+      }
+      return;
+    }
     final result = await controls.invokeMapMethod<String, dynamic>(
       method,
       args,
     );
     apply(result!);
+  }
+
+  Future<void> winAction(String method, [Object? args]) async {
+    if (!isWindowsPlatform) return;
+    final result = await controls.invokeMapMethod<String, dynamic>(
+      method,
+      args,
+    );
+    if (result != null && mounted) {
+      setState(() => winStatus = result);
+    }
+  }
+
+  Future<void> syncWinTrack() async {
+    if (!isWindowsPlatform) return;
+    final song = current;
+    if (song == null) return;
+    final rawBar = (player['bar'] as int? ?? 0).clamp(0, song.bars.length - 1);
+    final bpm = (player['bpm'] as int? ?? song.bpm).clamp(1, 600);
+    await winAction('winSetTrack', {
+      'instrument': song.instrument.name,
+      'bpm': bpm,
+      'startBeat': song.bars[rawBar].toDouble(),
+      'totalBeats': song.beats.toDouble(),
+      'repeat': player['repeat'] == true,
+      'notes': song.notes,
+    });
+  }
+
+  Future<void> setWinAlwaysOnTop(bool value) async {
+    if (!isWindowsPlatform) return;
+    final res = await controls.invokeMethod<bool>('winSetAlwaysOnTop', value);
+    if (mounted) setState(() => winAlwaysOnTop = res ?? value);
   }
 
   Future<void> initialize() async {
@@ -330,12 +399,26 @@ class _RecorderPageState extends State<RecorderPage>
     version = info['version'];
     code = info['code'];
     link ??= info['link'];
-    catalog = Catalog(Directory(info['dir']), localDir: info['localDir']);
-    api = CommunityApi(() => lang, () {
-      if (mounted) setState(() {});
-    });
+    final dataDir = Directory(info['dir']);
+    if (isWindowsPlatform) {
+      winStore = WindowsPlayerStore(dataDir);
+      await winStore!.load();
+    }
+    catalog = Catalog(
+      dataDir,
+      localDir: info['localDir'],
+      clientVersion: version,
+    );
+    api = CommunityApi(
+      () => lang,
+      () {
+        if (mounted) setState(() {});
+      },
+      clientVersion: version,
+    );
     await Future.wait([catalog.load(), api.restore()]);
     unawaited(audio.prepare());
+    if (isWindowsPlatform) await winAction('winStatus');
     await action('status');
     await publish();
     if (!mounted) return;
@@ -365,16 +448,30 @@ class _RecorderPageState extends State<RecorderPage>
       final reset = selected == null || jsonEncode(old) != jsonEncode(selected);
       if (bytes != previous) await saveJson(file, next);
       if (!mounted) return;
-      final state = await controls.invokeMapMethod<String, dynamic>('catalog', {
-        'complete': catalog.complete,
-        'ids': next.map((s) => s.id).toList(),
-        'song': chosen?.id,
-        'bpm': chosen?.bpm,
-        'reset': reset,
-      });
+      final state = winStore != null
+          ? await winStore!.handle(
+              'catalog',
+              {
+                'complete': catalog.complete,
+                'ids': next.map((s) => s.id).toList(),
+                'song': chosen?.id,
+                'bpm': chosen?.bpm,
+                'reset': reset,
+              },
+              connected: winStatus['gameRunning'] == true,
+              floating: winStatus['inputEnabled'] == true,
+            )
+          : await controls.invokeMapMethod<String, dynamic>('catalog', {
+              'complete': catalog.complete,
+              'ids': next.map((s) => s.id).toList(),
+              'song': chosen?.id,
+              'bpm': chosen?.bpm,
+              'reset': reset,
+            });
       if (!mounted) return;
       songs = next;
       apply(state!);
+      if (isWindowsPlatform) unawaited(syncWinTrack());
     } else if (mounted) {
       setState(() => songs = next);
       changes.value++;

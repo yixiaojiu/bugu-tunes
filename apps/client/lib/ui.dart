@@ -14,6 +14,96 @@ const sunny = Color(0xffffd25e);
 const mint = Color(0xff7fd6a4);
 const lilac = Color(0xffb9a6f2);
 const danger = Color(0xffe0527b);
+const sky = Color(0xff7cc2ff);
+
+/// 与网站 song-card.tsx 一致的 6 种马卡龙柔和卡片底色。
+const webCardTints = [
+  Color(0xfffff0de),
+  Color(0xffffe7ef),
+  Color(0xffe6f3ff),
+  Color(0xffe7f7ee),
+  Color(0xfff0eaff),
+  Color(0xfffff6d6),
+];
+
+bool get isWindowsPlatform => defaultTargetPlatform == TargetPlatform.windows;
+
+bool get isDesktopPlatform =>
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.macOS ||
+    defaultTargetPlatform == TargetPlatform.linux;
+
+/// 与网站 decorations.tsx 一致的顶部彩旗装饰条（用于桌面端宽屏顶部）。
+class BuntingBar extends StatelessWidget {
+  const BuntingBar({super.key});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 18,
+    width: double.infinity,
+    child: CustomPaint(painter: _BuntingPainter()),
+  );
+}
+
+class _BuntingPainter extends CustomPainter {
+  static const _colors = [
+    Color(0xffff8fb1),
+    Color(0xffffd25e),
+    Color(0xff7cc2ff),
+    Color(0xff7fd6a4),
+    Color(0xffff9f68),
+    Color(0xffb9a6f2),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final linePaint = Paint()
+      ..color = const Color(0x99c9a48f)
+      ..strokeWidth = 1.4;
+    canvas.drawLine(Offset(0, 1.5), Offset(size.width, 1.5), linePaint);
+
+    const step = 42.0;
+    const width = 18.0;
+    const height = 14.0;
+    var index = 0;
+    for (var x = 14.0; x < size.width - 10; x += step) {
+      final paint = Paint()
+        ..color = _colors[index % _colors.length].withValues(alpha: .88);
+      final path = Path()
+        ..moveTo(x - width / 2, 2)
+        ..lineTo(x + width / 2, 2)
+        ..lineTo(x + (index.isEven ? 1.5 : -1.5), height + 2)
+        ..close();
+      canvas.drawPath(path, paint);
+      index++;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// 与网站 song-card.tsx 一致的乐器徽章配色。
+Widget instrumentBadge(Instrument instrument, String label) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+  decoration: ShapeDecoration(
+    color: instrument == Instrument.guitar
+        ? const Color(0xffffefd6)
+        : const Color(0xffe3f2ff),
+    shape: const StadiumBorder(),
+  ),
+  child: Text(
+    label,
+    style: TextStyle(
+      fontSize: 11,
+      height: 1.25,
+      fontWeight: FontWeight.w800,
+      color: instrument == Instrument.guitar
+          ? const Color(0xff9b5518)
+          : const Color(0xff286399),
+    ),
+  ),
+);
 
 /// 七个音各自的颜色，与网站按键飘出的音符一致。
 const noteColors = [
@@ -251,10 +341,14 @@ class RoundKey extends StatelessWidget {
     required this.index,
     this.instrument = Instrument.recorder,
     this.letters = false,
+    this.pressed = false,
+    this.highlighted = false,
     this.onTap,
   });
   final int index;
   final bool letters;
+  final bool pressed;
+  final bool highlighted;
   final Instrument instrument;
   String get label => letters ? noteLetters[index] : noteDigits[index];
   String get caption =>
@@ -262,54 +356,74 @@ class RoundKey extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: '$label $caption',
-    child: GestureDetector(
-      onTap: onTap,
-      child: AspectRatio(
-        aspectRatio: 1,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: noteColors[index].withValues(alpha: .55),
-              width: 2.5,
+  Widget build(BuildContext context) {
+    final active = pressed || highlighted;
+    final fill = pressed
+        ? const Color(0xfffff1e4)
+        : highlighted
+        ? peach
+        : Colors.white;
+    final textColor = highlighted && !pressed ? Colors.white : ink;
+    final subColor = highlighted && !pressed
+        ? Colors.white.withValues(alpha: .9)
+        : softInk;
+    return Semantics(
+      button: true,
+      label: '$label $caption',
+      child: GestureDetector(
+        onTap: onTap,
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 70),
+            transform: Matrix4.translationValues(0, pressed ? 3 : 0, 0),
+            decoration: BoxDecoration(
+              color: fill,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: active
+                    ? peachDeep
+                    : noteColors[index].withValues(alpha: .55),
+                width: active ? 3 : 2.5,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: active ? peachDeep.withValues(alpha: .45) : keyShadow,
+                  offset: Offset(0, pressed ? 1 : 4),
+                ),
+              ],
             ),
-            boxShadow: const [
-              BoxShadow(color: keyShadow, offset: Offset(0, 4)),
-            ],
-          ),
-          child: FittedBox(
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 26,
-                      height: 1,
-                      fontWeight: FontWeight.w900,
+            child: FittedBox(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 26,
+                        height: 1,
+                        fontWeight: FontWeight.w900,
+                        color: textColor,
+                      ),
                     ),
-                  ),
-                  Text(
-                    caption,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      height: 1.2,
-                      fontWeight: FontWeight.w800,
-                      color: softInk,
+                    Text(
+                      caption,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        color: subColor,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

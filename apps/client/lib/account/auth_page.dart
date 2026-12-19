@@ -56,11 +56,16 @@ class _AuthPageState extends State<_AuthPage> {
     final title = register
         ? t('注册', 'Register', '登録')
         : t('登录', 'Sign in', 'ログイン');
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
+    return Backdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: Text(title)),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: ListView(
+              padding: const EdgeInsets.all(22),
+              children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             spacing: 8,
@@ -127,6 +132,9 @@ class _AuthPageState extends State<_AuthPage> {
           ),
         ],
       ),
+    ),
+    ),
+    ),
     );
   }
 }

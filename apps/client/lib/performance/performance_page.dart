@@ -2,6 +2,7 @@ part of '../main.dart';
 
 extension _Performance on _RecorderPageState {
   Widget performancePage() {
+    if (isWindowsPlatform) return windowsPerformancePage();
     final song = current;
     final step = !enabled
         ? 0

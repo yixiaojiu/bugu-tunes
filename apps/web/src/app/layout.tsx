@@ -1,14 +1,16 @@
 import type { Metadata, Viewport } from "next";
-import { Nunito } from "next/font/google";
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { Bunting, Sparkles } from "@/components/decorations";
 import { LanguageProvider } from "@/i18n/provider";
 import { OG_IMAGE_PATH, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const nunito = Nunito({
-  subsets: ["latin"],
-  weight: ["600", "800", "900"],
+const nunito = localFont({
+  src: "./fonts/nunito-latin.woff2",
+  weight: "200 1000",
+  style: "normal",
+  display: "swap",
   variable: "--font-nunito",
 });
 
