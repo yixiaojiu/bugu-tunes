@@ -66,6 +66,11 @@ export const messages = {
     en: "Specify approve or reject for decision.",
     ja: "decisionには approve または reject を指定してください。",
   },
+  batchIds: {
+    "zh-CN": "submission_ids 需要为 1–100 条待审 ID 列表",
+    en: "submission_ids must be a list of 1–100 submission IDs.",
+    ja: "submission_idsは1〜100件の投稿IDリストで指定してください。",
+  },
   note: {
     "zh-CN": "review_note 需要是字符串",
     en: "review_note must be a string.",
@@ -120,5 +125,10 @@ export const messages = {
     "zh-CN": "投稿已修改、撤回或处理，请刷新列表后重新审核",
     en: "This submission was edited, withdrawn or reviewed. Refresh the queue.",
     ja: "投稿が変更、取り消し、または審査済みです。一覧を更新してください。",
+  },
+  analyticsUnavailable: {
+    "zh-CN": "统计数据查询失败，请稍后重试或检查 Cloudflare 只读 Token 配置",
+    en: "Unable to load analytics. Try again later or verify your Cloudflare read-only token.",
+    ja: "統計データの取得に失敗しました。しばらく待ってから再試行するか、Cloudflareの読み取りトークンを確認してください。",
   },
 } satisfies Record<string, LocalizedText>;
