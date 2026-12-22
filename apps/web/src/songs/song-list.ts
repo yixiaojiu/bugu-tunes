@@ -1,5 +1,6 @@
 import type { PublishedSong } from '@/features/sheet/notation';
 import { badApple } from '@/songs/bad-apple';
+import { borderOfLife } from '@/songs/border-of-life';
 import { buMianZhiYe } from '@/songs/bu-mian-zhi-ye';
 import { butterfly } from '@/songs/butterfly';
 import { clearSkyOverLiyue } from '@/songs/clear-sky-over-liyue';
@@ -35,6 +36,7 @@ import { pengYouDeJiu } from '@/songs/peng-you-de-jiu';
 import { pingFanZhiLuGuitar } from '@/songs/ping-fan-zhi-lu-guitar';
 import { qiFengLeGuitar } from '@/songs/qi-feng-le-guitar';
 import { qingTianGuitar } from '@/songs/qing-tian-guitar';
+import { sakuraAnataNiDeaeteYokatta } from '@/songs/sakura-anata-ni-deaete-yokatta';
 import { senbonzakura } from '@/songs/senbonzakura';
 import { senbonzakuraFull } from '@/songs/senbonzakura-full';
 import { shionari } from '@/songs/shionari';
@@ -60,6 +62,8 @@ export type SongSource = 'bugu' | 'player';
 
 /** 来源只用于展示和筛选。首页合并站内投稿后按 published_at 排序。 */
 export const songList: (PublishedSong & { source: SongSource })[] = [
+  { ...sakuraAnataNiDeaeteYokatta, source: 'bugu' },
+  { ...borderOfLife, source: 'bugu' },
   { ...xiaoShouLaDaShouGuitar, source: 'bugu' },
   { ...pingFanZhiLuGuitar, source: 'bugu' },
   { ...tongNianGuitar, source: 'bugu' },
