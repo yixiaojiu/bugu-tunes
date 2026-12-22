@@ -71,13 +71,44 @@ List<List<int>> previewNotes(Song song, int bpm, int start, int end) {
   return result;
 }
 
-typedef _SlicedNote = ({
+typedef SlicedNote = ({
   int originalIndex,
   int key,
   double start,
   double end,
   int bar,
 });
+
+const _lateLimitMs = 320;
+
+/// 与 Web 一致，依次匹配同键，只能跳过已起拍的音。
+List<NoteMark?> judgeRhythm(
+  List<SlicedNote> notes,
+  List<NoteMark?> previous,
+  double elapsed,
+  double secondsPerBeat, {
+  int? key,
+}) {
+  final first = previous.indexOf(null);
+  if (first == -1) return previous;
+
+  var pending = first;
+  for (var i = first; i < notes.length; i++) {
+    final offset = ((elapsed - notes[i].start * secondsPerBeat) * 1000).round();
+    if (offset > _lateLimitMs) {
+      pending = i + 1;
+      continue;
+    }
+    if (key == null || offset < -200 || (offset < 0 && i != pending)) break;
+    if (notes[i].key != key) continue;
+
+    final next = previous.toList()..fillRange(first, i, NoteMark.miss);
+    next[i] = offset >= -100 && offset <= 180 ? NoteMark.perfect : NoteMark.good;
+    return next;
+  }
+  if (pending == first) return previous;
+  return previous.toList()..fillRange(first, pending, NoteMark.miss);
+}
 
 class _Preview extends StatefulWidget {
   const _Preview(this.home, this.song, {bool readOnly = false, PlayerMode? mode})
@@ -93,8 +124,6 @@ class _Preview extends StatefulWidget {
 class _PreviewState extends State<_Preview> {
   static const _countInBeats = 4;
   static const _countInLeadSec = 0.3;
-  static const _perfectWindowSec = 0.10;
-  static const _goodWindowSec = 0.20;
 
   final scroll = ScrollController();
   int? first, last;
@@ -133,13 +162,14 @@ class _PreviewState extends State<_Preview> {
   Stopwatch? _rhythmClock;
   Timer? _rhythmTimer;
   int _rhythmClicksPlayed = 0;
-  List<_SlicedNote> _rhythmSlice = const [];
+  int _rhythmActiveIndex = -1;
+  List<SlicedNote> _rhythmSlice = const [];
   int _rhythmTotalBeats = 0;
 
-  List<_SlicedNote> _sliceNotes() {
+  List<SlicedNote> _sliceNotes() {
     final startB = startBeat.toDouble();
     final endB = endBeat.toDouble();
-    final result = <_SlicedNote>[];
+    final result = <SlicedNote>[];
     for (final (i, [key, s, e]) in song.notes.indexed) {
       final onset = s.toDouble();
       if (onset < startB || onset >= endB) continue;
@@ -369,16 +399,11 @@ class _PreviewState extends State<_Preview> {
     final elapsed = _rhythmElapsedSeconds();
     final cursor = elapsed / spb;
 
-    var marksChanged = false;
-    for (var i = 0; i < _rhythmSlice.length; i++) {
-      if (rhythmJudgments[i] == null &&
-          elapsed - _rhythmSlice[i].start * spb > _goodWindowSec) {
-        rhythmJudgments[i] = NoteMark.miss;
-        marksChanged = true;
-      }
-    }
+    final next = judgeRhythm(_rhythmSlice, rhythmJudgments, elapsed, spb);
+    final marksChanged = next != rhythmJudgments;
+    rhythmJudgments = next;
 
-    if (elapsed > _rhythmTotalBeats * spb + _goodWindowSec) {
+    if (elapsed > _rhythmTotalBeats * spb + _lateLimitMs / 1000) {
       _rhythmTimer?.cancel();
       _rhythmTimer = null;
       _rhythmClock?.stop();
@@ -392,16 +417,11 @@ class _PreviewState extends State<_Preview> {
     }
 
     // 更新当前光标所在的音符高亮。
-    _SlicedNote? activeNote;
-    if (cursor >= 0) {
-      for (final n in _rhythmSlice) {
-        if (cursor >= n.start && cursor < n.end) {
-          activeNote = n;
-          break;
-        }
-      }
-    }
-    if (activeNote != null) {
+    final index = _rhythmSlice.indexWhere(
+      (n) => cursor >= n.start && cursor < n.end,
+    );
+    if (index != -1) {
+      final activeNote = _rhythmSlice[index];
       _setHighlight(activeNote.bar, activeNote.originalIndex);
     } else if (active >= 0) {
       _clearHighlights();
@@ -411,8 +431,11 @@ class _PreviewState extends State<_Preview> {
         ? (-rhythmCursorBeat!).ceil()
         : null;
     final nextCount = cursor < 0 ? (-cursor).ceil() : null;
-    if (marksChanged || prevCount != nextCount || rhythmCursorBeat == null) {
-      setState(() => rhythmCursorBeat = cursor);
+    if (marksChanged || prevCount != nextCount || index != _rhythmActiveIndex) {
+      setState(() {
+        rhythmCursorBeat = cursor;
+        _rhythmActiveIndex = index;
+      });
     } else {
       rhythmCursorBeat = cursor;
     }
@@ -420,17 +443,14 @@ class _PreviewState extends State<_Preview> {
 
   void _rhythmPress(int key) {
     if (rhythmPhase != 'playing' || _rhythmClock == null) return;
-    final idx = rhythmJudgments.indexOf(null);
-    if (idx == -1) return;
-    final note = _rhythmSlice[idx];
-    final spb = 60.0 / bpm;
-    final elapsed = _rhythmElapsedSeconds();
-    final offset = (elapsed - note.start * spb).abs();
-    if (note.key != key || offset > _goodWindowSec) return;
-    setState(() {
-      rhythmJudgments[idx] =
-          offset <= _perfectWindowSec ? NoteMark.perfect : NoteMark.good;
-    });
+    final next = judgeRhythm(
+      _rhythmSlice,
+      rhythmJudgments,
+      _rhythmElapsedSeconds(),
+      60.0 / bpm,
+      key: key,
+    );
+    if (next != rhythmJudgments) setState(() => rhythmJudgments = next);
   }
 
   void _stopRhythm({bool notify = true}) {
@@ -439,6 +459,7 @@ class _PreviewState extends State<_Preview> {
     _rhythmClock?.stop();
     _rhythmClock = null;
     _rhythmClicksPlayed = 0;
+    _rhythmActiveIndex = -1;
     if (notify && mounted) {
       _clearHighlights();
       setState(() {
@@ -689,7 +710,7 @@ class _PreviewState extends State<_Preview> {
     }
   }
 
-  Map<int, NoteMark>? _currentMarks(List<_SlicedNote> slice) {
+  Map<int, NoteMark>? _currentMarks(List<SlicedNote> slice) {
     if (widget.mode == PlayerMode.wait) {
       if (waitIndex == 0) return null;
       return {
@@ -708,12 +729,15 @@ class _PreviewState extends State<_Preview> {
     return null;
   }
 
-  int? _hintKeyForMode(List<_SlicedNote> slice) {
+  int? _hintKeyForMode(List<SlicedNote> slice) {
     if (widget.mode == PlayerMode.preview) return activeKey;
     if (widget.mode == PlayerMode.wait) {
       return waitIndex < slice.length ? slice[waitIndex].key : null;
     }
     if (widget.mode == PlayerMode.rhythm && rhythmPhase == 'playing') {
+      if (_rhythmActiveIndex != -1 && rhythmJudgments[_rhythmActiveIndex] == null) {
+        return _rhythmSlice[_rhythmActiveIndex].key;
+      }
       final nextIdx = rhythmJudgments.indexOf(null);
       if (nextIdx >= 0 && nextIdx < _rhythmSlice.length) {
         return _rhythmSlice[nextIdx].key;
@@ -750,7 +774,7 @@ class _PreviewState extends State<_Preview> {
     ),
   );
 
-  Widget _buildWaitControls(List<_SlicedNote> slice) {
+  Widget _buildWaitControls(List<SlicedNote> slice) {
     final t = widget.home.t;
     final hasNotes = slice.isNotEmpty;
     final finished = hasNotes && waitIndex >= slice.length;
@@ -837,7 +861,7 @@ class _PreviewState extends State<_Preview> {
     );
   }
 
-  Widget _buildRhythmControls(List<_SlicedNote> slice) {
+  Widget _buildRhythmControls(List<SlicedNote> slice) {
     final t = widget.home.t;
     final hasNotes = slice.isNotEmpty;
     final playing = rhythmPhase == 'playing';
@@ -1053,6 +1077,7 @@ class _PreviewState extends State<_Preview> {
                     key: keys[i],
                     valueListenable: highlights[i],
                     builder: (_, int? note, _) => _Bar(
+                      instantHighlight: widget.mode == PlayerMode.rhythm,
                       beats: song.measures[i],
                       instrument: song.instrument,
                       letters: widget.home.player['sheetLetters'] as bool,

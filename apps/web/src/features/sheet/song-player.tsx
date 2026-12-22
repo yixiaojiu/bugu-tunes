@@ -1003,13 +1003,14 @@ function RhythmPanel({
     miss: rhythm.judgments.filter((judgment) => judgment === "miss").length,
   };
   const cursorBeat = rhythm.cursorBeat;
-  const activeNote =
+  const activeSliceIndex =
     cursorBeat === null || cursorBeat < 0
-      ? undefined
-      : slice.notes.find(
+      ? -1
+      : slice.notes.findIndex(
           (note) => cursorBeat >= note.start && cursorBeat < note.start + note.duration,
         );
-  const nextSliceIndex = rhythm.judgments.indexOf(null);
+  const hintIndex =
+    rhythm.judgments[activeSliceIndex] === null ? activeSliceIndex : rhythm.judgments.indexOf(null);
   // 准算 1 分、还行算 0.6 分，按得分率给 1–3 颗星。
   const score = hasNotes ? (counts.perfect + counts.good * 0.6) / slice.notes.length : 0;
   const stars = score >= 0.9 ? 3 : score >= 0.6 ? 2 : 1;
@@ -1037,7 +1038,8 @@ function RhythmPanel({
   const sheetNode = (
     <SheetView
       sheet={sheet}
-      activeNoteIndex={activeNote === undefined ? null : activeNote.originalIndex}
+      activeNoteIndex={activeSliceIndex === -1 ? null : slice.notes[activeSliceIndex].originalIndex}
+      instantHighlight
       noteMarks={noteMarks}
       keyLabel={keyLabel}
       instrument={instrument}
@@ -1056,7 +1058,7 @@ function RhythmPanel({
       }}
       onRelease={(key) => void releaseKeyTone(key, instrument)}
       hintKey={
-        rhythm.phase === "playing" && nextSliceIndex !== -1 ? slice.notes[nextSliceIndex].key : null
+        rhythm.phase === "playing" && hintIndex !== -1 ? slice.notes[hintIndex].key : null
       }
       keyLabel={keyLabel}
       instrument={instrument}

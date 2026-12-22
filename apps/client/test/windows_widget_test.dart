@@ -262,6 +262,59 @@ void main() {
     },
   );
 
+  // 与 Web 共用同一组节奏用例：120 BPM 的 [1223]，每音间隔 125 ms。
+  final notes = [
+    for (final (i, key) in [0, 1, 1, 2].indexed)
+      (originalIndex: i, key: key, start: i / 4, end: (i + 1) / 4, bar: 0),
+  ];
+  final initial = List<NoteMark?>.filled(notes.length, null);
+
+  test('Windows 节奏保留提前容差，放宽晚按判定', () {
+    for (final (ms, expected) in [
+      (-201, null),
+      (-200, NoteMark.good),
+      (-101, NoteMark.good),
+      (-100, NoteMark.perfect),
+      (180, NoteMark.perfect),
+      (181, NoteMark.good),
+      (320, NoteMark.good),
+      (321, NoteMark.miss),
+    ]) {
+      expect(judgeRhythm(notes, initial, ms / 1000, 0.5, key: 0), [
+        expected,
+        null,
+        null,
+        null,
+      ], reason: '$ms ms');
+    }
+  });
+
+  test('Windows 节奏漏音后接回，连续同键一次只计一音', () {
+    expect(judgeRhythm(notes, initial, 0.1, 0.5, key: 1), same(initial));
+    expect(judgeRhythm(notes, initial, 0.2, 0.5, key: 5), same(initial));
+    final hit = judgeRhythm(notes, initial, 0.125, 0.5, key: 1);
+    expect(hit, [NoteMark.miss, NoteMark.perfect, null, null]);
+    expect(judgeRhythm(notes, hit, 0.25, 0.5, key: 1), [
+      NoteMark.miss,
+      NoteMark.perfect,
+      NoteMark.perfect,
+      null,
+    ]);
+    expect(judgeRhythm(notes, initial, 0.32, 0.5), same(initial));
+    expect(judgeRhythm(notes, initial, 0.321, 0.5), [
+      NoteMark.miss,
+      null,
+      null,
+      null,
+    ]);
+    expect(judgeRhythm(notes, initial, 0.33, 0.5, key: 1), [
+      NoteMark.miss,
+      NoteMark.good,
+      null,
+      null,
+    ]);
+  });
+
   test('WindowsPlayerStore 持久化 state.json 与默认桌面设置', () async {
     final store = WindowsPlayerStore(dir);
     await store.load();

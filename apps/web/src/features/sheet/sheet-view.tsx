@@ -20,6 +20,7 @@ export type NoteMark = "done" | Judgment;
 interface SheetViewProps {
   sheet: ParsedSheet;
   activeNoteIndex: number | null;
+  instantHighlight?: boolean;
   noteMarks?: (NoteMark | null)[];
   keyLabel: KeyLabel;
   /** 当前乐器，决定音符格子的主/副标注（竖笛数字唱名或吉他和弦名）。 */
@@ -45,6 +46,7 @@ const MARK_CLASSES: Record<NoteMark, string> = {
 export function SheetView({
   sheet,
   activeNoteIndex,
+  instantHighlight,
   noteMarks,
   keyLabel,
   instrument = DEFAULT_INSTRUMENT,
@@ -145,7 +147,9 @@ export function SheetView({
                     <span
                       // biome-ignore lint/suspicious/noArrayIndexKey: 格子的顺序固定
                       key={stepIndex}
-                      className={`flex min-w-0 flex-1 flex-col items-center justify-center transition-all duration-100 ${
+                      className={`flex min-w-0 flex-1 flex-col items-center justify-center ${
+                        instantHighlight ? "" : "transition-all duration-100"
+                      } ${
                         landscape
                           ? "h-10 rounded-lg"
                           : compact

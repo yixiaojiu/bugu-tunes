@@ -11,6 +11,7 @@ class _Bar extends StatelessWidget {
     required this.index,
     required this.selected,
     required this.activeNote,
+    required this.instantHighlight,
     required this.compact,
     required this.onTap,
     this.marks,
@@ -21,6 +22,7 @@ class _Bar extends StatelessWidget {
   final bool selected, compact, letters;
   final Instrument instrument;
   final int? activeNote;
+  final bool instantHighlight;
   final VoidCallback? onTap;
   final Map<int, NoteMark>? marks;
 
@@ -143,7 +145,7 @@ class _Bar extends StatelessWidget {
     }
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 90),
+      duration: instantHighlight ? Duration.zero : const Duration(milliseconds: 90),
       height: compact ? 38 : 54,
       alignment: Alignment.center,
       decoration: BoxDecoration(
