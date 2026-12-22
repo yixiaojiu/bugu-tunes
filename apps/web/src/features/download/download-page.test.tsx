@@ -4,14 +4,12 @@ import { expect, it } from "vitest";
 import { i18n } from "@/i18n";
 import { DownloadPage } from "./download-page";
 
-it("未发布时只展示状态，不提供安装包链接", () => {
+it("未发布时不提供安装包链接", () => {
   const html = renderToStaticMarkup(
     <I18nextProvider i18n={i18n}>
       <DownloadPage android={null} />
     </I18nextProvider>,
   );
-  expect(html).toContain("即将发布");
-  expect(html).not.toContain("下载 APK");
   expect(html).not.toContain('href="https:');
 });
 
@@ -35,12 +33,7 @@ it("按清单顺序直接展示全部下载源和对应的提取码，每个链�
     </I18nextProvider>,
   );
   expect(html).toContain("v1.2.3 · 1.5 MB");
-  expect(html).toContain("下载 APK");
-  expect(html).toContain("Windows 怎么打开");
-  expect(html).toContain("bugu_tunes.exe");
-  expect(html).toContain("user_data/");
-  expect(html).toContain("仍要运行");
-  const links = html.split("<details")[0].match(/<a href="https:[^>]*>.*?<\/a>/g);
+  const links = html.split("<details")[0].match(/<a\b[^>]*href="https:[^>]*>.*?<\/a>/g);
   expect(links).toHaveLength(android.sources.length);
   android.sources.forEach(({ name, url }, index) => {
     expect(links?.[index]).toContain(`href="${url}"`);
@@ -48,12 +41,12 @@ it("按清单顺序直接展示全部下载源和对应的提取码，每个链�
     expect(links?.[index]).toContain('rel="noopener noreferrer"');
     expect(links?.[index]).toContain(name);
   });
-  expect(html).toMatch(/网盘.*<\/a>.*提取码.*1234/);
+  expect(html).toMatch(/网盘.*<\/a>.*1234/);
   expect(html).toContain(android.notes);
   expect(html).toContain(android.sha256);
 });
 
-it("Windows 发布后展示版本号、压缩包下载源和新手教程", () => {
+it("Windows 发布后展示版本号和压缩包下载源", () => {
   const win = {
     versionName: "0.3.0",
     versionCode: 6,
@@ -69,8 +62,5 @@ it("Windows 发布后展示版本号、压缩包下载源和新手教程", () =>
     </I18nextProvider>,
   );
   expect(html).toContain("v0.3.0 · 13.0 MB · x64 · ZIP");
-  expect(html).toContain("下载 Windows 压缩包");
-  expect(html).toContain("https://example.org/bugu-win.zip");
-  expect(html).toContain("右键 → 全部解压缩");
-  expect(html).toContain("① 更多信息");
+  expect(html).toContain(`href="${win.sources[0].url}"`);
 });

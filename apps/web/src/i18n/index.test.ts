@@ -1,4 +1,7 @@
+import { parseSongJson } from "@bugu-tunes/shared";
 import { describe, expect, it } from "vitest";
+import { getInstrumentGuide, instrumentGuides } from "@/features/guide/guides";
+import { IMPORT_PROMPTS, PROMPT_EXAMPLE } from "@/features/import/import-prompt";
 import { browserLanguage, i18n, resources } from "./index";
 
 describe("语言选择", () => {
@@ -38,4 +41,21 @@ describe("语言选择", () => {
     }
     expect(i18n.getFixedT("ja")("library.add", { title: "A&B <春>" })).toContain("A&B <春>");
   });
+});
+
+it("各语言的导入提示词都包含可解析的谱面示例", () => {
+  for (const prompt of Object.values(IMPORT_PROMPTS)) {
+    const example = prompt.split("```json")[1].split("```")[0];
+    expect(parseSongJson(example)).toEqual(PROMPT_EXAMPLE);
+  }
+});
+
+it("切换语言不影响指南的默认乐器和按乐器查询", () => {
+  for (const language of Object.keys(resources)) {
+    const guides = instrumentGuides(i18n.getFixedT(language));
+    expect(getInstrumentGuide(null, guides)?.id).toBe("recorder");
+    expect(getInstrumentGuide("", guides)?.id).toBe("recorder");
+    expect(getInstrumentGuide("guitar", guides)?.id).toBe("guitar");
+    expect(getInstrumentGuide("unknown", guides)).toBeUndefined();
+  }
 });

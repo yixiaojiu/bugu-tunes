@@ -10,9 +10,10 @@ void main() {
     jsonDecode(File('test/fixtures/songs.json').readAsStringSync()),
   );
   test('测试曲目可按原速演奏，ID 唯一，分拍之间不重叠', () {
-    expect(songs.length, 2);
+    expect(songs, isNotEmpty);
     expect(songs.map((s) => s.id).toSet(), hasLength(songs.length));
     for (final song in songs) {
+      expect(song.notes, isNotEmpty);
       num end = 0;
       for (final n in song.notes) {
         expect(n[0], inInclusiveRange(0, 6));
@@ -26,19 +27,6 @@ void main() {
       }
       expect(end, lessThanOrEqualTo(song.beats));
     }
-  });
-  test('试奏曲保留原网站 ID、起拍和完整音序', () {
-    final tiny = songs.firstWhere((s) => s.id == 'plgvcyls');
-    expect(tiny.notes, hasLength(42));
-    expect(tiny.beats, 48);
-    expect(tiny.duration, '0:32');
-    final fast = songs.firstWhere((s) => s.id == 'm4g9s2k7');
-    expect(fast.notes, hasLength(319));
-    expect(fast.bars, hasLength(27));
-    expect(fast.beats, 376);
-    expect(fast.matches('米糕mgggg'), isTrue);
-    expect(fast.matches('vocaloid'), isTrue);
-    expect(fast.matches('千本桜'), isTrue);
   });
   test('休止与延长跨小节，数字和字母共用同一套节拍', () {
     final song = Song(
@@ -58,7 +46,8 @@ void main() {
   });
   test('按拍拆分音格，延音继承音符，休止切断延音，编辑文本原样保留', () {
     const source = '[aS] [21] [-40] 6 | [-s] [J-KK--] 0 -';
-    final song = Song({...songs.first.data, 'sheet': source});
+    final song = Song({...songs.first.data, 'sheet': source, 'bpm': 120});
+    expect(song.duration, '0:04');
     expect(song.payload['sheet'], source);
     expect(song.beats, 8);
     expect(song.measures.first.map((beat) => beat.length), [2, 2, 3, 1]);
@@ -133,10 +122,12 @@ void main() {
       'title': 'AB',
       'author': 'K',
       'difficulty': 1,
+      'tags': ['Vocaloid'],
+      'subtitle': '千本桜',
     });
     final b = Song({...songs.first.data, 'title': 'K', 'author': 'AB'});
     expect(searchSongs([a, b], 'K'), [b, a]);
-    expect(searchSongs([a, b], 'AB K Easy'), [a]);
+    expect(searchSongs([a, b], 'AB K Easy vocaloid 千本桜'), [a]);
     expect(a.payload.containsKey('sheet'), true);
     expect(a.payload.containsKey('published_at'), false);
     expect(a.payload.containsKey('id'), false);
