@@ -26,6 +26,7 @@ import {
 import { SongExportMenu } from "@/features/sheet/song-export-menu";
 import { SongPlayer } from "@/features/sheet/song-player";
 import { usePageTitle } from "@/i18n/provider";
+import { SITE_URL } from "@/lib/site";
 import { songList } from "@/songs/song-list";
 
 const BACK_LINK_CLASS =
@@ -152,13 +153,8 @@ export function SongDetail() {
             <SongExportMenu
               song={song}
               sheet={sheet}
-              creditText={
-                song.author !== undefined
-                  ? `${builtinSong?.source === "player" ? t("sheet.creditPlayer") : t("sheet.creditAuthor")}${song.author}`.replace(
-                      /^\s*·\s*/,
-                      "",
-                    )
-                  : undefined
+              sourceUrl={
+                builtinSong || isCommunitySong ? `${SITE_URL}/song?id=${song.id}` : undefined
               }
             />
           </div>

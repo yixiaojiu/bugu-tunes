@@ -77,6 +77,8 @@ function pushAscii(target: number[], text: string) {
 export interface MidiExportOptions {
   bpm: number;
   title?: string;
+  /** 写入曲目开头的 UTF-8 文本事件，可用于标注整理者和原谱链接。 */
+  text?: string;
   instrument?: InstrumentId;
   program?: number;
 }
@@ -97,6 +99,10 @@ export function buildMidiFile(sheet: ParsedSheet, options: MidiExportOptions): U
   if (title) {
     const titleBytes = Array.from(new TextEncoder().encode(title));
     trackBytes.push(0x00, 0xff, 0x03, ...encodeVlq(titleBytes.length), ...titleBytes);
+  }
+  if (options.text) {
+    const text = new TextEncoder().encode(options.text);
+    trackBytes.push(0x00, 0xff, 0x01, ...encodeVlq(text.length), ...text);
   }
 
   // Set Tempo (Meta 0x51)

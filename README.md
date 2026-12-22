@@ -47,6 +47,7 @@ The in-game recorder has seven pitches in one octave. Arrangers transpose melodi
 - **Submit to library** from the editor or a local score. A creator account is required for submissions. Email is optional. In **My music → Submissions**, check review status, submit a revision, withdraw a pending submission or unpublish a score. The published version remains available during revision review.
 - Share published scores using `/song?id=xxxxxxxx`. The ID survives title changes. A link to a local score only works in the browser where it was saved.
 - Visit the [app download page](https://bugu-tunes.yixiaojiu.top/download) for Android release information and download links when available.
+- When using public scores in a noncommercial project, keep the arranger’s name, profile link and original score link. See [Using scores](https://bugu-tunes.yixiaojiu.top/usage) for a credit example, both catalog endpoints and sync guidance.
 
 ## 📝 Notation and JSON
 

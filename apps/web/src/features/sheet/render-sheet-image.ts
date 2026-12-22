@@ -90,6 +90,7 @@ export interface SheetImageLabels {
   keyModeTag: string;
   notesPrefix: string;
   footerBrand: string;
+  sourceUrl?: string;
 }
 
 /**
@@ -341,9 +342,12 @@ export async function renderSheetToPngBlob(
 
   // 5. 底部轻量水印
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(74,55,82,0.42)";
-  ctx.font = `700 12px ${FONT_FAMILY}`;
-  ctx.fillText(labels.footerBrand, CANVAS_WIDTH / 2, footerTop + 12);
+  ctx.fillStyle = "rgba(74,55,82,0.68)";
+  ctx.font = `700 14px ${FONT_FAMILY}`;
+  const footer = labels.sourceUrl
+    ? `${labels.footerBrand} · ${labels.sourceUrl}`
+    : labels.footerBrand;
+  ctx.fillText(footer, CANVAS_WIDTH / 2, footerTop + 12);
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {

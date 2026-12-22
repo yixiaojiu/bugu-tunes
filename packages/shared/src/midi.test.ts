@@ -93,6 +93,22 @@ function parseTrackEvents(bytes: Uint8Array) {
 }
 
 describe("MIDI 导出", () => {
+  it("署名和原谱链接写入零拍文本事件，不改变音符、速度或曲名", () => {
+    const sheet = parseSheet("[AS] D -");
+    const options = { title: "曲谱", bpm: 125 };
+    const text =
+      "整理者 · 小调\nhttps://example.org/" +
+      "a".repeat(80) +
+      "\nhttps://bugu-tunes.yixiaojiu.top/song?id=abcd1234";
+    const events = parseTrackEvents(buildMidiFile(sheet, { ...options, text }));
+    expect(events.filter((event) => event.type === "meta:1")).toEqual([
+      { tick: 0, type: "meta:1", data: Array.from(new TextEncoder().encode(text)) },
+    ]);
+    expect(events.filter((event) => event.type !== "meta:1")).toEqual(
+      parseTrackEvents(buildMidiFile(sheet, options)),
+    );
+  });
+
   it("编码标准 SMF0 文件头、速度、竖笛音色、音高与时值", () => {
     const bytes = exportSongToMidi({
       title: "小星星",

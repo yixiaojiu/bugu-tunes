@@ -882,6 +882,19 @@ export function SongEditor() {
         </p>
       )}
 
+      {(apiEnabled || isCommunityEdit) && (
+        <p className="mb-3 text-xs leading-5 font-semibold text-ink/70">
+          {t("usage.notice")}{" "}
+          <Link
+            href="/usage"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-bold underline underline-offset-4 hover:text-ink"
+          >
+            {t("usage.title")} ↗
+          </Link>
+        </p>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {isCommunityEdit ? (
           <button

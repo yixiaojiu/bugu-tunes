@@ -413,6 +413,19 @@ void main() {
     expect(find.text('播放'), findsNothing);
   });
 
+  testWidgets('写谱页可直接打开使用说明，不触发投稿', (tester) async {
+    await open(tester, size: const Size(320, 640));
+    await tap(tester, '创作');
+    await tap(tester, '自己写谱');
+    final usage = find.textContaining('曲谱使用说明');
+    expect(usage, findsOneWidget);
+    expect(openedUrl, isNull);
+    await tester.tap(usage);
+    await tester.pumpAndSettle();
+    expect(openedUrl, '$site/usage');
+    expect(find.text('提交审核'), findsOneWidget);
+  });
+
   testWidgets('写谱和歌曲共用标注，保留选区、分拍、休止和未闭合括号', (tester) async {
     await open(tester, size: const Size(320, 720));
     await tap(tester, '小星星');

@@ -650,6 +650,34 @@ class _EditorState extends State<_Editor> {
                           ),
                         ],
                       ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: ink.withValues(alpha: 0.72),
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => h.visit('$site/usage'),
+                        child: Text.rich(
+                          TextSpan(
+                            text: t(
+                              '公开投稿可能被其他平台署名引用。 ',
+                              'Others may share your score with credit. ',
+                              '他のサイトにクレジット付きで掲載されることがあります。 ',
+                            ),
+                            children: [
+                              TextSpan(
+                                text: t('曲谱使用说明', 'Guide', '利用ガイド'),
+                                style: const TextStyle(
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ],
+                          ),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 12, height: 1.2),
+                        ),
+                      ),
                     ],
                   ),
                 ),
