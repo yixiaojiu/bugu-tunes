@@ -6,9 +6,36 @@ export type Judgment = "perfect" | "good" | "miss";
 
 /** 预备拍数，固定一小节。 */
 const COUNT_IN_BEATS = 4;
-/** 判定窗口，单位：秒；面向零基础玩家，比音游宽松。 */
-const PERFECT_WINDOW_SECONDS = 0.1;
-const GOOD_WINDOW_SECONDS = 0.2;
+const LATE_LIMIT_MS = 320;
+
+/** 按谱面顺序匹配。可以接回已起拍的后续音，不能靠抢拍跳过尚可弹的音。 */
+export function judgeRhythm(
+  notes: SheetSlice["notes"],
+  previous: (Judgment | null)[],
+  elapsed: number,
+  secondsPerBeat: number,
+  key?: NoteKey,
+) {
+  const first = previous.indexOf(null);
+  if (first === -1) return previous;
+
+  let pending = first;
+  for (let i = first; i < notes.length; i += 1) {
+    const ms = (elapsed - notes[i].start * secondsPerBeat) * 1000;
+    const offset = Math.sign(ms) * Math.round(Math.abs(ms)); // 与 Dart 一样，半毫秒向远离零的方向取整。
+    if (offset > LATE_LIMIT_MS) {
+      pending = i + 1;
+      continue;
+    }
+    if (key === undefined || offset < -200 || (offset < 0 && i !== pending)) break;
+    if (notes[i].key !== key) continue;
+
+    const next = [...previous].fill("miss", first, i);
+    next[i] = offset >= -100 && offset <= 180 ? "perfect" : "good";
+    return next;
+  }
+  return pending === first ? previous : [...previous].fill("miss", first, pending);
+}
 
 interface RhythmSession {
   context: AudioContext;
@@ -19,7 +46,7 @@ interface RhythmSession {
 
 /**
  * 节奏模式：预备拍后光标按 bpm 前进，按键与音符起始时刻的偏差决定判定。
- * 只判定「第一个还没判定的音」，按错键或偏差超出窗口时不判定，超时未按记为 miss。
+ * 光标与按键都使用音频时钟，按键时同步结算上一帧之后超时的音。
  */
 export function useRhythmPractice(slice: SheetSlice, bpm: number) {
   const [phase, setPhase] = useState<"idle" | "playing" | "finished">("idle");
@@ -44,23 +71,9 @@ export function useRhythmPractice(slice: SheetSlice, bpm: number) {
     const tick = () => {
       const elapsed = context.currentTime - startTime;
       setCursorBeat(elapsed / secondsPerBeat);
-      setJudgments((previous) => {
-        let next = previous;
-        slice.notes.forEach((note, index) => {
-          if (
-            previous[index] === null &&
-            elapsed - note.start * secondsPerBeat > GOOD_WINDOW_SECONDS
-          ) {
-            if (next === previous) {
-              next = [...previous];
-            }
-            next[index] = "miss";
-          }
-        });
-        return next;
-      });
+      setJudgments((previous) => judgeRhythm(slice.notes, previous, elapsed, secondsPerBeat));
 
-      if (elapsed > slice.totalBeats * secondsPerBeat + GOOD_WINDOW_SECONDS) {
+      if (elapsed > slice.totalBeats * secondsPerBeat + LATE_LIMIT_MS / 1000) {
         frameRef.current = null;
         sessionRef.current = null;
         setCursorBeat(null);
@@ -81,20 +94,9 @@ export function useRhythmPractice(slice: SheetSlice, bpm: number) {
       return;
     }
     const elapsed = session.context.currentTime - session.startTime;
-    setJudgments((previous) => {
-      const index = previous.indexOf(null);
-      if (index === -1) {
-        return previous;
-      }
-      const note = slice.notes[index];
-      const offset = Math.abs(elapsed - note.start * session.secondsPerBeat);
-      if (note.key !== key || offset > GOOD_WINDOW_SECONDS) {
-        return previous;
-      }
-      const next = [...previous];
-      next[index] = offset <= PERFECT_WINDOW_SECONDS ? "perfect" : "good";
-      return next;
-    });
+    setJudgments((previous) =>
+      judgeRhythm(slice.notes, previous, elapsed, session.secondsPerBeat, key),
+    );
   }
 
   function stop() {

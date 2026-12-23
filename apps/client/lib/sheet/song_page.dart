@@ -168,7 +168,7 @@ class _SongPageState extends State<_SongPage> {
       child: Backdrop(
         child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
+        appBar: fullscreen && song.instrument == Instrument.musicTiles ? null : AppBar(
           toolbarHeight: fullscreen
               ? 40
               : compact
@@ -188,13 +188,14 @@ class _SongPageState extends State<_SongPage> {
           actions: fullscreen
               ? [notation, const SizedBox(width: 12)]
               : [
-                  Chunky(
-                    height: 36,
-                    fontSize: 13,
-                    icon: Icons.piano_rounded,
-                    label: t('自动演奏', 'Auto-play', '自動演奏'),
-                    onPressed: () => home.perform(song),
-                  ),
+                  if (song.instrument != Instrument.musicTiles)
+                    Chunky(
+                      height: 36,
+                      fontSize: 13,
+                      icon: Icons.piano_rounded,
+                      label: t('自动演奏', 'Auto-play', '自動演奏'),
+                      onPressed: () => home.perform(song),
+                    ),
                   IconButton(
                     tooltip: t('收藏', 'Favorite', 'お気に入り'),
                     onPressed: () async {
@@ -212,6 +213,10 @@ class _SongPageState extends State<_SongPage> {
                     tooltip: t('更多', 'More', 'その他'),
                     icon: const Icon(Icons.more_horiz_rounded),
                     onSelected: (value) async {
+                      if (value == 'draft') {
+                        await home.edit(initial: {...song.payload, 'instrument': 'music_tiles'});
+                        return;
+                      }
                       if (value == 'info') {
                         info();
                         return;
@@ -235,6 +240,11 @@ class _SongPageState extends State<_SongPage> {
                         value: 'info',
                         child: Text(t('曲目信息', 'Details', '曲の情報')),
                       ),
+                      if (song.instrument == Instrument.recorder)
+                        PopupMenuItem(
+                          value: 'draft',
+                          child: Text(t("转成地砖草稿", "Make a tile draft", "タイル譜に変換")),
+                        ),
                       PopupMenuItem(
                         value: 'share',
                         child: Text(t('分享', 'Share', '共有')),
@@ -304,7 +314,7 @@ class _SongPageState extends State<_SongPage> {
                       ),
                       const SizedBox(height: 14),
                     ],
-                    if (!fullscreen)
+                    if (song.instrument != Instrument.musicTiles && !fullscreen)
                       Row(
                         children: [
                           Expanded(child: modes),
@@ -320,7 +330,14 @@ class _SongPageState extends State<_SongPage> {
                             ),
                         ],
                       ),
-                    Expanded(child: _Preview(home, song, mode: mode)),
+                    Expanded(
+                      child: song.instrument == Instrument.musicTiles
+                          ? _TilePlayer(home, song,
+                              fullscreen: fullscreen,
+                              onFullscreen: enterFullscreen,
+                            )
+                          : _Preview(home, song, mode: mode),
+                    ),
                   ],
                 ),
               ),

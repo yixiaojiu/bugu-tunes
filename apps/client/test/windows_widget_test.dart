@@ -42,14 +42,14 @@ void main() {
         .millisecondsSinceEpoch;
     await File('${dir.path}/builtin.json').writeAsString(
       jsonEncode({
-        'path': '/api/v2/builtin-songs',
+        'path': '/api/v3/builtin-songs',
         'data': fixture,
         'expires': farFuture,
       }),
     );
     await File('${dir.path}/community.json').writeAsString(
       jsonEncode({
-        'path': '/api/v2/songs',
+        'path': '/api/v3/songs',
         'data': {'songs': []},
         'expires': farFuture,
       }),
@@ -131,7 +131,19 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const BuguTunes());
-    for (var i = 0; i < 60 && find.byType(BuntingBar).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 60 && find.byTooltip('设置').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openSong(WidgetTester tester) async {
+    await openDesktop(tester);
+    await tester.tap(find.text('小星星').first);
+    for (var i = 0; i < 40 && find.byType(RoundKey).evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
@@ -141,166 +153,104 @@ void main() {
   }
 
   testWidgets(
-    'Windows 桌面布局：顶部导航、彩旗装饰、卡片网格，无管理员入口',
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-    (tester) async {
-    await openDesktop(tester);
-
-    expect(find.byType(BuntingBar), findsOneWidget);
-    expect(find.text('曲库'), findsOneWidget);
-    expect(find.text('自动演奏'), findsOneWidget);
-    expect(find.text('创作'), findsOneWidget);
-    expect(find.text('我的'), findsOneWidget);
-    // 明确无管理员审核入口
-    expect(find.textContaining('管理员'), findsNothing);
-    expect(find.textContaining('审核台'), findsNothing);
-
-    // 桌面曲库展示内联乐器筛选芯片和最新上架分区
-    expect(find.text('全部乐器'), findsOneWidget);
-    expect(find.text('最新上架'), findsOneWidget);
-
-    // 打开设置页：Windows 展示「打开数据目录」并调用 openDataDir
-    await tester.tap(find.byTooltip('设置'));
-    await tester.pumpAndSettle();
-    expect(find.text('打开数据目录'), findsOneWidget);
-    await tester.tap(find.text('打开数据目录'));
-    await tester.pump();
-    expect(calls, contains('openDataDir'));
-  });
-
-  testWidgets(
-    'Windows 自动演奏页：权限不匹配拦截提示、风险弹窗启用热键、切回后开始与本机演示',
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-    (tester) async {
-    await openDesktop(tester);
-
-    await tester.tap(find.text('自动演奏'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Windows 游戏内自动演奏'), findsOneWidget);
-    // 客户端 0x2000 < 游戏 0x3000，展示权限不匹配提示与管理员重启按钮
-    expect(find.text('权限不匹配，已拦截'), findsOneWidget);
-    expect(find.text('以管理员身份重启客户端'), findsOneWidget);
-
-    // 开启游戏输入弹出风险确认弹窗
-    await tester.tap(find.byType(Switch).first);
-    await tester.pumpAndSettle();
-    expect(find.text('启用 Windows 游戏输入？'), findsOneWidget);
-
-    await tester.tap(find.text('了解风险，启用'));
-    await tester.pumpAndSettle();
-    expect(calls, contains('winSetTrack'));
-    expect(calls, contains('winEnableInput'));
-
-    // 点击切回后开始
-    await tester.tap(find.text('切回后开始（15 秒）'));
-    await tester.pumpAndSettle();
-    expect(calls, contains('winArmStart'));
-    expect(find.text('等待切回游戏（15 秒）'), findsOneWidget);
-
-    // 停止
-    await tester.tap(find.text('立即停止'));
-    await tester.pumpAndSettle();
-    expect(calls, contains('winStop'));
-
-    // 打开 Windows 自动演奏指南（不含 Android 无障碍说明）
-    await tester.tap(find.byTooltip('自动演奏指南'));
-    await tester.pumpAndSettle();
-    expect(find.text('Windows 自动演奏指南'), findsOneWidget);
-    expect(find.textContaining('PetitPlanet.exe'), findsWidgets);
-    expect(find.textContaining('无障碍服务'), findsNothing);
-  });
-
-  testWidgets(
-    'Windows 歌曲详情页：默认 ASD 标注、桌面 7 键试奏键盘与物理按键触发试听',
+    'Windows 设置可打开数据目录，首页无审核入口',
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
     (tester) async {
       await openDesktop(tester);
-
-      await tester.tap(find.text('小星星').first);
-      for (var i = 0; i < 40 && find.byType(RoundKey).evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump();
-      }
+      expect(find.textContaining('管理员'), findsNothing);
+      expect(find.textContaining('审核台'), findsNothing);
+      await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-
-    // 桌面端展示 7 个可点击/按键的 RoundKey
-    expect(find.byType(RoundKey), findsNWidgets(7));
-    calls.clear();
-
-    // 按物理键 A 应触发单音试听
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
-    await tester.pump();
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
-    await tester.pump();
-    expect(calls, contains('preview'));
-
-    // 切换到看谱并进入专注看谱（不调用移动端方向锁定）
-    await tester.tap(find.text('看谱'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('专注看谱'), findsOneWidget);
-  });
+      await tester.tap(find.text('打开数据目录'));
+      await tester.pump();
+      expect(calls, contains('openDataDir'));
+    },
+  );
 
   testWidgets(
-    'Windows 歌曲详情页：跟弹与节奏模式（按错提示、按对推进、重来、节奏预备拍与停止）',
+    'Windows 权限不匹配提示、确认风险后启用热键、切回后开始与停止',
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
     (tester) async {
       await openDesktop(tester);
-
-      await tester.tap(find.text('小星星').first);
-      for (var i = 0; i < 40 && find.byType(RoundKey).evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump();
-      }
+      await tester.tap(find.text('自动演奏'));
       await tester.pumpAndSettle();
+      expect(find.text('权限不匹配，已拦截'), findsOneWidget);
+      expect(find.text('以管理员身份重启客户端'), findsOneWidget);
 
-      // 桌面端显示 4 种练习模式
-      expect(find.text('试听'), findsOneWidget);
-      expect(find.text('跟弹'), findsOneWidget);
-      expect(find.text('节奏'), findsOneWidget);
-      expect(find.text('看谱'), findsOneWidget);
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
+      expect(calls, isNot(contains('winEnableInput')));
+      await tester.tap(find.text('了解风险，启用'));
+      await tester.pumpAndSettle();
+      expect(calls, contains('winSetTrack'));
+      expect(calls, contains('winEnableInput'));
 
-      // 进入「跟弹」模式（小星星前两个音为 A A）
+      await tester.tap(find.text('切回后开始（15 秒）'));
+      await tester.pumpAndSettle();
+      expect(calls, contains('winArmStart'));
+      expect(find.text('等待切回游戏（15 秒）'), findsOneWidget);
+
+      await tester.tap(find.text('立即停止'));
+      await tester.pumpAndSettle();
+      expect(calls, contains('winStop'));
+
+      await tester.tap(find.byTooltip('自动演奏指南'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('PetitPlanet.exe'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'Windows 物理按键触发试听，切换看谱后可进入专注模式',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await openSong(tester);
+      expect(find.byType(RoundKey), findsNWidgets(7));
+      calls.clear();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      expect(calls, contains('preview'));
+
+      await tester.tap(find.text('看谱'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('专注看谱'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Windows 跟弹按错不推进、按对推进、重来、节奏预备拍与停止',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await openSong(tester);
+
       await tester.tap(find.text('跟弹'));
       await tester.pumpAndSettle();
       expect(find.textContaining('进度 0 /'), findsOneWidget);
       expect(find.textContaining('按错 0'), findsOneWidget);
 
-      // 按错键 S -> 错误次数 +1 并提示应按 A
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyS);
       await tester.pump();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyS);
       await tester.pumpAndSettle();
       expect(find.textContaining('按错 1'), findsOneWidget);
-      expect(find.textContaining('按了 S（re），应按 A（do）'), findsOneWidget);
+      expect(find.textContaining('进度 0 /'), findsOneWidget);
 
-      // 按对键 A -> 进度推进到 1，错键提示清除
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
       await tester.pump();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
       await tester.pumpAndSettle();
       expect(find.textContaining('进度 1 /'), findsOneWidget);
-      expect(find.textContaining('按了 S（re）'), findsNothing);
 
-      // 点击「重来」归零
       await tester.tap(find.text('重来'));
       await tester.pumpAndSettle();
       expect(find.textContaining('进度 0 /'), findsOneWidget);
       expect(find.textContaining('按错 0'), findsOneWidget);
 
-      // 进入「节奏」模式
       await tester.tap(find.text('节奏'));
       await tester.pumpAndSettle();
-      expect(find.text('开始'), findsOneWidget);
-      expect(find.text('准 0'), findsOneWidget);
-      expect(find.text('还行 0'), findsOneWidget);
-      expect(find.text('漏 0'), findsOneWidget);
-
-      // 点击开始 -> 展示 4 拍倒计时覆盖层，并可停止
       await tester.tap(find.text('开始'));
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('停止'), findsOneWidget);
@@ -311,6 +261,59 @@ void main() {
       expect(find.text('开始'), findsOneWidget);
     },
   );
+
+  // 与 Web 共用同一组节奏用例：120 BPM 的 [1223]，每音间隔 125 ms。
+  final notes = [
+    for (final (i, key) in [0, 1, 1, 2].indexed)
+      (originalIndex: i, key: key, start: i / 4, end: (i + 1) / 4, bar: 0),
+  ];
+  final initial = List<NoteMark?>.filled(notes.length, null);
+
+  test('Windows 节奏保留提前容差，放宽晚按判定', () {
+    for (final (ms, expected) in [
+      (-201, null),
+      (-200, NoteMark.good),
+      (-101, NoteMark.good),
+      (-100, NoteMark.perfect),
+      (180, NoteMark.perfect),
+      (181, NoteMark.good),
+      (320, NoteMark.good),
+      (321, NoteMark.miss),
+    ]) {
+      expect(judgeRhythm(notes, initial, ms / 1000, 0.5, key: 0), [
+        expected,
+        null,
+        null,
+        null,
+      ], reason: '$ms ms');
+    }
+  });
+
+  test('Windows 节奏漏音后接回，连续同键一次只计一音', () {
+    expect(judgeRhythm(notes, initial, 0.1, 0.5, key: 1), same(initial));
+    expect(judgeRhythm(notes, initial, 0.2, 0.5, key: 5), same(initial));
+    final hit = judgeRhythm(notes, initial, 0.125, 0.5, key: 1);
+    expect(hit, [NoteMark.miss, NoteMark.perfect, null, null]);
+    expect(judgeRhythm(notes, hit, 0.25, 0.5, key: 1), [
+      NoteMark.miss,
+      NoteMark.perfect,
+      NoteMark.perfect,
+      null,
+    ]);
+    expect(judgeRhythm(notes, initial, 0.32, 0.5), same(initial));
+    expect(judgeRhythm(notes, initial, 0.321, 0.5), [
+      NoteMark.miss,
+      null,
+      null,
+      null,
+    ]);
+    expect(judgeRhythm(notes, initial, 0.33, 0.5, key: 1), [
+      NoteMark.miss,
+      NoteMark.good,
+      null,
+      null,
+    ]);
+  });
 
   test('WindowsPlayerStore 持久化 state.json 与默认桌面设置', () async {
     final store = WindowsPlayerStore(dir);

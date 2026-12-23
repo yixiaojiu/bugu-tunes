@@ -1,5 +1,6 @@
-import { ValidationError } from "./language";
-import type { Song } from "./notation";
+import { type LocalizedText, ValidationError } from "./language";
+import { tileBpmLimit } from "./music-tiles";
+import { parseSheet, type Song } from "./notation";
 import { validateSongRecord } from "./song-validation";
 
 export type UserRole = "user" | "admin";
@@ -99,6 +100,8 @@ export interface SubmitSongResponse {
   submission: SubmissionRecord;
 }
 
+export type ReviseSongResponse = SubmitSongResponse | { song: CommunitySong };
+
 export interface AdminSubmissionsResponse {
   submissions: AdminSubmissionItem[];
 }
@@ -124,7 +127,7 @@ export interface AdminBatchApproveResponse {
 
 export type ClientPlatform = "android" | "windows" | "web";
 
-export type AnalyticsFeedVersion = "v1" | "v2" | "builtin-v2";
+export type AnalyticsFeedVersion = "v1" | "v2" | "builtin-v2" | "v3" | "builtin-v3";
 
 export interface ClientVersionStat {
   feed_version: AnalyticsFeedVersion;
@@ -220,6 +223,36 @@ export const SUBMISSION_LIMITS = {
   sheetMaxLength: 20_000,
 } as const;
 
+export function tileBpmError(
+  bpm: number,
+  limit: ReturnType<typeof tileBpmLimit>,
+): LocalizedText | null {
+  const { bpmMin, bpmMax } = SUBMISSION_LIMITS;
+  if (limit && limit.bpm < bpmMin) {
+    return {
+      "zh-CN": `第 ${limit.bar} 小节附近的音符太密，最低速度 ${bpmMin} BPM 也摆不下。请把密集的音符拆到多拍。`,
+      en: `Notes near bar ${limit.bar} are too close even at ${bpmMin} BPM. Spread them over more beats.`,
+      ja: `第${limit.bar}小節付近は最低速度の${bpmMin} BPMでもタイルを置けません。音符を複数の拍に分けてください。`,
+    };
+  }
+  if (limit && limit.bpm < bpmMax && bpm > limit.bpm) {
+    return {
+      "zh-CN": `第 ${limit.bar} 小节附近音符太密，最高支持 ${limit.bpm} BPM。请降低速度或拉开音符间隔。`,
+      en: `Notes near bar ${limit.bar} are too close. Lower the tempo to ${limit.bpm} BPM or less, or space the notes farther apart.`,
+      ja: `第${limit.bar}小節付近の音符が密集しています。${limit.bpm} BPM以下にするか、音符の間隔を広げてください。`,
+    };
+  }
+  const max = limit ? Math.min(limit.bpm, bpmMax) : bpmMax;
+  if (!Number.isInteger(bpm) || bpm < bpmMin || bpm > max) {
+    return {
+      "zh-CN": `投稿速度请填写 ${bpmMin}–${max} 之间的整数（BPM）。`,
+      en: `Enter a whole number from ${bpmMin} to ${max} BPM to submit.`,
+      ja: `投稿するには速度を${bpmMin}〜${max} BPMの整数で入力してください。`,
+    };
+  }
+  return null;
+}
+
 /**
  * 校验社区投稿谱面字段：复用基础谱面校验，并增加长度与 BPM 上下限防护，
  * 供前端提交前提示与后端入库前强校验共用。
@@ -234,18 +267,25 @@ export function validateSubmissionSong(record: Record<string, unknown>): SongPay
       ja: `「title」は${SUBMISSION_LIMITS.titleMax}文字以内で入力してください。`,
     });
   }
-  if (song.bpm < SUBMISSION_LIMITS.bpmMin || song.bpm > SUBMISSION_LIMITS.bpmMax) {
+  if (
+    song.sheet.length + (song.blueprint_codes?.join("\n").length ?? 0) >
+    SUBMISSION_LIMITS.sheetMaxLength
+  ) {
+    throw new ValidationError({
+      "zh-CN": `谱面和蓝图码合计不能超过 ${SUBMISSION_LIMITS.sheetMaxLength} 个字符`,
+      en: `Limit the score and blueprint codes together to ${SUBMISSION_LIMITS.sheetMaxLength} characters.`,
+      ja: `楽譜と設計図コードは合計${SUBMISSION_LIMITS.sheetMaxLength}文字以内で入力してください。`,
+    });
+  }
+  if (song.instrument === "music_tiles") {
+    const limit = tileBpmLimit(parseSheet(song.sheet, song.instrument));
+    const error = tileBpmError(song.bpm, limit);
+    if (error) throw new ValidationError(error);
+  } else if (song.bpm < SUBMISSION_LIMITS.bpmMin || song.bpm > SUBMISSION_LIMITS.bpmMax) {
     throw new ValidationError({
       "zh-CN": `字段「bpm」需在 ${SUBMISSION_LIMITS.bpmMin}–${SUBMISSION_LIMITS.bpmMax} 之间`,
       en: `“bpm” must be between ${SUBMISSION_LIMITS.bpmMin} and ${SUBMISSION_LIMITS.bpmMax}.`,
       ja: `「bpm」は${SUBMISSION_LIMITS.bpmMin}〜${SUBMISSION_LIMITS.bpmMax}で指定してください。`,
-    });
-  }
-  if (song.sheet.length > SUBMISSION_LIMITS.sheetMaxLength) {
-    throw new ValidationError({
-      "zh-CN": `字段「sheet」不能超过 ${SUBMISSION_LIMITS.sheetMaxLength} 个字符`,
-      en: `Limit “sheet” to ${SUBMISSION_LIMITS.sheetMaxLength} characters.`,
-      ja: `「sheet」は${SUBMISSION_LIMITS.sheetMaxLength}文字以内で入力してください。`,
     });
   }
   if (song.subtitle !== undefined && song.subtitle.length > SUBMISSION_LIMITS.subtitleMax) {

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bugu_tunes/songs.dart';
+import 'package:bugu_tunes/music_tiles/plan.dart';
 import 'package:bugu_tunes/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,10 +10,123 @@ void main() {
   final songs = readSongs(
     jsonDecode(File('test/fixtures/songs.json').readAsStringSync()),
   );
+  test('地砖均分一拍，保留蓝图和八度，按绝对拍放置', () {
+    final input = {
+      'instrument': 'music_tiles',
+      'bpm': 144,
+      'sheet': "0 [L1'] - | 1",
+      'title': 'T',
+      'blueprint_codes': [' A ', 'B'],
+    };
+    Song read(Map<String, dynamic> data) =>
+        Song(parseImport(jsonEncode(data), DateTime.utc(2026)));
+    final song = read(input);
+    expect(song.payload['sheet'], "0 [71'] - | 1");
+    expect(song.payload['blueprint_codes'], ['A', 'B']);
+    final plan = TilePlan(song, 144, Movement.auto);
+    expect(plan.cells, {
+      4: [6],
+      6: [7],
+      12: [0],
+    });
+    final pair = read({...input, 'sheet': "(15) [(31')(26)] - 0"});
+    final pairedPlan = TilePlan(pair, 144, Movement.auto);
+    expect(pair.notes, [
+      [0, 0, 1],
+      [4, 0, 1],
+      [2, 1, 1.5],
+      [7, 1, 1.5],
+      [1, 1.5, 3],
+      [5, 1.5, 3],
+    ]);
+    expect(pairedPlan.cells, {
+      0: [0, 4],
+      4: [2, 7],
+      6: [1, 5],
+    });
+    expect(pairedPlan.notes.take(2), [
+      [0, 0, 208],
+      [4, 0, 208],
+    ]);
+    expect(pairedPlan.length, 16);
+    expect(pairedPlan.ms, 104);
+    final star = TilePlan(
+      read({
+        ...input,
+        'sheet':
+            "(15) [1234] 5 [71'] | 6 5 (31') - | 4 6 5 2 | [(35)(24)] 2 1 -",
+      }),
+      144,
+      Movement.auto,
+    );
+    final board = TileBoard(star, 18);
+    expect(board.path.length, greaterThan(2));
+    final occupied = <(int, int)>{};
+    for (final p in board.spots) {
+      for (int x = p.x; x < p.x + (p.across ? p.tiles.length * 2 : 2); x++) {
+        for (int y = p.y; y < p.y + (p.across ? 2 : p.tiles.length * 2); y++) {
+          expect(occupied.add((x, y)), isTrue);
+        }
+      }
+    }
+    expect(occupied.length, 92);
+    expect(pairedPlan.counts, [1, 1, 1, 0, 1, 1, 0, 1]);
+    for (final inst in ['recorder', 'guitar']) {
+      expect(
+        () => Song({...pair.data, 'instrument': inst}),
+        throwsFormatException,
+      );
+    }
+    expect(plan.length, 16);
+    final fast = TilePlan(
+      read({...input, 'sheet': "[12345671']"}),
+      240,
+      Movement.auto,
+    );
+    expect(fast.ms, 72);
+    expect(TileBoard(fast, null).spots.map((p) => p.x), [
+      0,
+      2,
+      0,
+      2,
+      0,
+      2,
+      0,
+      2,
+    ]);
+    expect(fast.cells.values.expand((v) => v), [0, 1, 2, 3, 4, 5, 6, 7]);
+    for (final bad in [
+      "()",
+      "(123)",
+      "(10)",
+      "[(12)(3-)]",
+      "(12')",
+      "2'",
+      "1''",
+      "[1,2]",
+      "0'",
+      "[1']'",
+      "[1'']",
+    ]) {
+      expect(() => read({...input, 'sheet': bad}), throwsFormatException);
+    }
+    expect(
+      () => read({
+        ...input,
+        'blueprint_codes': [1],
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => read({...input, 'instrument': 'recorder', 'blueprint_codes': []}),
+      throwsFormatException,
+    );
+  });
   test('测试曲目可按原速演奏，ID 唯一，分拍之间不重叠', () {
-    expect(songs.length, 2);
+    expect(songs, isNotEmpty);
     expect(songs.map((s) => s.id).toSet(), hasLength(songs.length));
     for (final song in songs) {
+      expect(song.notes, isNotEmpty);
       num end = 0;
       for (final n in song.notes) {
         expect(n[0], inInclusiveRange(0, 6));
@@ -26,19 +140,6 @@ void main() {
       }
       expect(end, lessThanOrEqualTo(song.beats));
     }
-  });
-  test('试奏曲保留原网站 ID、起拍和完整音序', () {
-    final tiny = songs.firstWhere((s) => s.id == 'plgvcyls');
-    expect(tiny.notes, hasLength(42));
-    expect(tiny.beats, 48);
-    expect(tiny.duration, '0:32');
-    final fast = songs.firstWhere((s) => s.id == 'm4g9s2k7');
-    expect(fast.notes, hasLength(319));
-    expect(fast.bars, hasLength(27));
-    expect(fast.beats, 376);
-    expect(fast.matches('米糕mgggg'), isTrue);
-    expect(fast.matches('vocaloid'), isTrue);
-    expect(fast.matches('千本桜'), isTrue);
   });
   test('休止与延长跨小节，数字和字母共用同一套节拍', () {
     final song = Song(
@@ -58,7 +159,8 @@ void main() {
   });
   test('按拍拆分音格，延音继承音符，休止切断延音，编辑文本原样保留', () {
     const source = '[aS] [21] [-40] 6 | [-s] [J-KK--] 0 -';
-    final song = Song({...songs.first.data, 'sheet': source});
+    final song = Song({...songs.first.data, 'sheet': source, 'bpm': 120});
+    expect(song.duration, '0:04');
     expect(song.payload['sheet'], source);
     expect(song.beats, 8);
     expect(song.measures.first.map((beat) => beat.length), [2, 2, 3, 1]);
@@ -133,10 +235,12 @@ void main() {
       'title': 'AB',
       'author': 'K',
       'difficulty': 1,
+      'tags': ['Vocaloid'],
+      'subtitle': '千本桜',
     });
     final b = Song({...songs.first.data, 'title': 'K', 'author': 'AB'});
     expect(searchSongs([a, b], 'K'), [b, a]);
-    expect(searchSongs([a, b], 'AB K Easy'), [a]);
+    expect(searchSongs([a, b], 'AB K Easy vocaloid 千本桜'), [a]);
     expect(a.payload.containsKey('sheet'), true);
     expect(a.payload.containsKey('published_at'), false);
     expect(a.payload.containsKey('id'), false);

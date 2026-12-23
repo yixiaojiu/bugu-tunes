@@ -34,6 +34,30 @@ class MainActivity : FlutterActivity() {
     }
 
     @Suppress("DEPRECATION")
+    private var export: Pair<ByteArray, MethodChannel.Result>? = null
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != 701) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val (png, reply) = export ?: return
+        export = null
+        if (resultCode != RESULT_OK) {
+            reply.success(false)
+            return
+        }
+        val uri = data!!.data!!
+        Thread {
+            try {
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(png) }
+                reply.success(true)
+            } catch (error: Exception) {
+                reply.error("save", error.message, null)
+            }
+        }.start()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         controls = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "top.yixiaojiu.bugu_tunes/recorder")
@@ -70,7 +94,11 @@ class MainActivity : FlutterActivity() {
                     }
                     audio!!.play(call.argument<List<List<Number>>>("notes")!!,call.argument<Int>("duration")!!,
                         call.argument<Boolean>("loop")!!,call.argument<Int>("offset")!!,
-                        call.argument<String>("instrument")!! == "guitar")
+                        call.argument<String>("instrument")!!, call.argument<Boolean>("holdTiles")!!)
+                    result.success(null)
+                }
+                "releaseTiles" -> {
+                    audio!!.releaseTiles()
                     result.success(null)
                 }
                 "silence" -> {
@@ -81,6 +109,15 @@ class MainActivity : FlutterActivity() {
                     val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                     if (call.arguments as Boolean) window.addFlags(flag) else window.clearFlags(flag)
                     result.success(null)
+                }
+                "saveLayout" -> {
+                    export = Pair(call.arguments as ByteArray, result)
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_TITLE, "bugu-tiles.png")
+                    }
+                    startActivityForResult(intent, 701)
                 }
                 "share" -> {
                     val intent = Intent(Intent.ACTION_SEND).apply {

@@ -7,6 +7,7 @@ import {
   playTone,
   pushMonophonicKey,
   releaseMonophonicKey,
+  startTileTone,
 } from "@/features/sheet/audio";
 import { NOTE_KEYS } from "@/features/sheet/notation";
 
@@ -195,4 +196,29 @@ describe("吉他音色", () => {
     expect(gain.linearRampToValueAtTime.mock.calls[0][1]).toBeCloseTo(3.215);
     expect(source.stop.mock.calls[0][0]).toBeCloseTo(3.22);
   });
+});
+
+it("地砖长按等待松手才收尾，谱面试听仍按时值结束", () => {
+  const stop = vi.fn(),
+    target = vi.fn();
+  const ctx = {
+    createOscillator: () => ({
+      frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+      setPeriodicWave: vi.fn(),
+      connect: () => ({ connect: vi.fn() }),
+      start: vi.fn(),
+      stop,
+    }),
+    createGain: () => ({
+      gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), setTargetAtTime: target },
+    }),
+    createPeriodicWave: vi.fn(),
+  } as unknown as AudioContext;
+  const held = startTileTone(ctx, "A", 1, 1);
+  expect(stop).not.toHaveBeenCalled();
+  held.release(4);
+  expect(target).toHaveBeenLastCalledWith(0, 4, 0.024);
+  expect(stop).toHaveBeenLastCalledWith(4.1);
+  playTone(ctx, "J", 5, 0.5, "music_tiles");
+  expect(stop).toHaveBeenLastCalledWith(5.6);
 });

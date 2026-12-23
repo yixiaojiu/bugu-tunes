@@ -40,7 +40,7 @@ describe("parseSongJson", () => {
     expect(parseSongJson(JSON.stringify(song))).toEqual({
       title: "两只老虎",
       bpm: 100,
-      sheet: "A S [DD] A |",
+      sheet: "1 2 [33] 1 |",
     });
   });
 

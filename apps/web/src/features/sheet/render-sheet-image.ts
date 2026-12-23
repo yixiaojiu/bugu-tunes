@@ -90,6 +90,7 @@ export interface SheetImageLabels {
   keyModeTag: string;
   notesPrefix: string;
   footerBrand: string;
+  sourceUrl?: string;
 }
 
 /**
@@ -316,6 +317,20 @@ export async function renderSheetToPngBlob(
             ctx.strokeStyle = "rgba(74,55,82,0.32)";
             ctx.lineWidth = 2;
             ctx.stroke();
+          } else if (instrument === "music_tiles" && step.noteIndex !== null) {
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#4a3752";
+            const pair = step.secondNoteIndex !== undefined;
+            ctx.font = `900 ${pair ? 17 : 20}px ${FONT_FAMILY}`;
+            for (const [j, index] of [step.noteIndex, step.secondNoteIndex].entries()) {
+              if (index === undefined) continue;
+              const note = sheet.notes[index];
+              ctx.fillText(
+                note.octave === 1 ? "1̇" : String(note.degree),
+                cx,
+                pair ? cy + (j ? 11 : -11) : cy,
+              );
+            }
           } else {
             const spec = getInstrumentKeySpec(instrument, step.symbol);
             const primary = keyLabel === "keyboard" ? spec.key : spec.mobileLabel;
@@ -341,9 +356,12 @@ export async function renderSheetToPngBlob(
 
   // 5. 底部轻量水印
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(74,55,82,0.42)";
-  ctx.font = `700 12px ${FONT_FAMILY}`;
-  ctx.fillText(labels.footerBrand, CANVAS_WIDTH / 2, footerTop + 12);
+  ctx.fillStyle = "rgba(74,55,82,0.68)";
+  ctx.font = `700 14px ${FONT_FAMILY}`;
+  const footer = labels.sourceUrl
+    ? `${labels.footerBrand} · ${labels.sourceUrl}`
+    : labels.footerBrand;
+  ctx.fillText(footer, CANVAS_WIDTH / 2, footerTop + 12);
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {

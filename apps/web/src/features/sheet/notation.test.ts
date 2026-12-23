@@ -13,7 +13,7 @@ describe("songList", () => {
 
   it("曲库里所有谱面都能解析，author_url 合法且同时有 author", () => {
     for (const song of songList) {
-      expect(parseSheet(song.sheet).notes.length).toBeGreaterThan(0);
+      expect(parseSheet(song.sheet, song.instrument).notes.length).toBeGreaterThan(0);
       if (song.author_url !== undefined) {
         expect(song.author).toBeTruthy();
         expect(isHttpUrl(song.author_url)).toBe(true);

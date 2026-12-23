@@ -6,10 +6,10 @@ describe("parseSheet", () => {
     const sheet = parseSheet("A S - D | J - - -");
 
     expect(sheet.notes).toEqual([
-      { key: "A", start: 0, duration: 1, barIndex: 0 },
-      { key: "S", start: 1, duration: 2, barIndex: 0 },
-      { key: "D", start: 3, duration: 1, barIndex: 0 },
-      { key: "J", start: 4, duration: 4, barIndex: 1 },
+      { key: "A", degree: 1, octave: 0, start: 0, duration: 1, barIndex: 0 },
+      { key: "S", degree: 2, octave: 0, start: 1, duration: 2, barIndex: 0 },
+      { key: "D", degree: 3, octave: 0, start: 3, duration: 1, barIndex: 0 },
+      { key: "J", degree: 5, octave: 0, start: 4, duration: 4, barIndex: 1 },
     ]);
     expect(sheet.totalBeats).toBe(8);
     expect(sheet.bars[0][2]).toEqual([{ symbol: "-", noteIndex: 1 }]);
@@ -91,7 +91,7 @@ describe("sliceSheetByBars", () => {
 
     expect(slice.totalBeats).toBe(4);
     expect(slice.notes).toEqual([
-      { key: "J", start: 0, duration: 4, barIndex: 1, originalIndex: 4 },
+      { key: "J", degree: 5, octave: 0, start: 0, duration: 4, barIndex: 1, originalIndex: 4 },
     ]);
   });
 

@@ -17,7 +17,10 @@ const NOTE_FREQUENCIES: Record<NoteKey, number> = {
   L: 987.77,
 };
 
-const INSTRUMENT_AUDIO_CONFIG: Record<InstrumentId, { url: string; slotSeconds: number }> = {
+const INSTRUMENT_AUDIO_CONFIG: Record<
+  Exclude<InstrumentId, "music_tiles">,
+  { url: string; slotSeconds: number }
+> = {
   recorder: { url: "/audio/recorder.wav", slotSeconds: 1.6 },
   guitar: { url: "/audio/guitar.wav", slotSeconds: 2.8 },
 };
@@ -33,6 +36,7 @@ interface SampleSlot {
 }
 
 const sampleSlots: Record<InstrumentId, SampleSlot> = {
+  music_tiles: { status: "ready", buffer: null, request: null, listeners: new Set() },
   recorder: { status: "loading", buffer: null, request: null, listeners: new Set() },
   guitar: { status: "loading", buffer: null, request: null, listeners: new Set() },
 };
@@ -49,6 +53,7 @@ export function loadInstrumentSamples(
 ): Promise<void> {
   const slot = sampleSlots[instrument];
   if (slot.request) return slot.request;
+  if (instrument === "music_tiles") return Promise.resolve();
   const { url } = INSTRUMENT_AUDIO_CONFIG[instrument];
   setSampleStatus(instrument, "loading");
   slot.request = fetch(url)
@@ -215,6 +220,32 @@ function startGuitarVoice(context: AudioContext, key: NoteKey, time: number): In
   };
 }
 
+export function startTileTone(context: AudioContext, key: NoteKey, octave: number, time: number) {
+  const tone = context.createOscillator();
+  const hz = NOTE_FREQUENCIES[key] * 2 ** (octave - 1);
+  const attack = 0.004;
+  // 起音略低，随后稳定在目标音高。踩住时维持响度，离开后独立收尾。
+  tone.frequency.setValueAtTime(hz * 0.975, time);
+  tone.frequency.exponentialRampToValueAtTime(hz, time + 0.018);
+  tone.setPeriodicWave(
+    context.createPeriodicWave(new Float32Array(4), new Float32Array([0, 1, 0.21, 0.025])),
+  );
+  const env = context.createGain();
+  env.gain.setValueAtTime(0, time);
+  env.gain.linearRampToValueAtTime(0.26, time + attack);
+  env.gain.setTargetAtTime(0.14, time + attack, 0.016);
+  tone.connect(env).connect(context.destination);
+  tone.start(time);
+
+  return {
+    release(end: number) {
+      env.gain.setTargetAtTime(0, end, 0.024);
+      tone.stop(end + 0.1);
+    },
+    cancel: (now: number) => tone.stop(now),
+  };
+}
+
 /**
  * 在音频时钟的 `time` 秒处开始吹一个竖笛音，持续到调用 release 为止。
  * 声音由三部分组成：带颤音的基音与泛音、起音瞬间的气声、贯穿全程的轻微气息。
@@ -318,7 +349,13 @@ export function playTone(
   time: number,
   duration: number,
   instrument: InstrumentId = DEFAULT_INSTRUMENT,
+  octave = 0,
 ): (now: number) => void {
+  if (instrument === "music_tiles") {
+    const voice = startTileTone(context, key, octave, time);
+    voice.release(time + duration);
+    return voice.cancel;
+  }
   const voice =
     instrument === "guitar"
       ? startGuitarVoice(context, key, time)

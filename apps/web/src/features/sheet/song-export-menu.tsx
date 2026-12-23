@@ -1,6 +1,7 @@
 "use client";
 
 import { buildMidiFile, sanitizeMidiFilename } from "@bugu-tunes/shared";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -33,15 +34,15 @@ const MENU_ITEM_CLASS =
 export function SongExportMenu({
   song,
   sheet,
-  creditText,
+  sourceUrl,
 }: {
   song: Song;
   sheet: ParsedSheet;
-  creditText?: string;
+  sourceUrl?: string;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [keyLabel, setKeyLabel] = useState<KeyLabel>("keyboard");
+  const [savedLabel, setKeyLabel] = useState<KeyLabel>("keyboard");
   const [feedback, setFeedback] = useState<FeedbackKind>(null);
   const [renderingImage, setRenderingImage] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -78,6 +79,8 @@ export function SongExportMenu({
   }, [open]);
 
   const instrument = resolveInstrument(song.instrument);
+  const keyLabel = instrument === "music_tiles" ? "number" : savedLabel;
+  const creditText = song.author ? t("usage.arranger", { name: song.author }) : undefined;
   const keyModeBadge = keyLabel === "number" ? "123" : "ASD";
   const hasNotes = sheet.notes.length > 0;
 
@@ -89,7 +92,12 @@ export function SongExportMenu({
   }
 
   function handleExportMidi() {
-    const bytes = buildMidiFile(sheet, { bpm: song.bpm, title: song.title, instrument });
+    const bytes = buildMidiFile(sheet, {
+      bpm: song.bpm,
+      title: song.title,
+      instrument,
+      text: [creditText, song.author_url, sourceUrl].filter(Boolean).join("\n"),
+    });
     triggerBlobDownload(
       new Blob([Uint8Array.from(bytes)], { type: "audio/midi" }),
       sanitizeMidiFilename(song.title),
@@ -114,7 +122,8 @@ export function SongExportMenu({
         metaLine: metaParts.join(" · "),
         keyModeTag: keyModeBadge,
         notesPrefix: t("sheet.notes"),
-        footerBrand: `${t("site.name")} · bugu-tunes.yixiaojiu.top`,
+        footerBrand: t("site.name"),
+        sourceUrl,
       });
       triggerBlobDownload(blob, sanitizeExportFilename(song.title, "png"));
       setOpen(false);
@@ -256,6 +265,17 @@ export function SongExportMenu({
               <span>{t("sheet.downloadJson")}</span>
               <span className="text-[10px] font-bold text-ink/45">.json</span>
             </button>
+            <div className="my-1 h-px bg-[#f0d9c8]/70" />
+            <Link
+              href="/usage"
+              role="menuitem"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setOpen(false)}
+              className={MENU_ITEM_CLASS}
+            >
+              {t("usage.title")} <span aria-hidden>↗</span>
+            </Link>
           </div>
         </>
       )}

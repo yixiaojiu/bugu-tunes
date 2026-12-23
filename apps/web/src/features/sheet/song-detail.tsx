@@ -16,6 +16,7 @@ import { DeleteImportedSongButton } from "@/features/import/delete-imported-song
 import { loadImportedSongs } from "@/features/import/imported-songs";
 import { FavoriteButton } from "@/features/library/favorite-button";
 import { recordRecentSong } from "@/features/library/saved-songs";
+import { TilePlayer } from "@/features/music-tiles/tile-player";
 import {
   type InstrumentId,
   isHttpUrl,
@@ -23,9 +24,11 @@ import {
   resolveInstrument,
   type Song,
 } from "@/features/sheet/notation";
+import { INSTRUMENT_BADGE_CLASSES } from "@/features/sheet/song-card";
 import { SongExportMenu } from "@/features/sheet/song-export-menu";
 import { SongPlayer } from "@/features/sheet/song-player";
 import { usePageTitle } from "@/i18n/provider";
+import { SITE_URL } from "@/lib/site";
 import { songList } from "@/songs/song-list";
 
 const BACK_LINK_CLASS =
@@ -92,7 +95,7 @@ export function SongDetail() {
     };
   }, [apiEnabled, builtinSong, id]);
 
-  const sheet = useMemo(() => song && parseSheet(song.sheet), [song]);
+  const sheet = useMemo(() => song && parseSheet(song.sheet, song.instrument), [song]);
   useEffect(() => {
     if (song) recordRecentSong(song);
   }, [song]);
@@ -105,7 +108,7 @@ export function SongDetail() {
       : t("site.song"),
   );
 
-  if (song === undefined && (importedSongs === null || !communityChecked)) {
+  if (importedSongs === null || (song === undefined && !communityChecked)) {
     return null;
   }
 
@@ -152,13 +155,8 @@ export function SongDetail() {
             <SongExportMenu
               song={song}
               sheet={sheet}
-              creditText={
-                song.author !== undefined
-                  ? `${builtinSong?.source === "player" ? t("sheet.creditPlayer") : t("sheet.creditAuthor")}${song.author}`.replace(
-                      /^\s*·\s*/,
-                      "",
-                    )
-                  : undefined
+              sourceUrl={
+                builtinSong || isCommunitySong ? `${SITE_URL}/song?id=${song.id}` : undefined
               }
             />
           </div>
@@ -221,11 +219,7 @@ export function SongDetail() {
             const instrument: InstrumentId = resolveInstrument(song.instrument);
             return (
               <span
-                className={`rounded-full px-2.5 py-0.5 ${
-                  instrument === "guitar"
-                    ? "bg-[#ffefd6] text-[#9b5518]"
-                    : "bg-[#e3f2ff] text-[#286399]"
-                }`}
+                className={`rounded-full px-2.5 py-0.5 ${INSTRUMENT_BADGE_CLASSES[instrument]}`}
               >
                 {t(`${instrument}.name`)}
               </span>
@@ -277,7 +271,34 @@ export function SongDetail() {
           </p>
         )}
       </header>
-      <SongPlayer key={song.id} song={song} sheet={sheet} />
+      {song.instrument === "music_tiles" ? (
+        <TilePlayer
+          autoLandscape
+          key={song.id}
+          sheet={sheet}
+          bpm={song.bpm}
+          title={song.title}
+          author={song.author}
+          codes={song.blueprint_codes}
+          url={builtinSong || isCommunitySong ? `${SITE_URL}/song?id=${song.id}` : undefined}
+        />
+      ) : (
+        <>
+          <SongPlayer key={song.id} song={song} sheet={sheet} />
+          {resolveInstrument(song.instrument) === "recorder" && (
+            <button
+              type="button"
+              className="mx-auto mt-5 block rounded-full bg-white/70 px-4 py-2 text-sm font-black"
+              onClick={() => {
+                sessionStorage.setItem("bugu-tunes:tiles-from:" + song.id, JSON.stringify(song));
+                router.push("/create?tilesFrom=" + song.id);
+              }}
+            >
+              {t("music_tiles.draft")} →
+            </button>
+          )}
+        </>
+      )}
     </main>
   );
 }

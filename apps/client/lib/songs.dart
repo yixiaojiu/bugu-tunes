@@ -6,11 +6,15 @@ const guitarChords = ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'G7'];
 
 enum Instrument {
   recorder,
-  guitar;
+  guitar,
+  musicTiles;
+
+  String get id => this == musicTiles ? 'music_tiles' : name;
 
   static Instrument parse(Object? value) => switch (value) {
     null || 'recorder' => recorder,
     'guitar' => guitar,
+    'music_tiles' => musicTiles,
     _ => throw const FormatException('instrument'),
   };
 }
@@ -54,6 +58,7 @@ class Song {
       throw const FormatException('title / bpm');
     }
     int? held;
+    final pairPattern = RegExp(r"^\((1'|[1-7])(1'|[1-7])\)$");
     for (final chunk in (data['sheet'] as String).split('|')) {
       if (chunk.trim().isEmpty) continue;
       bars.add(beats);
@@ -63,21 +68,47 @@ class Song {
         final steps = <SheetStep>[];
         bar.add(steps);
         final inside = RegExp(r'^\[([^\]]+)\]$').firstMatch(token)?.group(1);
-        if (inside == null && token.length != 1) throw FormatException(token);
-        final group = inside ?? token;
+        final group = inside == null
+            ? [token]
+            : RegExp(r"\([^()]*\)|[1-7](?:'+|,+)?|.")
+                  .allMatches(inside)
+                  .map((m) => m[0]!)
+                  .toList();
         for (var i = 0; i < group.length; i++) {
           var symbol = group[i].toUpperCase();
           final end = beats + (i + 1) / group.length;
+          final pair = instrument == Instrument.musicTiles
+              ? pairPattern.firstMatch(symbol)
+              : null;
           if (symbol == '-') {
-            if (held != null) notes[held][2] = end;
+            if (held != null) {
+              for (int k = held; k < notes.length; k++) {
+                notes[k][2] = end;
+              }
+            }
           } else if (symbol == '0') {
             held = null;
+          } else if (pair != null) {
+            held = notes.length;
+            for (final pitch in [pair[1]!, pair[2]!]) {
+              notes.add([
+                pitch == "1'" ? 7 : int.parse(pitch) - 1,
+                beats + i / group.length,
+                end,
+              ]);
+            }
           } else {
-            final key = noteDigits.contains(symbol)
-                ? int.parse(symbol) - 1
-                : noteLetters.indexOf(symbol);
+            final int key;
+            if (symbol == "1'" && instrument == Instrument.musicTiles) {
+              key = 7;
+            } else {
+              if (symbol.length != 1) throw FormatException(token);
+              key = noteDigits.contains(symbol)
+                  ? int.parse(symbol) - 1
+                  : noteLetters.indexOf(symbol);
+            }
             if (key < 0) throw FormatException(token);
-            symbol = noteLetters[key];
+            if (key < 7) symbol = noteLetters[key];
             held = notes.length;
             notes.add([key, beats + i / group.length, end]);
           }
@@ -112,7 +143,11 @@ class Song {
       author,
       owner,
       ...tags,
-      instrument == Instrument.guitar ? '吉他 guitar ギター' : '竖笛 recorder リコーダー',
+      instrument == Instrument.musicTiles
+          ? "音乐地砖 music tiles 音楽タイル"
+          : instrument == Instrument.guitar
+          ? '吉他 guitar ギター'
+          : '竖笛 recorder リコーダー',
       if (difficulty != null)
         const ['', '入门 easy 入門', '进阶 medium 中級', '挑战 hard 上級'][difficulty!],
     ].join(' ').toLowerCase();
@@ -151,6 +186,7 @@ Map<String, dynamic> parseImport(String input, DateTime now) {
     'sheet',
     'bpm',
     'instrument',
+    'blueprint_codes',
     'author',
     'author_url',
     'subtitle',
@@ -188,6 +224,28 @@ Map<String, dynamic> parseImport(String input, DateTime now) {
   if (data['difficulty'] != null && ![1, 2, 3].contains(data['difficulty'])) {
     throw const FormatException('difficulty');
   }
+  if (data.containsKey('blueprint_codes')) {
+    final codes = data['blueprint_codes'];
+    if (data['instrument'] != 'music_tiles' ||
+        codes is! List ||
+        codes.any(
+          (v) =>
+              v is! String ||
+              v.trim().isEmpty ||
+              RegExp(r'\s').hasMatch(v.trim()),
+        )) {
+      throw const FormatException('blueprint_codes');
+    }
+    if (codes.isEmpty) {
+      data.remove('blueprint_codes');
+    } else {
+      data['blueprint_codes'] = codes
+          .cast<String>()
+          .map((s) => s.trim())
+          .toList();
+    }
+  }
+  data['sheet'] = displaySheet(data['sheet'], false);
   data['id'] = 'local-${now.microsecondsSinceEpoch}';
   data['published_at'] = now.toUtc().toIso8601String();
   Song(data);

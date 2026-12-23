@@ -11,9 +11,11 @@ class _Bar extends StatelessWidget {
     required this.index,
     required this.selected,
     required this.activeNote,
+    required this.instantHighlight,
     required this.compact,
     required this.onTap,
     this.marks,
+    this.onTilePress,
   });
 
   final List<List<SheetStep>> beats;
@@ -21,7 +23,9 @@ class _Bar extends StatelessWidget {
   final bool selected, compact, letters;
   final Instrument instrument;
   final int? activeNote;
+  final bool instantHighlight;
   final VoidCallback? onTap;
+  final ValueChanged<SheetStep>? onTilePress;
   final Map<int, NoteMark>? marks;
 
   @override
@@ -83,7 +87,17 @@ class _Bar extends StatelessWidget {
                             spacing: compact ? 2 : 3,
                             children: [
                               for (final step in beat)
-                                Expanded(child: cell(step)),
+                                Expanded(
+                                  child:
+                                      onTilePress != null &&
+                                          step.noteIndex != null &&
+                                          step.symbol != '-'
+                                      ? InkWell(
+                                          onTap: () => onTilePress!(step),
+                                          child: cell(step),
+                                        )
+                                      : cell(step),
+                                ),
                             ],
                           ),
                         ),
@@ -143,7 +157,9 @@ class _Bar extends StatelessWidget {
     }
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 90),
+      duration: instantHighlight
+          ? Duration.zero
+          : const Duration(milliseconds: 90),
       height: compact ? 38 : 54,
       alignment: Alignment.center,
       decoration: BoxDecoration(
@@ -169,13 +185,35 @@ class _Bar extends StatelessWidget {
             border: Border.all(color: const Color(0x554b3a55), width: 1.5),
           ),
         ),
+        _ when symbol.startsWith('(') => FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final pitch in RegExp(r"1'|[1-7]").allMatches(symbol))
+                Text(
+                  pitch[0] == "1'" ? "1̇" : pitch[0]!,
+                  style: TextStyle(
+                    fontSize: compact ? 13 : 17,
+                    height: 1.08,
+                    fontWeight: FontWeight.w900,
+                    color: textColor,
+                  ),
+                ),
+            ],
+          ),
+        ),
         _ => FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                letters ? symbol : noteDigits[key],
+                symbol == "1'"
+                    ? "1̇"
+                    : letters
+                    ? symbol
+                    : noteDigits[key],
                 style: TextStyle(
                   fontSize: compact ? 15 : 20,
                   height: 1.05,
@@ -187,6 +225,8 @@ class _Bar extends StatelessWidget {
                 Text(
                   instrument == Instrument.guitar
                       ? guitarChords[key]
+                      : symbol == "1'"
+                      ? "do"
                       : solfege[key],
                   style: TextStyle(
                     fontSize: 10,

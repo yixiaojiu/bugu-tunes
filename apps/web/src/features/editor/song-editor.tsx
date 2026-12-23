@@ -4,13 +4,20 @@ import {
   type CreatorSongItem,
   errorMessage,
   type Language,
+  normalizeSheetToDigits,
   type SongPayload,
+  SUBMISSION_LIMITS,
+  TILE_SAMPLE,
+  TILE_SYMBOLS,
+  tileBpmError,
+  tileBpmLimit,
   validateSubmissionSong,
 } from "@bugu-tunes/shared";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { StarIcon } from "@/components/decorations";
 import { Dialog } from "@/components/dialog";
@@ -33,7 +40,6 @@ import {
   insertNewLine,
   insertSheetSymbol,
   isInsideBracket,
-  normalizeSheetToLetters,
   parseTagInput,
   type TextSelectionEdit,
 } from "@/features/editor/sheet-editor-utils";
@@ -42,6 +48,8 @@ import {
   saveLocalSong,
   validateSongRecord,
 } from "@/features/import/imported-songs";
+import { TileFace } from "@/features/music-tiles/tile-layout";
+import { TilePlayer } from "@/features/music-tiles/tile-player";
 import { playTone, prepareAudio, pressKeyTone, useInstrumentSamples } from "@/features/sheet/audio";
 import { SampleNotice } from "@/features/sheet/key-pad";
 import {
@@ -88,6 +96,7 @@ export function SongEditor() {
   const { t, i18n } = useTranslation();
   const language = i18n.language as Language;
   const searchParams = useSearchParams();
+  const tilesFrom = searchParams.get("tilesFrom");
   const editId = searchParams.get("id");
   const communityId = searchParams.get("communityId");
   const isCommunityEdit = communityId !== null;
@@ -117,6 +126,9 @@ export function SongEditor() {
   ];
   const [title, setTitle] = useState("");
   const [bpmText, setBpmText] = useState("100");
+  const [codes, setCodes] = useState([{ id: 0, value: "" }]);
+  const nextCodeId = useRef(1);
+  const lastCode = useRef<HTMLInputElement>(null);
   const [difficulty, setDifficulty] = useState<1 | 2 | 3 | null>(null);
   const [subtitle, setSubtitle] = useState("");
   const [author, setAuthor] = useState("");
@@ -137,16 +149,22 @@ export function SongEditor() {
   const [showVerification, setShowVerification] = useState(false);
   const [submittingCommunity, setSubmittingCommunity] = useState(false);
   const [submittedReceipt, setSubmittedReceipt] = useState<{
-    mode: "create" | "update";
+    mode: "create" | "update" | "published";
     title: string;
   } | null>(null);
   const receiptDialogRef = useRef<HTMLDialogElement>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const bpmRef = useRef<HTMLInputElement>(null);
+  const loadedTags = useRef<string[] | undefined>(undefined);
   const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
 
   const applyLoadedSong = useCallback((song: SongPayload, resolvedKeyLabel: KeyLabel) => {
-    const displaySheet = convertSheetDisplay(song.sheet.trim(), resolvedKeyLabel);
+    const displaySheet = convertSheetDisplay(
+      song.sheet.trim(),
+      song.instrument === "music_tiles" ? "number" : resolvedKeyLabel,
+    );
+    setCodes((song.blueprint_codes ?? [""]).map((value) => ({ id: nextCodeId.current++, value })));
     setInstrument(resolveInstrument(song.instrument));
     setTitle(song.title);
     setBpmText(String(song.bpm));
@@ -155,6 +173,7 @@ export function SongEditor() {
     setAuthor(song.author ?? "");
     setAuthorUrl(song.author_url ?? "");
     setNotes(song.notes ?? "");
+    loadedTags.current = song.tags;
     setTagsText(song.tags?.join("、") ?? "");
     setSheetText(displaySheet);
     selectionRef.current = {
@@ -213,7 +232,11 @@ export function SongEditor() {
       };
     }
 
-    if (editId !== null) {
+    if (tilesFrom !== null) {
+      const source = sessionStorage.getItem("bugu-tunes:tiles-from:" + tilesFrom);
+      if (source === null) setMissingReason("editor.deleted");
+      else applyLoadedSong({ ...JSON.parse(source), instrument: "music_tiles" }, "number");
+    } else if (editId !== null) {
       const existing = findImportedSong(editId);
       if (existing === undefined) {
         setMissingReason("editor.deleted");
@@ -222,7 +245,7 @@ export function SongEditor() {
       }
     }
     setLoadedEdit(true);
-  }, [apiEnabled, applyLoadedSong, communityId, editId, editingUserId, communityItem]);
+  }, [apiEnabled, applyLoadedSong, communityId, tilesFrom, editId, editingUserId, communityItem]);
 
   usePageTitle(
     (editId !== null || communityId !== null) && title.trim() !== ""
@@ -284,7 +307,7 @@ export function SongEditor() {
     applyEdit(insertSheetSymbol(sheetText, start, end, token));
   }
 
-  function handleInsertSymbol(symbol: "-" | "0") {
+  function handleInsertSymbol(symbol: string) {
     const { start, end } = selectionRef.current;
     applyEdit(insertSheetSymbol(sheetText, start, end, symbol));
   }
@@ -309,14 +332,14 @@ export function SongEditor() {
     applyEdit(deleteBackward(sheetText, start, end));
   }
 
-  const normalizedSheet = useMemo(() => normalizeSheetToLetters(sheetText).trim(), [sheetText]);
+  const normalizedSheet = useMemo(() => normalizeSheetToDigits(sheetText).trim(), [sheetText]);
 
   const parsedPreview = useMemo<{ sheet: ParsedSheet | null; error: string | null }>(() => {
     if (normalizedSheet === "") {
       return { sheet: null, error: null };
     }
     try {
-      const parsed = parseSheet(normalizedSheet);
+      const parsed = parseSheet(normalizedSheet, instrument);
       if (parsed.notes.length === 0) {
         return { sheet: null, error: t("editor.empty") };
       }
@@ -324,19 +347,33 @@ export function SongEditor() {
     } catch (parseError) {
       return { sheet: null, error: errorMessage(parseError as Error, language) };
     }
-  }, [normalizedSheet, t, language]);
+  }, [normalizedSheet, instrument, t, language]);
 
-  const parsedBpm = Number.parseInt(bpmText, 10);
+  const parsedBpm = Number(bpmText);
   const previewBpm = Number.isInteger(parsedBpm) && parsedBpm > 0 ? parsedBpm : 100;
 
+  const tileLimit = useMemo(() => {
+    if (instrument !== "music_tiles" || !parsedPreview.sheet) return null;
+    return tileBpmLimit(parsedPreview.sheet);
+  }, [instrument, parsedPreview.sheet]);
+  const bpmError = instrument === "music_tiles" ? tileBpmError(parsedBpm, tileLimit) : null;
+  const needsSpacing = tileLimit !== null && tileLimit.bpm < SUBMISSION_LIMITS.bpmMin;
+
   function buildRecord(): Record<string, unknown> {
-    const bpmValue = Number(bpmText.trim());
-    const tags = parseTagInput(tagsText);
+    const blueprintCodes = codes.map(({ value }) => value.trim()).filter(Boolean);
+    // 客户端提交的单个标签可能含空格，未编辑时保留原数组。
+    const tags =
+      loadedTags.current && tagsText === loadedTags.current.join("、")
+        ? loadedTags.current
+        : parseTagInput(tagsText);
     return {
       instrument,
       title,
-      bpm: bpmValue,
+      bpm: parsedBpm,
       sheet: normalizedSheet,
+      ...(instrument === "music_tiles" && blueprintCodes.length
+        ? { blueprint_codes: blueprintCodes }
+        : {}),
       subtitle: subtitle.trim() === "" ? undefined : subtitle,
       author: author.trim() === "" ? undefined : author,
       author_url: authorUrl.trim() === "" ? undefined : authorUrl,
@@ -376,7 +413,7 @@ export function SongEditor() {
     let validatedSong: ReturnType<typeof validateSubmissionSong>;
     try {
       const record = buildRecord();
-      if (record.author === undefined) {
+      if (record.author === undefined && !(isCommunityEdit && instrument === "music_tiles")) {
         record.author = currentUser.username;
       }
       validatedSong = validateSubmissionSong(record);
@@ -397,10 +434,14 @@ export function SongEditor() {
         communityId === null
           ? await submitNewSong(payload)
           : await submitSongRevision(communityId, payload);
-      setSubmittedReceipt({
-        mode: communityId === null ? "create" : "update",
-        title: result.submission.payload.title,
-      });
+      setSubmittedReceipt(
+        "song" in result
+          ? { mode: "published", title: result.song.title }
+          : {
+              mode: communityId === null ? "create" : "update",
+              title: result.submission.payload.title,
+            },
+      );
       receiptDialogRef.current?.showModal();
     } catch (error) {
       setSubmitError(error as Error);
@@ -484,7 +525,9 @@ export function SongEditor() {
               : t("site.create")}
         </h1>
         <p className="mt-1 font-semibold text-ink/55">
-          {isCommunityEdit ? t("editor.revisionHint") : t("editor.intro")}
+          {isCommunityEdit
+            ? t(instrument === "music_tiles" ? "music_tiles.revisionHint" : "editor.revisionHint")
+            : t("editor.intro")}
         </p>
         {isCommunityEdit && communityItem?.latest_submission?.status === "rejected" && (
           <p className="mt-2 rounded-2xl bg-[#ffe7ef] px-4 py-2 text-xs font-bold text-[#c0446b]">
@@ -499,6 +542,31 @@ export function SongEditor() {
 
       <section className={CARD_CLASS}>
         <h2 className="mb-3 text-base font-black">{t("editor.info")}</h2>
+        <fieldset aria-label={t("editor.instrument")} className="mb-4 min-w-0">
+          <div className="flex w-full rounded-full bg-cream/90 p-1 sm:w-fit ring-1 ring-[#f0d9c8]">
+            {INSTRUMENTS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={instrument === id}
+                onClick={() => {
+                  setInstrument(id);
+                  setSubmitError(null);
+                  setSheetText(
+                    convertSheetDisplay(sheetText, id === "music_tiles" ? "number" : keyLabel),
+                  );
+                }}
+                className={`min-h-10 flex-1 whitespace-nowrap rounded-full px-1 text-sm sm:flex-none sm:px-6 font-black transition ${
+                  instrument === id
+                    ? "bg-white text-ink shadow-[0_1px_0_#f0d9c8]"
+                    : "text-ink/55 hover:text-ink"
+                }`}
+              >
+                {t(`${id}.name`)}
+              </button>
+            ))}
+          </div>
+        </fieldset>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="song-title" className="mb-1.5 block text-xs font-black text-ink/65">
@@ -523,26 +591,36 @@ export function SongEditor() {
             <div className="flex items-center gap-2">
               <input
                 id="song-bpm"
+                ref={bpmRef}
                 type="number"
-                min={30}
-                max={360}
+                min={SUBMISSION_LIMITS.bpmMin}
+                max={
+                  tileLimit && !needsSpacing
+                    ? Math.min(tileLimit.bpm, SUBMISSION_LIMITS.bpmMax)
+                    : SUBMISSION_LIMITS.bpmMax
+                }
+                aria-invalid={bpmError !== null && !needsSpacing}
+                aria-describedby={bpmError && !needsSpacing ? "song-bpm-error" : undefined}
                 step={1}
                 value={bpmText}
                 onChange={(event) => {
                   setBpmText(event.target.value);
                   setSubmitError(null);
                 }}
-                className={`${INPUT_CLASS} max-w-24 shrink-0 tabular-nums`}
+                className={`${INPUT_CLASS} max-w-20 shrink-0 tabular-nums aria-invalid:ring-[#c0446b] sm:max-w-24`}
               />
-              <div className="flex flex-wrap gap-1">
+              <div className="grid max-w-48 flex-1 grid-cols-4 gap-1">
                 {BPM_PRESETS.map((preset) => (
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => setBpmText(String(preset))}
-                    className={`rounded-full px-2.5 py-1 text-xs font-black transition ${
+                    onClick={() => {
+                      setBpmText(String(preset));
+                      setSubmitError(null);
+                    }}
+                    className={`rounded-full py-2 text-xs font-black transition ${
                       parsedBpm === preset
-                        ? "bg-peach text-white"
+                        ? "bg-peach text-ink"
                         : "bg-cream text-ink/65 hover:bg-white"
                     }`}
                   >
@@ -551,60 +629,143 @@ export function SongEditor() {
                 ))}
               </div>
             </div>
+            {bpmError && !needsSpacing && (
+              <p
+                id="song-bpm-error"
+                className="mt-2 text-xs font-bold leading-relaxed text-[#ac3056]"
+                role="status"
+              >
+                {bpmError[language]}
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-black text-ink/65">{t("editor.instrument")}</span>
-            <div className="inline-flex rounded-full bg-cream/90 p-0.5 ring-1 ring-[#f0d9c8]">
-              {INSTRUMENTS.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={instrument === id}
-                  onClick={() => setInstrument(id)}
-                  className={`rounded-full px-3 py-1 text-xs font-black transition ${
-                    instrument === id
-                      ? "bg-white text-ink shadow-[0_1px_0_#f0d9c8]"
-                      : "text-ink/55 hover:text-ink"
-                  }`}
-                >
-                  {t(`${id}.name`)}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-black text-ink/65">{t("editor.difficulty")}</span>
-            <div className="flex items-center gap-1">
-              {([1, 2, 3] as const).map((level) => (
-                <button
-                  key={level}
-                  type="button"
-                  aria-label={t("sheet.level", { level })}
-                  aria-pressed={difficulty === level}
-                  onClick={() => setDifficulty((prev) => (prev === level ? null : level))}
-                  className="rounded-lg p-1 transition hover:bg-white/80"
-                >
-                  <StarIcon
-                    className="size-6"
-                    filled={difficulty !== null && level <= difficulty}
-                  />
-                </button>
-              ))}
-              {difficulty !== null && (
-                <span className="ml-1 text-xs font-bold text-ink/50">
-                  {difficulty === 1
-                    ? t("editor.easy")
-                    : difficulty === 2
-                      ? t("editor.medium")
-                      : t("editor.hard")}
-                </span>
-              )}
-            </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <span className="text-xs font-black text-ink/65">{t("editor.difficulty")}</span>
+          <div className="flex items-center gap-1">
+            {([1, 2, 3] as const).map((level) => (
+              <button
+                key={level}
+                type="button"
+                aria-label={t("sheet.level", { level })}
+                aria-pressed={difficulty === level}
+                onClick={() => setDifficulty((prev) => (prev === level ? null : level))}
+                className="rounded-lg p-1 transition hover:bg-white/80"
+              >
+                <StarIcon className="size-6" filled={difficulty !== null && level <= difficulty} />
+              </button>
+            ))}
+            {difficulty !== null && (
+              <span className="ml-1 text-xs font-bold text-ink/50">
+                {difficulty === 1
+                  ? t("editor.easy")
+                  : difficulty === 2
+                    ? t("editor.medium")
+                    : t("editor.hard")}
+              </span>
+            )}
           </div>
         </div>
+
+        {instrument === "music_tiles" && (
+          <div className="mt-3">
+            <div className="mb-1 flex items-center justify-between gap-2 text-xs font-black">
+              <label htmlFor="song-code-0" className="text-ink/65">
+                {t("music_tiles.input")}
+              </label>
+              <button
+                type="button"
+                className="flex min-h-10 items-center gap-1 rounded-full px-2 text-[#a64923] hover:bg-white/70"
+                onClick={() => {
+                  const row = { id: nextCodeId.current++, value: "" };
+                  flushSync(() => setCodes([...codes, row]));
+                  lastCode.current?.focus();
+                }}
+              >
+                <span aria-hidden="true" className="text-lg">
+                  +
+                </span>
+                {t("music_tiles.addCode")}
+              </button>
+            </div>
+            <div className="grid gap-2.5">
+              {codes.map(({ id, value }, index) => (
+                <div key={id} className="relative">
+                  <input
+                    id={`song-code-${index}`}
+                    ref={index === codes.length - 1 ? lastCode : null}
+                    aria-label={`${t("music_tiles.codes")} ${index + 1}`}
+                    className={`${INPUT_CLASS} pr-12`}
+                    placeholder={t("music_tiles.codeHint")}
+                    value={value}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => {
+                      const next = [...codes];
+                      next[index] = { id, value: event.target.value };
+                      setCodes(next);
+                      setSubmitError(null);
+                    }}
+                    onPaste={(event) => {
+                      const text = event.clipboardData.getData("text/plain");
+                      if (!/[\r\n]/.test(text)) return;
+                      event.preventDefault();
+                      const pasted = text
+                        .split(/[\r\n]+/)
+                        .map((line) => line.trim())
+                        .filter(Boolean);
+                      if (!pasted.length) return;
+                      const input = event.currentTarget;
+                      const replace =
+                        !value.trim() ||
+                        (input.selectionStart === 0 && input.selectionEnd === value.length);
+                      const next = [...codes];
+                      next.splice(
+                        replace ? index : index + 1,
+                        replace ? 1 : 0,
+                        ...pasted.map((code, i) => ({
+                          id: replace && i === 0 ? id : nextCodeId.current++,
+                          value: code,
+                        })),
+                      );
+                      setCodes(next);
+                      setSubmitError(null);
+                    }}
+                  />
+                  {(codes.length > 1 || value) && (
+                    <button
+                      type="button"
+                      aria-label={t("music_tiles.removeCode", { number: index + 1 })}
+                      className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-full text-ink/55 hover:text-ink"
+                      onClick={() => {
+                        setCodes(
+                          codes.length === 1
+                            ? [{ id, value: "" }]
+                            : codes.filter((row) => row.id !== id),
+                        );
+                        setSubmitError(null);
+                      }}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 16 16"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      >
+                        <path d="M3 3l10 10M13 3L3 13" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <details
           open={moreOpen}
@@ -701,30 +862,65 @@ export function SongEditor() {
               {guideOpen ? t("editor.hide") : t("editor.help")}
             </button>
           </div>
-          <div className="flex items-center gap-1 rounded-full bg-cream/90 p-1">
-            {KEY_LABEL_OPTIONS.map((option) => (
-              <button
-                key={option.keyLabel}
-                type="button"
-                title={option.description}
-                aria-label={option.description}
-                aria-pressed={keyLabel === option.keyLabel}
-                onClick={() => changeKeyLabel(option.keyLabel)}
-                className={`rounded-full px-3 py-1 text-xs font-black tracking-wider transition ${
-                  keyLabel === option.keyLabel ? "bg-white shadow-[0_2px_0_#f0d9c8]" : "text-ink/45"
-                }`}
-              >
-                {option.text}
-              </button>
-            ))}
-          </div>
+          {instrument !== "music_tiles" && (
+            <div className="flex items-center gap-1 rounded-full bg-cream/90 p-1">
+              {KEY_LABEL_OPTIONS.map((option) => (
+                <button
+                  key={option.keyLabel}
+                  type="button"
+                  title={option.description}
+                  aria-label={option.description}
+                  aria-pressed={keyLabel === option.keyLabel}
+                  onClick={() => changeKeyLabel(option.keyLabel)}
+                  className={`rounded-full px-3 py-1 text-xs font-black tracking-wider transition ${
+                    keyLabel === option.keyLabel
+                      ? "bg-white shadow-[0_2px_0_#f0d9c8]"
+                      : "text-ink/45"
+                  }`}
+                >
+                  {option.text}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {guideOpen && <NotationQuickGuide keyLabel={keyLabel} />}
+        {guideOpen &&
+          (instrument === "music_tiles" ? (
+            <p className="my-2 text-sm">{t("music_tiles.notation")}</p>
+          ) : (
+            <NotationQuickGuide keyLabel={keyLabel} />
+          ))}
 
         {/* 发声快捷录入键盘：点按即插记号并播放对应乐器音色 */}
         <div className="mb-3 rounded-2xl bg-cream/80 p-3">
           <SampleNotice instrument={instrument} />
+          {instrument === "music_tiles" && (
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+              {TILE_SYMBOLS.map((symbol, index) => (
+                <button
+                  key={symbol}
+                  className="mx-auto w-full max-w-20 font-black active:translate-y-1"
+                  type="button"
+                  onClick={async () => {
+                    handleInsertSymbol(symbol);
+                    const ctx = await prepareAudio();
+                    playTone(
+                      ctx,
+                      NOTE_KEYS[index % 7].key,
+                      ctx.currentTime,
+                      0.65,
+                      instrument,
+                      index === 7 ? 1 : 0,
+                    );
+                  }}
+                >
+                  <TileFace index={index} />
+                  {index === 7 ? "1̇" : symbol}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
             {instrumentKeys.map(({ key, degree, mobileLabel, mobileSubLabel }) => (
               <button
@@ -769,6 +965,15 @@ export function SongEditor() {
             >
               {t("editor.bar")}
             </button>
+            {instrument === "music_tiles" && (
+              <button
+                type="button"
+                onClick={() => handleInsertSymbol("()")}
+                className={TOOL_BUTTON_CLASS}
+              >
+                ( ) {t("music_tiles.pair")}
+              </button>
+            )}
             <button
               type="button"
               title={t("editor.groupHint")}
@@ -791,10 +996,13 @@ export function SongEditor() {
               <button
                 type="button"
                 onClick={() => {
-                  const sample = convertSheetDisplay(
-                    instrument === "guitar" ? GUITAR_SAMPLE_SHEET : SAMPLE_SHEET,
-                    keyLabel,
-                  );
+                  const sample =
+                    instrument === "music_tiles"
+                      ? TILE_SAMPLE
+                      : convertSheetDisplay(
+                          instrument === "guitar" ? GUITAR_SAMPLE_SHEET : SAMPLE_SHEET,
+                          keyLabel,
+                        );
                   applyEdit({ text: sample, cursor: sample.length });
                 }}
                 className="ml-auto rounded-xl bg-white/75 px-3 py-2 text-xs font-bold text-ink/60 ring-1 ring-white transition hover:bg-white hover:text-ink"
@@ -810,6 +1018,8 @@ export function SongEditor() {
 
         <textarea
           ref={textareaRef}
+          aria-invalid={needsSpacing}
+          aria-describedby={needsSpacing ? "song-spacing-error" : undefined}
           value={sheetText}
           onChange={(event) => {
             setSheetText(event.target.value);
@@ -824,15 +1034,28 @@ export function SongEditor() {
           onSelect={syncSelectionFromTextarea}
           onClick={syncSelectionFromTextarea}
           onKeyUp={syncSelectionFromTextarea}
-          placeholder={convertSheetDisplay(
-            instrument === "guitar" ? GUITAR_SAMPLE_SHEET : SAMPLE_SHEET,
-            keyLabel,
-          )}
+          placeholder={
+            instrument === "music_tiles"
+              ? TILE_SAMPLE
+              : convertSheetDisplay(
+                  instrument === "guitar" ? GUITAR_SAMPLE_SHEET : SAMPLE_SHEET,
+                  keyLabel,
+                )
+          }
           spellCheck={false}
           aria-label={t("editor.input")}
-          className="h-44 w-full rounded-2xl bg-white p-3.5 font-mono text-sm leading-relaxed text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach"
+          className="h-44 w-full rounded-2xl bg-white p-3.5 font-mono text-sm leading-relaxed text-ink ring-1 ring-[#f0d9c8] outline-none focus:ring-2 focus:ring-peach aria-invalid:ring-[#c0446b]"
         />
 
+        {needsSpacing && bpmError && (
+          <p
+            id="song-spacing-error"
+            role="status"
+            className="mt-3 rounded-2xl bg-[#ffe7ef] px-3.5 py-2 text-sm font-bold text-[#ac3056]"
+          >
+            {bpmError[language]}
+          </p>
+        )}
         {parsedPreview.error !== null && (
           <p className="mt-3 rounded-2xl bg-[#ffe7ef] px-3.5 py-2 text-sm font-bold text-[#c0446b]">
             {parsedPreview.error}
@@ -858,6 +1081,14 @@ export function SongEditor() {
           <p className="rounded-2xl bg-cream/70 p-6 text-center text-sm font-semibold text-ink/50">
             {t("editor.enter")}
           </p>
+        ) : instrument === "music_tiles" ? (
+          <TilePlayer
+            key={previewBpm + ":" + normalizedSheet}
+            sheet={parsedPreview.sheet}
+            bpm={previewBpm}
+            title={title}
+            author={author}
+          />
         ) : (
           <EditorPreviewPlayer
             key={`${instrument}:${previewBpm}:${normalizedSheet}`}
@@ -882,12 +1113,53 @@ export function SongEditor() {
         </p>
       )}
 
+      {(apiEnabled || isCommunityEdit) && (
+        <p className="mb-3 text-xs leading-5 font-semibold text-ink/70">
+          {t("usage.notice")}{" "}
+          <Link
+            href="/usage"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-bold underline underline-offset-4 hover:text-ink"
+          >
+            {t("usage.title")} ↗
+          </Link>
+        </p>
+      )}
+      {bpmError && (apiEnabled || isCommunityEdit) && (
+        <button
+          type="button"
+          className="mb-3 block rounded-2xl bg-[#ffe7ef] px-3.5 py-2.5 text-left text-sm font-bold text-[#ac3056] hover:underline"
+          onClick={() => {
+            if (needsSpacing) {
+              const textarea = textareaRef.current!;
+              const bars = [...sheetText.matchAll(/[^|]+/g)].filter(([text]) => text.trim());
+              const bar = bars[tileLimit.bar - 1];
+              const start = bar.index + bar[0].search(/\S/);
+              textarea.setSelectionRange(start, start);
+              textarea.focus();
+              textarea.scrollIntoView({ block: "center" });
+            } else {
+              const input = bpmRef.current!;
+              input.focus({ preventScroll: true });
+              input.select();
+              input.scrollIntoView({ block: "center" });
+            }
+          }}
+        >
+          {needsSpacing
+            ? t("music_tiles.fixSpacing", { bar: tileLimit.bar })
+            : t("music_tiles.fixTempo")}{" "}
+          ↑
+        </button>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {isCommunityEdit ? (
           <button
             type="button"
             onClick={() => void handleSubmitCommunity()}
             disabled={
+              bpmError !== null ||
               !authLoaded ||
               submittingCommunity ||
               (showVerification && !turnstileToken) ||
@@ -896,7 +1168,11 @@ export function SongEditor() {
             }
             className={PRIMARY_BUTTON}
           >
-            {submittingCommunity ? t("editor.submitting") : t("editor.submitRevision")}
+            {submittingCommunity
+              ? t("editor.submitting")
+              : instrument === "music_tiles"
+                ? t("music_tiles.saveChanges")
+                : t("editor.submitRevision")}
           </button>
         ) : (
           <>
@@ -913,6 +1189,7 @@ export function SongEditor() {
                 type="button"
                 onClick={() => void handleSubmitCommunity()}
                 disabled={
+                  bpmError !== null ||
                   !authLoaded ||
                   submittingCommunity ||
                   (showVerification && !turnstileToken) ||
@@ -965,11 +1242,18 @@ export function SongEditor() {
           />
         )}
         <h3 className="text-xl font-black">
-          {submittedReceipt?.mode === "update" ? t("editor.revised") : t("editor.submitted")}
+          {submittedReceipt?.mode === "published"
+            ? t("music_tiles.updated")
+            : submittedReceipt?.mode === "update"
+              ? t("editor.revised")
+              : t("editor.submitted")}
         </h3>
         <p className="mt-2 text-sm font-semibold text-ink/65 wrap-anywhere">
           {submittedReceipt &&
-            t("editor.receipt", { title: submittedReceipt.title, minutes: PUBLIC_CACHE_MINUTES })}
+            t(submittedReceipt.mode === "published" ? "music_tiles.receipt" : "editor.receipt", {
+              title: submittedReceipt.title,
+              minutes: PUBLIC_CACHE_MINUTES,
+            })}
         </p>
         <div className="mt-5 flex justify-center gap-2">
           <button

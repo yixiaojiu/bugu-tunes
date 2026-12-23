@@ -33,6 +33,22 @@ export interface InstrumentGuide {
  */
 export function instrumentGuides(t: TFunction): Record<InstrumentId, InstrumentGuide> {
   return {
+    music_tiles: {
+      id: "music_tiles",
+      name: t("music_tiles.name"),
+      title: t("music_tiles.name"),
+      subtitle: t("music_tiles.map"),
+      intro: t("music_tiles.intro"),
+      tips: [
+        {
+          id: "tile-path",
+          title: t("music_tiles.score"),
+          tag: t("music_tiles.name"),
+          summary: t("music_tiles.notation"),
+          points: [t("music_tiles.seam"), t("music_tiles.hint")],
+        },
+      ],
+    },
     recorder: {
       id: "recorder",
       name: t("recorder.name"),

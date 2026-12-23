@@ -1,7 +1,13 @@
-import type { AuthResponse, PublicSongsResponse, SubmitSongResponse } from "@bugu-tunes/shared";
-import { describe, expect, it } from "vitest";
+import type {
+  CommunitySong,
+  CreatorSongsResponse,
+  AuthResponse,
+  PublicSongsResponse,
+  SubmitSongResponse,
+} from "@bugu-tunes/shared";
+import { describe, expect, it, vi } from "vitest";
 import type { EdgeCache } from "./cache";
-import { jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
+import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
 import { createTestD1Database } from "./test-helpers/sqlite-d1";
 
 describe("公开曲库接口与边缘缓存", () => {
@@ -129,20 +135,18 @@ describe("公开曲库接口与边缘缓存", () => {
     expect(afterAdminDelete.data.songs).toHaveLength(0);
   });
 
-  it("公开曲库 v1 仅下发竖笛兼容旧版客户端，v2 下发全乐器且写操作同时失效双缓存", async () => {
-    const store = new Map<string, Response>();
-    const memoryCache: EdgeCache = {
-      async match(key) {
-        return store.get(typeof key === "string" ? key : key.url)?.clone();
-      },
-      async put(key, response) {
-        store.set(typeof key === "string" ? key : key.url, response.clone());
-      },
-      async delete(key) {
-        return store.delete(typeof key === "string" ? key : key.url);
-      },
-    };
-    const { app, env } = setup(undefined, undefined, memoryCache);
+  it("v1 仅竖笛，v2 加吉他，v3 加地砖，单改蓝图码直接生效，混合修订仍需审核", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ code: 0, access_token: "test-token", expires_in: 7200 }),
+      )
+      .mockImplementation(async () => Response.json({ code: 0 }));
+    const { app, env } = setup(
+      { FEISHU_APP_ID: "cli_tiles", FEISHU_APP_SECRET: "test-secret", FEISHU_CHAT_ID: "oc_test" },
+      fetchImpl,
+      createMemoryCache(),
+    );
     const creator = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
       method: "POST",
       body: JSON.stringify({ username: "multi_creator", password: "password123" }),
@@ -155,7 +159,16 @@ describe("公开曲库接口与边缘缓存", () => {
       .bind(admin.data.user.id)
       .run();
 
-    // 先预热 v1 和 v2 空列表缓存
+    const builtin = await jsonRequest<PublicSongsResponse>(app, env, "/api/v3/builtin-songs");
+    expect(builtin.data.songs.some((s) => s.instrument === "music_tiles")).toBe(true);
+    expect(builtin.data.songs.every((s) => !/[a-z]/i.test(s.sheet))).toBe(true);
+    const old = await jsonRequest<PublicSongsResponse>(app, env, "/api/v2/builtin-songs");
+    expect(old.data.songs.some((s) => s.instrument === "music_tiles")).toBe(false);
+
+    // 先预热各版空列表缓存
+    expect(
+      (await jsonRequest<PublicSongsResponse>(app, env, "/api/v3/songs")).data.songs,
+    ).toHaveLength(0);
     expect(
       (await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs")).data.songs,
     ).toHaveLength(0);
@@ -185,7 +198,22 @@ describe("公开曲库接口与边缘缓存", () => {
     );
     expect(guitarSub.status).toBe(201);
 
-    for (const sub of [recorderSub, guitarSub]) {
+    const tile = {
+      ...SAMPLE_SONG,
+      title: "地砖",
+      instrument: "music_tiles",
+      sheet: "1 [71'] 5 -",
+      blueprint_codes: ["A", "B"],
+    };
+    const tilesSub = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      "/api/v3/my/songs",
+      { method: "POST", body: JSON.stringify({ song: tile }) },
+      creator.cookie,
+    );
+    expect(tilesSub.status).toBe(201);
+    for (const sub of [recorderSub, guitarSub, tilesSub]) {
       const reviewed = await jsonRequest(
         app,
         env,
@@ -210,6 +238,71 @@ describe("公开曲库接口与边缘缓存", () => {
     const v2Hit = await jsonRequest<PublicSongsResponse>(app, env, "/api/v2/songs");
     expect(v2Hit.headers.get("X-Cache")).toBe("HIT");
 
+    const readTiles = async () =>
+      (await jsonRequest<PublicSongsResponse>(app, env, "/api/v3/songs")).data.songs.find(
+        (s) => s.instrument === "music_tiles",
+      );
+    expect(await readTiles()).toMatchObject({ sheet: tile.sheet, blueprint_codes: ["A", "B"] });
+    expect(
+      (await jsonRequest<CreatorSongsResponse>(app, env, "/api/v1/my/songs", {}, creator.cookie))
+        .data.items,
+    ).toHaveLength(2);
+    fetchImpl.mockClear();
+    const songId = tilesSub.data.submission.song_id;
+    const editCodes = (codes: string[], cookie = creator.cookie) =>
+      jsonRequest<{ song: CommunitySong }>(
+        app,
+        env,
+        `/api/v3/my/songs/${songId}`,
+        { method: "PUT", body: JSON.stringify({ song: { ...tile, blueprint_codes: codes } }) },
+        cookie,
+      );
+    expect((await editCodes(["X"], admin.cookie)).status).toBe(403);
+    expect((await editCodes([])).data.song.blueprint_codes).toBeUndefined();
+    expect((await readTiles())?.blueprint_codes).toBeUndefined();
+    expect((await editCodes(["B", "A"])).data.song.blueprint_codes).toEqual(["B", "A"]);
+    expect((await readTiles())?.blueprint_codes).toEqual(["B", "A"]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const mine = await jsonRequest<CreatorSongsResponse>(
+      app,
+      env,
+      "/api/v3/my/songs",
+      {},
+      creator.cookie,
+    );
+    expect(mine.data.items.find((item) => item.song_id === songId)).toMatchObject({
+      song: { blueprint_codes: ["B", "A"] },
+      latest_submission: {
+        id: tilesSub.data.submission.id,
+        status: "approved",
+        payload: { blueprint_codes: ["A", "B"] },
+      },
+    });
+
+    const revision = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      `/api/v3/my/songs/${songId}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ song: { ...tile, title: "地砖修订", blueprint_codes: ["C", "D"] } }),
+      },
+      creator.cookie,
+    );
+    expect(fetchImpl).toHaveBeenCalled();
+    expect(revision.data.submission.payload.blueprint_codes).toEqual(["C", "D"]);
+    expect(await readTiles()).toMatchObject({ title: "地砖", blueprint_codes: ["B", "A"] });
+    // 另一个标签页只更新已发布曲谱的蓝图码，不能把待审标题一起发布。
+    await editCodes(["E"]);
+    expect(await readTiles()).toMatchObject({ title: "地砖", blueprint_codes: ["E"] });
+    await jsonRequest(
+      app,
+      env,
+      `/api/v1/admin/submissions/${revision.data.submission.id}/review`,
+      { method: "POST", body: JSON.stringify({ decision: "approve" }) },
+      admin.cookie,
+    );
+    expect(await readTiles()).toMatchObject({ title: "地砖修订", blueprint_codes: ["E"] });
     // 下架吉他曲后 v2 同步刷新（v1 缓存也一并失效）
     const removed = await jsonRequest(
       app,

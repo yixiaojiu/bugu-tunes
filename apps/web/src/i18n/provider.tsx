@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
@@ -44,6 +45,16 @@ function SiteFooter() {
       {t("site.fan")}
       <br />
       {t("site.rights")}
+      {path !== "/usage" && (
+        <div className="mt-2">
+          <Link
+            href="/usage"
+            className="font-bold text-ink/70 underline underline-offset-4 hover:text-ink"
+          >
+            {t("usage.title")}
+          </Link>
+        </div>
+      )}
     </footer>
   );
 }

@@ -494,7 +494,14 @@ extension _Home on _RecorderPageState {
                               s.author.isNotEmpty)
                             s.author,
                           '${s.bpm} BPM',
-                          s.duration,
+                          if (s.instrument == Instrument.musicTiles)
+                            t(
+                              "${s.notes.length} 块地砖",
+                              "${s.notes.length} tiles",
+                              "タイル ${s.notes.length} 枚",
+                            )
+                          else
+                            s.duration,
                         ].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -625,7 +632,14 @@ extension _Home on _RecorderPageState {
                                       instrumentName(s.instrument),
                                       if (s.owner.isNotEmpty || s.local)
                                         if (s.author.isNotEmpty) s.author,
-                                      s.duration,
+                                      if (s.instrument == Instrument.musicTiles)
+                                        t(
+                                          "${s.notes.length} 块地砖",
+                                          "${s.notes.length} tiles",
+                                          "タイル ${s.notes.length} 枚",
+                                        )
+                                      else
+                                        s.duration,
                                     ].join(' · '),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,

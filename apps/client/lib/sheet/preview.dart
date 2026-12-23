@@ -27,6 +27,7 @@ class PreviewAudio {
     bool loop = false,
     int offset = 0,
     bool audition = false,
+    bool holdTiles = false,
   }) async {
     if (audition) {
       auditioning = false;
@@ -34,7 +35,8 @@ class PreviewAudio {
     }
     auditioning = audition;
     await controls.invokeMethod<void>('preview', {
-      'instrument': instrument.name,
+      'instrument': instrument.id,
+      'holdTiles': holdTiles,
       'notes': notes,
       'duration': duration,
       'offset': offset,
@@ -71,7 +73,7 @@ List<List<int>> previewNotes(Song song, int bpm, int start, int end) {
   return result;
 }
 
-typedef _SlicedNote = ({
+typedef SlicedNote = ({
   int originalIndex,
   int key,
   double start,
@@ -79,9 +81,46 @@ typedef _SlicedNote = ({
   int bar,
 });
 
+const _lateLimitMs = 320;
+
+/// 与 Web 一致，依次匹配同键，只能跳过已起拍的音。
+List<NoteMark?> judgeRhythm(
+  List<SlicedNote> notes,
+  List<NoteMark?> previous,
+  double elapsed,
+  double secondsPerBeat, {
+  int? key,
+}) {
+  final first = previous.indexOf(null);
+  if (first == -1) return previous;
+
+  var pending = first;
+  for (var i = first; i < notes.length; i++) {
+    final offset = ((elapsed - notes[i].start * secondsPerBeat) * 1000).round();
+    if (offset > _lateLimitMs) {
+      pending = i + 1;
+      continue;
+    }
+    if (key == null || offset < -200 || (offset < 0 && i != pending)) break;
+    if (notes[i].key != key) continue;
+
+    final next = previous.toList()..fillRange(first, i, NoteMark.miss);
+    next[i] = offset >= -100 && offset <= 180
+        ? NoteMark.perfect
+        : NoteMark.good;
+    return next;
+  }
+  if (pending == first) return previous;
+  return previous.toList()..fillRange(first, pending, NoteMark.miss);
+}
+
 class _Preview extends StatefulWidget {
-  const _Preview(this.home, this.song, {bool readOnly = false, PlayerMode? mode})
-    : mode = mode ?? (readOnly ? PlayerMode.sheet : PlayerMode.preview);
+  const _Preview(
+    this.home,
+    this.song, {
+    bool readOnly = false,
+    PlayerMode? mode,
+  }) : mode = mode ?? (readOnly ? PlayerMode.sheet : PlayerMode.preview);
   final _RecorderPageState home;
   final Song song;
   final PlayerMode mode;
@@ -93,8 +132,6 @@ class _Preview extends StatefulWidget {
 class _PreviewState extends State<_Preview> {
   static const _countInBeats = 4;
   static const _countInLeadSec = 0.3;
-  static const _perfectWindowSec = 0.10;
-  static const _goodWindowSec = 0.20;
 
   final scroll = ScrollController();
   int? first, last;
@@ -133,13 +170,14 @@ class _PreviewState extends State<_Preview> {
   Stopwatch? _rhythmClock;
   Timer? _rhythmTimer;
   int _rhythmClicksPlayed = 0;
-  List<_SlicedNote> _rhythmSlice = const [];
+  int _rhythmActiveIndex = -1;
+  List<SlicedNote> _rhythmSlice = const [];
   int _rhythmTotalBeats = 0;
 
-  List<_SlicedNote> _sliceNotes() {
+  List<SlicedNote> _sliceNotes() {
     final startB = startBeat.toDouble();
     final endB = endBeat.toDouble();
-    final result = <_SlicedNote>[];
+    final result = <SlicedNote>[];
     for (final (i, [key, s, e]) in song.notes.indexed) {
       final onset = s.toDouble();
       if (onset < startB || onset >= endB) continue;
@@ -204,7 +242,9 @@ class _PreviewState extends State<_Preview> {
       waitWrongKey = null;
       activeKey = null;
       if (widget.mode == PlayerMode.wait) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _syncWaitHighlight());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _syncWaitHighlight(),
+        );
       }
       if (isDesktopPlatform) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -369,16 +409,11 @@ class _PreviewState extends State<_Preview> {
     final elapsed = _rhythmElapsedSeconds();
     final cursor = elapsed / spb;
 
-    var marksChanged = false;
-    for (var i = 0; i < _rhythmSlice.length; i++) {
-      if (rhythmJudgments[i] == null &&
-          elapsed - _rhythmSlice[i].start * spb > _goodWindowSec) {
-        rhythmJudgments[i] = NoteMark.miss;
-        marksChanged = true;
-      }
-    }
+    final next = judgeRhythm(_rhythmSlice, rhythmJudgments, elapsed, spb);
+    final marksChanged = next != rhythmJudgments;
+    rhythmJudgments = next;
 
-    if (elapsed > _rhythmTotalBeats * spb + _goodWindowSec) {
+    if (elapsed > _rhythmTotalBeats * spb + _lateLimitMs / 1000) {
       _rhythmTimer?.cancel();
       _rhythmTimer = null;
       _rhythmClock?.stop();
@@ -392,16 +427,11 @@ class _PreviewState extends State<_Preview> {
     }
 
     // 更新当前光标所在的音符高亮。
-    _SlicedNote? activeNote;
-    if (cursor >= 0) {
-      for (final n in _rhythmSlice) {
-        if (cursor >= n.start && cursor < n.end) {
-          activeNote = n;
-          break;
-        }
-      }
-    }
-    if (activeNote != null) {
+    final index = _rhythmSlice.indexWhere(
+      (n) => cursor >= n.start && cursor < n.end,
+    );
+    if (index != -1) {
+      final activeNote = _rhythmSlice[index];
       _setHighlight(activeNote.bar, activeNote.originalIndex);
     } else if (active >= 0) {
       _clearHighlights();
@@ -411,8 +441,11 @@ class _PreviewState extends State<_Preview> {
         ? (-rhythmCursorBeat!).ceil()
         : null;
     final nextCount = cursor < 0 ? (-cursor).ceil() : null;
-    if (marksChanged || prevCount != nextCount || rhythmCursorBeat == null) {
-      setState(() => rhythmCursorBeat = cursor);
+    if (marksChanged || prevCount != nextCount || index != _rhythmActiveIndex) {
+      setState(() {
+        rhythmCursorBeat = cursor;
+        _rhythmActiveIndex = index;
+      });
     } else {
       rhythmCursorBeat = cursor;
     }
@@ -420,17 +453,14 @@ class _PreviewState extends State<_Preview> {
 
   void _rhythmPress(int key) {
     if (rhythmPhase != 'playing' || _rhythmClock == null) return;
-    final idx = rhythmJudgments.indexOf(null);
-    if (idx == -1) return;
-    final note = _rhythmSlice[idx];
-    final spb = 60.0 / bpm;
-    final elapsed = _rhythmElapsedSeconds();
-    final offset = (elapsed - note.start * spb).abs();
-    if (note.key != key || offset > _goodWindowSec) return;
-    setState(() {
-      rhythmJudgments[idx] =
-          offset <= _perfectWindowSec ? NoteMark.perfect : NoteMark.good;
-    });
+    final next = judgeRhythm(
+      _rhythmSlice,
+      rhythmJudgments,
+      _rhythmElapsedSeconds(),
+      60.0 / bpm,
+      key: key,
+    );
+    if (next != rhythmJudgments) setState(() => rhythmJudgments = next);
   }
 
   void _stopRhythm({bool notify = true}) {
@@ -439,6 +469,7 @@ class _PreviewState extends State<_Preview> {
     _rhythmClock?.stop();
     _rhythmClock = null;
     _rhythmClicksPlayed = 0;
+    _rhythmActiveIndex = -1;
     if (notify && mounted) {
       _clearHighlights();
       setState(() {
@@ -480,7 +511,9 @@ class _PreviewState extends State<_Preview> {
     final dur = song.instrument == Instrument.guitar ? 2800 : 350;
     try {
       await audio.play(
-        [[index, 0, dur]],
+        [
+          [index, 0, dur],
+        ],
         dur,
         instrument: song.instrument,
         audition: true,
@@ -689,7 +722,7 @@ class _PreviewState extends State<_Preview> {
     }
   }
 
-  Map<int, NoteMark>? _currentMarks(List<_SlicedNote> slice) {
+  Map<int, NoteMark>? _currentMarks(List<SlicedNote> slice) {
     if (widget.mode == PlayerMode.wait) {
       if (waitIndex == 0) return null;
       return {
@@ -699,7 +732,11 @@ class _PreviewState extends State<_Preview> {
     }
     if (widget.mode == PlayerMode.rhythm && rhythmJudgments.isNotEmpty) {
       final map = <int, NoteMark>{};
-      for (var i = 0; i < math.min(rhythmJudgments.length, _rhythmSlice.length); i++) {
+      for (
+        var i = 0;
+        i < math.min(rhythmJudgments.length, _rhythmSlice.length);
+        i++
+      ) {
         final mark = rhythmJudgments[i];
         if (mark != null) map[_rhythmSlice[i].originalIndex] = mark;
       }
@@ -708,12 +745,16 @@ class _PreviewState extends State<_Preview> {
     return null;
   }
 
-  int? _hintKeyForMode(List<_SlicedNote> slice) {
+  int? _hintKeyForMode(List<SlicedNote> slice) {
     if (widget.mode == PlayerMode.preview) return activeKey;
     if (widget.mode == PlayerMode.wait) {
       return waitIndex < slice.length ? slice[waitIndex].key : null;
     }
     if (widget.mode == PlayerMode.rhythm && rhythmPhase == 'playing') {
+      if (_rhythmActiveIndex != -1 &&
+          rhythmJudgments[_rhythmActiveIndex] == null) {
+        return _rhythmSlice[_rhythmActiveIndex].key;
+      }
       final nextIdx = rhythmJudgments.indexOf(null);
       if (nextIdx >= 0 && nextIdx < _rhythmSlice.length) {
         return _rhythmSlice[nextIdx].key;
@@ -750,7 +791,7 @@ class _PreviewState extends State<_Preview> {
     ),
   );
 
-  Widget _buildWaitControls(List<_SlicedNote> slice) {
+  Widget _buildWaitControls(List<SlicedNote> slice) {
     final t = widget.home.t;
     final hasNotes = slice.isNotEmpty;
     final finished = hasNotes && waitIndex >= slice.length;
@@ -790,7 +831,11 @@ class _PreviewState extends State<_Preview> {
               ),
               if (!hasNotes)
                 Text(
-                  t('当前选中区间没有音符', 'No notes in this selection', '選択範囲に音符がありません'),
+                  t(
+                    '当前选中区间没有音符',
+                    'No notes in this selection',
+                    '選択範囲に音符がありません',
+                  ),
                   style: const TextStyle(
                     color: sakura,
                     fontWeight: FontWeight.w800,
@@ -799,7 +844,11 @@ class _PreviewState extends State<_Preview> {
                 )
               else if (finished)
                 Text(
-                  t('弹完啦，再来一遍会更熟练～', 'You did it! Try again to build confidence.', '完奏おめでとう！もう一度弾いて慣れましょう。'),
+                  t(
+                    '弹完啦，再来一遍会更熟练～',
+                    'You did it! Try again to build confidence.',
+                    '完奏おめでとう！もう一度弾いて慣れましょう。',
+                  ),
                   style: const TextStyle(
                     color: orange,
                     fontWeight: FontWeight.w900,
@@ -821,7 +870,11 @@ class _PreviewState extends State<_Preview> {
                 )
               else
                 Text(
-                  t('跟着跳动的按钮按就好，不用管快慢', 'Press the highlighted key at your own pace.', '光るキーを自分のペースで押してみましょう。'),
+                  t(
+                    '跟着跳动的按钮按就好，不用管快慢',
+                    'Press the highlighted key at your own pace.',
+                    '光るキーを自分のペースで押してみましょう。',
+                  ),
                   style: const TextStyle(
                     color: softInk,
                     fontWeight: FontWeight.w700,
@@ -837,18 +890,21 @@ class _PreviewState extends State<_Preview> {
     );
   }
 
-  Widget _buildRhythmControls(List<_SlicedNote> slice) {
+  Widget _buildRhythmControls(List<SlicedNote> slice) {
     final t = widget.home.t;
     final hasNotes = slice.isNotEmpty;
     final playing = rhythmPhase == 'playing';
     final finished = rhythmPhase == 'finished';
-    final perfect =
-        rhythmJudgments.where((j) => j == NoteMark.perfect).length;
+    final perfect = rhythmJudgments.where((j) => j == NoteMark.perfect).length;
     final good = rhythmJudgments.where((j) => j == NoteMark.good).length;
     final miss = rhythmJudgments.where((j) => j == NoteMark.miss).length;
     final total = _rhythmSlice.isNotEmpty ? _rhythmSlice.length : slice.length;
     final score = total > 0 ? (perfect + good * 0.6) / total : 0.0;
-    final earnedStars = score >= 0.9 ? 3 : score >= 0.6 ? 2 : 1;
+    final earnedStars = score >= 0.9
+        ? 3
+        : score >= 0.6
+        ? 2
+        : 1;
     final base = song.bpm;
     final minBpm = math.min(30, base);
 
@@ -882,10 +938,22 @@ class _PreviewState extends State<_Preview> {
                   Flexible(
                     child: Text(
                       earnedStars == 3
-                          ? t('太棒了，可以去游戏里演奏啦！', 'Great job! You’re ready to play in the game.', 'お見事！ゲームでも演奏してみましょう！')
+                          ? t(
+                              '太棒了，可以去游戏里演奏啦！',
+                              'Great job! You’re ready to play in the game.',
+                              'お見事！ゲームでも演奏してみましょう！',
+                            )
                           : earnedStars == 2
-                          ? t('很不错，再练一遍会更稳～', 'Nice work! One more round will steady your timing.', 'いい調子！もう一度練習するとさらに安定しますよ。')
-                          : t('先用跟弹模式或慢速熟悉音序，再来挑战吧', 'Learn the notes in Play along mode or slow down and try again.', '演奏モードや低速で音の順番に慣れてから再挑戦しましょう。'),
+                          ? t(
+                              '很不错，再练一遍会更稳～',
+                              'Nice work! One more round will steady your timing.',
+                              'いい調子！もう一度練習するとさらに安定しますよ。',
+                            )
+                          : t(
+                              '先用跟弹模式或慢速熟悉音序，再来挑战吧',
+                              'Learn the notes in Play along mode or slow down and try again.',
+                              '演奏モードや低速で音の順番に慣れてから再挑戦しましょう。',
+                            ),
                       style: const TextStyle(
                         fontWeight: FontWeight.w900,
                         fontSize: 14,
@@ -946,9 +1014,18 @@ class _PreviewState extends State<_Preview> {
                   style: const TextStyle(fontWeight: FontWeight.w900),
                 ),
               ),
-              pill('${t('准', 'Perfect', 'ぴったり')} $perfect', color: sunny.withValues(alpha: .6)),
-              pill('${t('还行', 'Good', '惜しい')} $good', color: mint.withValues(alpha: .5)),
-              pill('${t('漏', 'Miss', 'ミス')} $miss', color: const Color(0xfff6d6de)),
+              pill(
+                '${t('准', 'Perfect', 'ぴったり')} $perfect',
+                color: sunny.withValues(alpha: .6),
+              ),
+              pill(
+                '${t('还行', 'Good', '惜しい')} $good',
+                color: mint.withValues(alpha: .5),
+              ),
+              pill(
+                '${t('漏', 'Miss', 'ミス')} $miss',
+                color: const Color(0xfff6d6de),
+              ),
             ],
           ),
           if (rhythmPhase == 'idle')
@@ -1053,6 +1130,7 @@ class _PreviewState extends State<_Preview> {
                     key: keys[i],
                     valueListenable: highlights[i],
                     builder: (_, int? note, _) => _Bar(
+                      instantHighlight: widget.mode == PlayerMode.rhythm,
                       beats: song.measures[i],
                       instrument: song.instrument,
                       letters: widget.home.player['sheetLetters'] as bool,

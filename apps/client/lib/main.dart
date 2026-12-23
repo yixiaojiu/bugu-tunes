@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:webview_flutter/webview_flutter.dart';
@@ -11,9 +12,11 @@ import 'package:flutter/services.dart';
 
 import 'catalog.dart';
 import 'songs.dart';
+import 'music_tiles/plan.dart';
 import 'windows_updater.dart';
 
 part 'ui.dart';
+part 'music_tiles/tiles.dart';
 part 'windows_store.dart';
 part 'settings.dart';
 part 'home.dart';
@@ -266,6 +269,7 @@ class _RecorderPageState extends State<RecorderPage>
   Song? get current => songs.where((s) => s.id == player['song']).firstOrNull;
   String instrumentName(Instrument instrument) => switch (instrument) {
     Instrument.recorder => t('竖笛', 'Recorder', 'リコーダー'),
+    Instrument.musicTiles => t("音乐地砖", "Music tiles", "音楽タイル"),
     Instrument.guitar => t('吉他', 'Guitar', 'ギター'),
   };
   String get target => kDebugMode
@@ -291,9 +295,8 @@ class _RecorderPageState extends State<RecorderPage>
         case 'winStateChanged':
           if (mounted) {
             setState(
-              () => winStatus = Map<String, dynamic>.from(
-                call.arguments as Map,
-              ),
+              () =>
+                  winStatus = Map<String, dynamic>.from(call.arguments as Map),
             );
           }
         case 'openSong':
@@ -409,13 +412,9 @@ class _RecorderPageState extends State<RecorderPage>
       localDir: info['localDir'],
       clientVersion: version,
     );
-    api = CommunityApi(
-      () => lang,
-      () {
-        if (mounted) setState(() {});
-      },
-      clientVersion: version,
-    );
+    api = CommunityApi(() => lang, () {
+      if (mounted) setState(() {});
+    }, clientVersion: version);
     await Future.wait([catalog.load(), api.restore()]);
     unawaited(audio.prepare());
     if (isWindowsPlatform) await winAction('winStatus');
@@ -433,7 +432,10 @@ class _RecorderPageState extends State<RecorderPage>
   }
 
   Future<void> writePanel() async {
-    final next = catalog.songs;
+    final allSongs = catalog.songs;
+    final next = allSongs
+        .where((s) => s.instrument != Instrument.musicTiles)
+        .toList();
     final bytes = jsonEncode(next);
     final file = catalog.panel;
     final previous = await file.exists() ? await file.readAsString() : null;
@@ -453,7 +455,7 @@ class _RecorderPageState extends State<RecorderPage>
               'catalog',
               {
                 'complete': catalog.complete,
-                'ids': next.map((s) => s.id).toList(),
+                'ids': allSongs.map((s) => s.id).toList(),
                 'song': chosen?.id,
                 'bpm': chosen?.bpm,
                 'reset': reset,
@@ -463,17 +465,17 @@ class _RecorderPageState extends State<RecorderPage>
             )
           : await controls.invokeMapMethod<String, dynamic>('catalog', {
               'complete': catalog.complete,
-              'ids': next.map((s) => s.id).toList(),
+              'ids': allSongs.map((s) => s.id).toList(),
               'song': chosen?.id,
               'bpm': chosen?.bpm,
               'reset': reset,
             });
       if (!mounted) return;
-      songs = next;
+      songs = allSongs;
       apply(state!);
       if (isWindowsPlatform) unawaited(syncWinTrack());
     } else if (mounted) {
-      setState(() => songs = next);
+      setState(() => songs = allSongs);
       changes.value++;
     }
   }

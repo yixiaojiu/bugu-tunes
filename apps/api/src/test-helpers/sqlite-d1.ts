@@ -1,11 +1,13 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
-const MIGRATION_SQL = readFileSync(
-  resolve(import.meta.dirname, "../../migrations/0001_init.sql"),
-  "utf8",
-);
+const dir = resolve(import.meta.dirname, "../../migrations");
+const MIGRATION_SQL = readdirSync(dir)
+  .filter((name) => name.endsWith(".sql"))
+  .sort()
+  .map((name) => readFileSync(resolve(dir, name), "utf8"))
+  .join("\n");
 
 class SqlitePreparedStatement {
   private values: SQLInputValue[] = [];
@@ -48,7 +50,7 @@ class SqlitePreparedStatement {
 
 /**
  * 基于 Node 24 内置 node:sqlite 构造内存 D1Database 适配器，
- * 直接执行真实 migrations/0001_init.sql，让本地与 CI 无需联网即可跑全链路 SQL 集成测试。
+ * 直接执行真实 migrations 中的所有 SQL，让本地与 CI 无需联网即可跑全链路 SQL 集成测试。
  */
 export function createTestD1Database(): D1Database {
   const db = new DatabaseSync(":memory:");

@@ -46,6 +46,19 @@ extension _Guide on _RecorderPageState {
         ),
       ),
       const SizedBox(height: 16),
+      Text(
+        instrumentName(Instrument.musicTiles),
+        style: const TextStyle(fontWeight: FontWeight.w900),
+      ),
+      const _TileKeys(),
+      Text(
+        t(
+          "1' 是高音 do，[71'] 均分一拍，(15) 同时发声，[(15)(26)] 为两组半拍双音。按摆放图留空并匀速跑过，转弯处可能有偏差。",
+          "1' is high do. [71'] splits a beat. (15) sounds together. [(15)(26)] plays two pairs in a beat. Follow the layout, leave gaps and run steadily. Turns may affect timing.",
+          "1' は高いド。[71'] は1拍を2等分。(15) は同時に鳴り、[(15)(26)] は半拍ずつの二重音です。空きマスを残して等速で走ります。曲がり角ではずれる場合があります。",
+        ),
+      ),
+      const SizedBox(height: 16),
       const Text(
         '1 2 [34] - | 5 0 5 -',
         style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),

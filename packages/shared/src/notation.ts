@@ -1,12 +1,12 @@
 import { ValidationError } from "./language";
 /** 当前支持的乐器标识，未来游戏上线新乐器时在此扩展。 */
-export const INSTRUMENTS = ["recorder", "guitar"] as const;
+export const INSTRUMENTS = ["recorder", "guitar", "music_tiles"] as const;
 
 export type InstrumentId = (typeof INSTRUMENTS)[number];
 
 export const DEFAULT_INSTRUMENT: InstrumentId = "recorder";
 
-/** 游戏乐器的 7 个音，按音高从低到高排列；游戏不能切换八度，也没有半音。 */
+/** 键盘输入与本位音级的对应关系。八度另记，地砖没有物理键位。 */
 export const NOTE_KEYS = [
   { key: "A", degree: 1, solfege: "do" },
   { key: "S", degree: 2, solfege: "re" },
@@ -44,6 +44,7 @@ export interface InstrumentKeySpec {
 }
 
 const INSTRUMENT_KEY_SPECS: Record<InstrumentId, readonly InstrumentKeySpec[]> = {
+  music_tiles: [],
   recorder: NOTE_KEYS.map((item) => ({
     key: item.key,
     degree: item.degree,
@@ -93,11 +94,13 @@ export interface Song {
   /** 改编说明、参考来源或演奏备注（可选，展示在谱面页）。 */
   notes?: string;
   tags?: string[];
+  /** 按作者提供的摆放分段顺序公开。 */
+  blueprint_codes?: string[];
   difficulty?: 1 | 2 | 3;
   bpm: number;
   /**
    * 谱面文本：空白分隔的每个记号占一拍。
-   * `A`–`L` 为音，`-` 延长上一个音（或休止），`0` 休止，`[..]` 把一拍平分给括号内的记号，`|` 为小节线。
+   * 1–7 为音级或和弦序号，单引号升八度，逗号降八度；各乐器独立校验音域。地砖用 (15) 表示同拍并排两块砖。`-` 延长上一个音（或休止），`0` 休止，`[..]` 把一拍平分给括号内的记号，`|` 为小节线。
    */
   sheet: string;
 }
@@ -108,6 +111,7 @@ export interface SheetStep {
   symbol: StepSymbol;
   /** 这一格发声或延长的音在 notes 中的下标；休止为 null。 */
   noteIndex: number | null;
+  secondNoteIndex?: number;
 }
 
 /** 一拍内平分的格子，普通一拍只有一格。 */
@@ -116,6 +120,8 @@ export type SheetBeat = SheetStep[];
 export type SheetBar = SheetBeat[];
 
 export interface SheetNote {
+  degree: number;
+  octave: number;
   key: NoteKey;
   /** 起始位置，单位：拍。 */
   start: number;
@@ -203,13 +209,32 @@ export function normalizeSheetToLetters(sheet: string): string {
   return sheet.replace(/[1-7a-z]/g, (char) => SYMBOL_TO_NOTE_KEY[char] ?? char);
 }
 
+export function normalizeSheetToDigits(sheet: string): string {
+  return sheet.replace(/[ASDFJKL]/gi, (letter) =>
+    String(NOTE_KEYS.find(({ key }) => key === letter.toUpperCase())!.degree),
+  );
+}
+
+/** v3 曲库和 JSON 导出使用数字，历史曲谱不改原文件。 */
+export function numericSong<T extends Pick<Song, "sheet">>(song: T): T {
+  return { ...song, sheet: normalizeSheetToDigits(song.sheet) };
+}
+
+export function legacySong<T extends Pick<Song, "sheet">>(song: T): T {
+  return { ...song, sheet: normalizeSheetToLetters(song.sheet) };
+}
+
 const BRACKET_PATTERN = /^\[([^\]]+)\]$/;
 
-export function parseSheet(sheet: string): ParsedSheet {
+export function parseSheet(
+  sheet: string,
+  instrument: InstrumentId = DEFAULT_INSTRUMENT,
+): ParsedSheet {
   const bars: SheetBar[] = [];
   const notes: SheetNote[] = [];
   let beatCursor = 0;
   let heldNoteIndex: number | null = null;
+  let secondNoteIndex: number | undefined;
 
   const barTexts = sheet
     .split("|")
@@ -222,7 +247,8 @@ export function parseSheet(sheet: string): ParsedSheet {
 
     for (const token of barText.split(/\s+/)) {
       const bracket = token.match(BRACKET_PATTERN);
-      const symbols = bracket ? [...bracket[1]] : [token];
+      // 分拍按完整音符计数，[71'] 是两个等长音。
+      const symbols = bracket ? bracket[1].match(/\([^()]*\)|[1-7](?:'+|,+)?|./gu)! : [token];
       const stepLength = 1 / symbols.length;
       const beat: SheetBeat = [];
 
@@ -231,26 +257,45 @@ export function parseSheet(sheet: string): ParsedSheet {
         if (symbol === "-") {
           if (heldNoteIndex !== null) {
             notes[heldNoteIndex].duration += stepLength;
+            if (secondNoteIndex !== undefined) notes[secondNoteIndex].duration += stepLength;
           }
           normalizedSymbol = "-";
         } else if (symbol === "0") {
           heldNoteIndex = null;
+          secondNoteIndex = undefined;
           normalizedSymbol = "0";
         } else {
-          const noteKey = SYMBOL_TO_NOTE_KEY[symbol];
-          if (noteKey === undefined) {
-            throw new ValidationError({
-              "zh-CN": `无法识别的谱面记号「${symbol}」，出现在第 ${barIndex + 1} 小节`,
-              en: `Unknown symbol “${symbol}” in bar ${barIndex + 1}.`,
-              ja: `第${barIndex + 1}小節の「${symbol}」は使えない記号です。`,
+          const pair = instrument === "music_tiles" && /^\((1'|[1-7])(1'|[1-7])\)$/.exec(symbol);
+          const pitches = pair ? pair.slice(1) : [symbol];
+          heldNoteIndex = notes.length;
+          secondNoteIndex = pair ? heldNoteIndex + 1 : undefined;
+          for (const pitch of pitches) {
+            const highDo = instrument === "music_tiles" && pitch === "1'";
+            const name = highDo ? "1" : pitch;
+            if (!Object.hasOwn(SYMBOL_TO_NOTE_KEY, name)) {
+              throw new ValidationError({
+                "zh-CN": `无法识别的谱面记号「${symbol}」，出现在第 ${barIndex + 1} 小节`,
+                en: `Unknown symbol “${symbol}” in bar ${barIndex + 1}.`,
+                ja: `第${barIndex + 1}小節の「${symbol}」は使えない記号です。`,
+              });
+            }
+            const noteKey = SYMBOL_TO_NOTE_KEY[name];
+            const degree = NOTE_KEYS.find(({ key }) => key === noteKey)!.degree;
+            notes.push({
+              key: noteKey,
+              degree,
+              octave: highDo ? 1 : 0,
+              start: beatCursor,
+              duration: stepLength,
+              barIndex,
             });
           }
-          notes.push({ key: noteKey, start: beatCursor, duration: stepLength, barIndex });
-          heldNoteIndex = notes.length - 1;
-          normalizedSymbol = noteKey;
+          normalizedSymbol = notes[heldNoteIndex].key;
         }
 
-        beat.push({ symbol: normalizedSymbol, noteIndex: heldNoteIndex });
+        const step: SheetStep = { symbol: normalizedSymbol, noteIndex: heldNoteIndex };
+        if (secondNoteIndex !== undefined) step.secondNoteIndex = secondNoteIndex;
+        beat.push(step);
         beatCursor += stepLength;
       }
 

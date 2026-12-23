@@ -20,6 +20,7 @@ export type NoteMark = "done" | Judgment;
 interface SheetViewProps {
   sheet: ParsedSheet;
   activeNoteIndex: number | null;
+  instantHighlight?: boolean;
   noteMarks?: (NoteMark | null)[];
   keyLabel: KeyLabel;
   /** 当前乐器，决定音符格子的主/副标注（竖笛数字唱名或吉他和弦名）。 */
@@ -31,6 +32,7 @@ interface SheetViewProps {
   /** 当前选中的练习小节区间；为 null 或未传时表示全曲。 */
   barRange?: BarRange | null;
   /** 传入后小节可点击选择，用于试听 / 跟弹 / 节奏的局部练习。 */
+  onTilePress?: (indices: number[]) => void;
   onSelectBar?: (barIndex: number) => void;
 }
 
@@ -45,12 +47,14 @@ const MARK_CLASSES: Record<NoteMark, string> = {
 export function SheetView({
   sheet,
   activeNoteIndex,
+  instantHighlight,
   noteMarks,
   keyLabel,
   instrument = DEFAULT_INSTRUMENT,
   compact,
   landscape = false,
   barRange = null,
+  onTilePress,
   onSelectBar,
 }: SheetViewProps) {
   const { t } = useTranslation();
@@ -145,7 +149,9 @@ export function SheetView({
                     <span
                       // biome-ignore lint/suspicious/noArrayIndexKey: 格子的顺序固定
                       key={stepIndex}
-                      className={`flex min-w-0 flex-1 flex-col items-center justify-center transition-all duration-100 ${
+                      className={`flex min-w-0 flex-1 flex-col items-center justify-center ${
+                        instantHighlight ? "" : "transition-all duration-100"
+                      } ${
                         landscape
                           ? "h-10 rounded-lg"
                           : compact
@@ -163,14 +169,49 @@ export function SheetView({
                           className={`rounded-full border-current opacity-30 ${dense ? "size-1.5 border" : "size-2.5 border-2"}`}
                         />
                       )}
-                      {step.symbol !== "-" && step.symbol !== "0" && (
-                        <NoteLabel
-                          symbol={step.symbol}
-                          keyLabel={keyLabel}
-                          instrument={instrument}
-                          compact={dense}
-                        />
-                      )}
+                      {step.symbol !== "-" &&
+                        step.symbol !== "0" &&
+                        (instrument === "music_tiles" && step.noteIndex !== null ? (
+                          <button
+                            type="button"
+                            disabled={!onTilePress}
+                            onClick={() => {
+                              const index = step.noteIndex!;
+                              onTilePress?.(
+                                step.secondNoteIndex === undefined
+                                  ? [index]
+                                  : [index, step.secondNoteIndex],
+                              );
+                            }}
+                            className="flex size-full flex-col items-center justify-center rounded-lg enabled:active:bg-sunny/70"
+                          >
+                            {[step.noteIndex, step.secondNoteIndex].map(
+                              (index) =>
+                                index !== undefined && (
+                                  <span
+                                    key={index}
+                                    className={
+                                      step.secondNoteIndex === undefined
+                                        ? "relative font-black"
+                                        : "relative font-black text-base leading-5"
+                                    }
+                                  >
+                                    {sheet.notes[index].octave === 1 && (
+                                      <span className="absolute top-0 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current" />
+                                    )}
+                                    {sheet.notes[index].degree}
+                                  </span>
+                                ),
+                            )}
+                          </button>
+                        ) : (
+                          <NoteLabel
+                            symbol={step.symbol}
+                            keyLabel={keyLabel}
+                            instrument={instrument}
+                            compact={dense}
+                          />
+                        ))}
                     </span>
                   ))}
                 </span>

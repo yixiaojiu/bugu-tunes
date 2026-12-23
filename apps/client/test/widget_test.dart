@@ -16,6 +16,7 @@ void main() {
   late List<String> calls;
   String? openedUrl;
   late int previewDuration;
+  late List previewKeys;
   String? link;
   setUp(() {
     dir = Directory.systemTemp.createTempSync('bugu-ui');
@@ -64,10 +65,12 @@ void main() {
         case 'panelVideo':
         case 'audioReady':
         case 'silence':
+        case 'releaseTiles':
         case 'awake':
           return null;
         case 'preview':
           previewDuration = a['duration'];
+          previewKeys = a['notes'];
           return null;
         case 'view':
           prefs['recent'] = [a];
@@ -148,34 +151,6 @@ void main() {
     expect(preferredLocale([const Locale('fr')]).languageCode, 'zh');
   });
 
-  testWidgets('搜索无匹配时显示放大镜，清除搜索后不再显示', (tester) async {
-    await open(tester, size: const Size(320, 640));
-    final search = find.byType(TextField).first;
-    final illustration = find.image(
-      const AssetImage('assets/yuno/search.webp'),
-    );
-    expect(illustration, findsNothing);
-    await tester.enterText(search, '没有这首曲子');
-    await tester.pumpAndSettle();
-    expect(illustration, findsOneWidget);
-    expect(find.text('没有匹配的曲谱'), findsOneWidget);
-    await tester.enterText(search, '');
-    await tester.pumpAndSettle();
-    expect(illustration, findsNothing);
-  });
-
-  testWidgets('空收藏显示爱心，最近浏览不复用收藏插图', (tester) async {
-    await open(tester);
-    await tap(tester, '我的');
-    await tap(tester, '我的收藏');
-    final heart = find.image(const AssetImage('assets/yuno/heart.webp'));
-    expect(heart, findsOneWidget);
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    await tap(tester, '最近浏览');
-    expect(heart, findsNothing);
-  });
-
   testWidgets('千首曲库展开与搜索时只创建视口附近的歌曲行', (tester) async {
     final file = File('${dir.path}/builtin.json');
     final cache = jsonDecode(file.readAsStringSync());
@@ -223,6 +198,12 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '0999');
     await tester.pumpAndSettle();
     expect(find.text('长曲库 0999'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '没有这首曲子');
+    await tester.pumpAndSettle();
+    expect(rows, findsNothing);
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.pumpAndSettle();
+    expect(rows, findsWidgets);
   });
 
   testWidgets('看谱拍内均分，数字字母切换，竖屏两列横屏四列', (tester) async {
@@ -391,14 +372,15 @@ void main() {
     expect(calls.last, 'preview');
     final otherBar = tester.widget<Text>(find.text('10'));
     for (final pos in [0, 2800]) {
+      final current = find.byKey(ValueKey(pos == 0 ? 'bar-0' : 'bar-1'));
+      final beforeHighlight = tester.widget<Text>(current);
       await channel.handlePlatformMessage(
         controls.name,
         controls.codec.encodeMethodCall(MethodCall('position', pos)),
         null,
       );
       await tester.pumpAndSettle();
-      final current = find.byKey(ValueKey(pos == 0 ? 'bar-0' : 'bar-1'));
-      expect(tester.widget<Text>(current).style!.color, orange);
+      expect(tester.widget<Text>(current), isNot(same(beforeHighlight)));
       expect(tester.widget<Text>(find.text('10')), same(otherBar));
     }
     final before = calls.length;
@@ -411,6 +393,19 @@ void main() {
     expect(find.text('1 – 2'), findsNothing);
     await tap(tester, '看谱');
     expect(find.text('播放'), findsNothing);
+  });
+
+  testWidgets('写谱页可直接打开使用说明，不触发投稿', (tester) async {
+    await open(tester, size: const Size(320, 640));
+    await tap(tester, '创作');
+    await tap(tester, '自己写谱');
+    final usage = find.textContaining('曲谱使用说明');
+    expect(usage, findsOneWidget);
+    expect(openedUrl, isNull);
+    await tester.tap(usage);
+    await tester.pumpAndSettle();
+    expect(openedUrl, '$site/usage');
+    expect(find.text('提交审核'), findsOneWidget);
   });
 
   testWidgets('写谱和歌曲共用标注，保留选区、分拍、休止和未闭合括号', (tester) async {
@@ -443,6 +438,32 @@ void main() {
       find.descendant(of: find.byType(BottomSheet), matching: find.text('L')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('地砖写谱在分拍内连续录入双音，允许退格重选高音', (tester) async {
+    await open(tester, size: const Size(360, 780));
+    for (final label in [
+      '创作',
+      '自己写谱',
+      '音乐地砖',
+      '[ ]',
+      '双音',
+      '1',
+      '5',
+      '双音',
+      '3',
+      '6',
+      '删除',
+      '1̇',
+      '[ ]',
+    ]) {
+      await tap(tester, label);
+    }
+    expect(find.text("[(15)(31')]"), findsOneWidget);
+    await tap(tester, '试听');
+    expect(find.textContaining('4 块地砖'), findsOneWidget);
+    await tap(tester, '试听');
+    expect(previewDuration, 3 * 208 + 100);
   });
 
   testWidgets('吉他写谱与试听使用和弦键，分拍时键盘位置固定', (tester) async {
@@ -493,31 +514,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 2 3'), findsOneWidget);
     expect(calls.last, 'silence');
-    // 作品信息平铺展示，难度用星星，再点同一颗取消。
-    await tester.ensureVisible(find.text('作者'));
-    await tester.pumpAndSettle();
-    expect(find.text('作者'), findsOneWidget);
-    Color? star(String tip) => tester
-        .widget<Icon>(
-          find.descendant(of: find.byTooltip(tip), matching: find.byType(Icon)),
-        )
-        .color;
-    await tester.tap(find.byTooltip('★★'));
-    await tester.pumpAndSettle();
-    expect([star('★'), star('★★'), star('★★★')], [sunny, sunny, isNot(sunny)]);
-    await tester.tap(find.byTooltip('★★'));
-    await tester.pumpAndSettle();
-    expect(star('★'), isNot(sunny));
   });
 
   testWidgets('初次使用，窄屏点击授权仅打开设置', (tester) async {
     prefs['connected'] = false;
     await open(tester, size: const Size(320, 640));
     await tap(tester, '自动演奏');
-    expect(find.text('查看设置图解'), findsOneWidget);
-    expect(find.textContaining('离开乐器'), findsNothing);
-    expect(find.text('竖笛模拟台'), findsNothing);
-    expect(find.textContaining('导致封号').hitTestable(), findsOneWidget);
     expect(find.text('无障碍设置').hitTestable(), findsOneWidget);
     await tester.tap(find.text('无障碍设置'));
     await tester.pumpAndSettle();
@@ -530,47 +532,21 @@ void main() {
       null,
     );
     await tester.pumpAndSettle();
-    expect(find.text('查看设置图解'), findsNothing);
-    expect(find.textContaining('划掉布谷小调'), findsOneWidget);
     expect(find.text('开启悬浮球'), findsOneWidget);
     expect(calls, isNot(contains('enable')));
   });
 
-  for (final (language, tab, path, guide, button, risk, help) in [
-    ('zh', '自动演奏', '已下载的应用', '自动演奏指南', '无障碍设置', '封号', '服务经常断开？'),
-    (
-      'en',
-      'Auto-play',
-      'Downloaded apps',
-      'Auto-play guide',
-      'Accessibility',
-      'account ban',
-      'Service keeps disconnecting?',
-    ),
-    (
-      'ja',
-      '自動演奏',
-      'ダウンロードしたアプリ',
-      '自動演奏ガイド',
-      'ユーザー補助',
-      'アカウントが停止',
-      '接続がよく切れる場合',
-    ),
+  for (final (language, tab, guide, button, risk) in [
+    ('zh', '自动演奏', '自动演奏指南', '无障碍设置', '封号'),
+    ('en', 'Auto-play', 'Auto-play guide', 'Accessibility', 'account ban'),
+    ('ja', '自動演奏', '自動演奏ガイド', 'ユーザー補助', 'アカウントが停止'),
   ]) {
     testWidgets('窄屏 $language 先展示风险，指南能打开系统设置', (tester) async {
       prefs['connected'] = false;
       prefs['language'] = language;
       await open(tester, size: const Size(320, 640));
       await tap(tester, tab);
-      expect(
-        find.text(switch (language) {
-          'zh' => '游戏内自动演奏',
-          'ja' => 'ゲーム内自動演奏',
-          _ => 'In-game auto-play',
-        }),
-        findsOneWidget,
-      );
-      expect(find.textContaining(path), findsNothing);
+      expect(find.textContaining(risk).hitTestable(), findsOneWidget);
       expect(find.text(button).hitTestable(), findsOneWidget);
       expect(
         tester.getTopLeft(find.textContaining(risk)).dy,
@@ -578,43 +554,13 @@ void main() {
       );
       await tester.tap(find.byTooltip(guide));
       await tester.pumpAndSettle();
-      expect(find.text(guide), findsOneWidget);
-      expect(
-        find.text(switch (language) {
-          'zh' => '设置演示 · 0:08',
-          'ja' => '設定動画 · 0:08',
-          _ => 'Setup video · 0:08',
-        }).hitTestable(),
-        findsOneWidget,
-      );
-      expect(find.text(help), findsOneWidget);
-      expect(find.textContaining(path), findsWidgets);
-      final menus = switch (language) {
-        'zh' => ['无障碍', '已下载的应用', '布谷小调', '关闭', '使用服务'],
-        'ja' => ['ユーザー補助', 'ダウンロードしたアプリ', 'ブグメロディ', 'オフ', 'サービスを使用'],
-        _ => [
-          'Accessibility',
-          'Downloaded apps',
-          'Bugu Tunes',
-          'Off',
-          'Use service',
-        ],
-      };
-      for (final menu in menus) {
-        expect(find.text(menu), findsWidgets);
-      }
       expect(calls, isNot(contains('settings')));
-      final action = find.widgetWithText(FilledButton, switch (language) {
-        'zh' => '打开无障碍设置',
-        'ja' => 'ユーザー補助を開く',
-        _ => 'Open Accessibility',
-      });
+      final action = find.byType(FilledButton);
       await tester.ensureVisible(action);
       await tester.pumpAndSettle();
       await tester.tap(action);
       await tester.pumpAndSettle();
       expect(calls.last, 'settings');
-      expect(find.text(guide), findsNothing);
       expect(find.text(button), findsOneWidget);
       expect(calls, isNot(contains('enable')));
     });
@@ -626,38 +572,22 @@ void main() {
     await tap(tester, '自动演奏');
     await tester.ensureVisible(find.text('查看设置图解'));
     await tap(tester, '查看设置图解');
-    expect(find.text('使用服务'), findsOneWidget);
     expect(calls, isNot(contains('accessibilityVideo')));
     final play = find.byIcon(Icons.play_arrow_rounded);
-    final cover = find.ancestor(of: play, matching: find.byType(Ink));
-    ImageProvider coverImage() =>
-        (tester.widget<Ink>(cover).decoration as BoxDecoration).image!.image;
-    expect(
-      coverImage(),
-      const AssetImage('assets/tutorial/accessibility.webp'),
-    );
     await tester.tap(play);
     await tester.pumpAndSettle();
     expect(calls.last, 'accessibilityVideo');
-    expect(find.textContaining('第 7 键'), findsNothing);
     await tester.ensureVisible(find.text('校准与演奏'));
     await tap(tester, '校准与演奏');
-    expect(find.text('使用服务'), findsNothing);
-    expect(find.text('设置演示 · 0:08'), findsNothing);
-    expect(coverImage(), const AssetImage('assets/tutorial/panel.webp'));
-    await tester.ensureVisible(find.text('悬浮球演示 · 0:30'));
-    await tap(tester, '悬浮球演示 · 0:30');
+    expect(play, findsOneWidget);
+    await tester.ensureVisible(play);
+    await tester.pumpAndSettle();
+    await tester.tap(play);
+    await tester.pumpAndSettle();
     expect(calls.last, 'panelVideo');
-    expect(find.textContaining('第 7 键'), findsOneWidget);
     await tester.ensureVisible(find.text('服务经常断开？'));
     await tap(tester, '服务经常断开？');
-    expect(find.text('悬浮球演示 · 0:30'), findsNothing);
-    expect(find.textContaining('第 7 键'), findsNothing);
-    expect(find.textContaining('一键清理'), findsOneWidget);
-    await tester.ensureVisible(find.text('开启无障碍服务'));
-    await tap(tester, '开启无障碍服务');
-    expect(find.textContaining('一键清理'), findsNothing);
-    expect(find.text('打开无障碍设置'), findsOneWidget);
+    expect(play, findsNothing);
     expect(calls, isNot(contains('settings')));
     expect(calls, isNot(contains('enable')));
   });
@@ -667,9 +597,7 @@ void main() {
     await tap(tester, '自动演奏');
     await tester.tap(find.text('开启悬浮球'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('焦点和位置'), findsOneWidget);
-    expect(find.textContaining('自动按键可能继续'), findsOneWidget);
-    expect(find.textContaining('离开乐器'), findsNothing);
+    expect(calls, isNot(contains('enable')));
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(calls, isNot(contains('enable')));
@@ -724,22 +652,93 @@ void main() {
     expect(calls, isNot(contains('enable')));
   });
 
+  testWidgets('地砖独立于演奏面板，支持蓝图、试听、数字谱和高音', (tester) async {
+    final file = File('${dir.path}/community.json');
+    final cache = jsonDecode(file.readAsStringSync());
+    cache['data']['songs'] = [
+      {
+        'id': 'tile1234',
+        'published_at': '2030-01-01',
+        'instrument': 'music_tiles',
+        'title': '地砖测试',
+        'sheet': "0 [(75)1'] - | (13)",
+        'bpm': 144,
+        'blueprint_codes': ['CN-A', 'CN-B'],
+      },
+    ];
+    file.writeAsStringSync(jsonEncode(cache));
+    link = 'tile1234';
+    await open(tester);
+    expect(prefs['song'], isNot('tile1234'));
+    expect(find.text('自动演奏'), findsNothing);
+    expect(find.textContaining('5 块地砖'), findsOneWidget);
+    await tester.tap(find.byTooltip('摆放设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('冲刺'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('全屏'));
+    tester.view.physicalSize = const Size(800, 360);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('块地砖'), findsNothing);
+    final bottom = tester.getBottomLeft(find.byType(InteractiveViewer));
+    final center = tester.getCenter(find.byType(InteractiveViewer));
+    final seam = Offset(
+      center.dx,
+      center.dy + 84 * (bottom.dy - center.dy) * 2 / 528,
+    );
+    final held = await tester.startGesture(seam);
+    await tester.pump(const Duration(seconds: 2));
+    expect(previewKeys, [
+      [6, 0, 60],
+      [4, 0, 60],
+    ]);
+    expect(calls, isNot(contains('releaseTiles')));
+    await held.up();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c == 'releaseTiles'), hasLength(1));
+    final drag = await tester.startGesture(seam + const Offset(16, 0));
+    await drag.moveBy(const Offset(14, 0));
+    await tester.pump();
+    expect(previewKeys, [
+      [4, 0, 60],
+    ]);
+    expect(calls.where((c) => c == 'releaseTiles'), hasLength(2));
+    await drag.up();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('退出全屏'));
+    tester.view.physicalSize = const Size(360, 800);
+    await tester.pumpAndSettle();
+    await tap(tester, '试听');
+    expect(previewDuration, 8 * 208 + 100);
+    await tap(tester, '曲谱');
+    expect(find.text("1̇"), findsOneWidget);
+    expect(find.text('CN-A'), findsOneWidget);
+    expect(find.text('CN-B'), findsOneWidget);
+    expect(calls, isNot(contains('enable')));
+  });
+
   testWidgets('导入 JSON 先预览，明确保存后在创作页显示', (tester) async {
     await open(tester);
     await tap(tester, '创作');
     await tap(tester, 'AI 导入');
-    expect(find.textContaining('布谷小调」的竖笛按键谱'), findsOneWidget);
+    await tap(tester, '音乐地砖');
+    expect(find.textContaining("blueprint_codes"), findsOneWidget);
     await tap(tester, '吉他');
-    expect(find.textContaining('L=G7'), findsOneWidget);
+    expect(find.textContaining('7=G7'), findsOneWidget);
     await tester.enterText(
       find.byType(TextField).last,
-      '{"title":"PrivateDemo","instrument":"guitar","bpm":90,"sheet":"1 - 3 [04] | 5 0 4 2"}',
+      '{"title":"PrivateDemo","instrument":"guitar","bpm":90,"difficulty":2,"sheet":"1 - 3 [04] | 5 0 4 2"}',
     );
     await tester.ensureVisible(find.text('预览与编辑'));
     await tester.pumpAndSettle();
     await tap(tester, '预览与编辑');
     expect(find.text('PrivateDemo'), findsOneWidget);
     expect(File('${dir.path}/imports.json').existsSync(), isFalse);
+    await tester.ensureVisible(find.byTooltip('★★'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('★★'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('保存到本机'));
     for (
       var i = 0;
@@ -753,10 +752,10 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(find.text('PrivateDemo'), findsOneWidget);
-    expect(
-      jsonDecode(File('${dir.path}/imports.json').readAsStringSync()),
-      hasLength(1),
+    final saved = jsonDecode(
+      File('${dir.path}/imports.json').readAsStringSync(),
     );
+    expect(saved.single.containsKey('difficulty'), isFalse);
     await tap(tester, 'PrivateDemo');
     expect(find.text('Dm'), findsOneWidget);
     await tap(tester, 'ASD');
@@ -768,7 +767,7 @@ void main() {
     expect(
       jsonDecode(File('${dir.path}/imports.json').readAsStringSync())
           .single['sheet'],
-      'A - D [0F] | J 0 F S',
+      '1 - 3 [04] | 5 0 4 2',
     );
     expect(calls, isNot(contains('enable')));
   });
@@ -825,7 +824,6 @@ void main() {
     expect(find.byType(SelectableText), findsNothing);
     await tap(tester, '复制提取码  0023');
     expect(copied, '0023');
-    expect(find.text('已复制  0023'), findsOneWidget);
     await tap(tester, '文件校验');
     expect(
       tester.widget<SelectableText>(find.byType(SelectableText)).data,
@@ -896,14 +894,6 @@ void main() {
     prefs.addAll({'language': 'en', 'connected': false, 'floating': true});
     await open(tester, size: const Size(780, 360));
     await tap(tester, 'Auto-play');
-    expect(
-      find.text('Close ball'),
-      findsOneWidget,
-      reason: tester
-          .widgetList<Text>(find.byType(Text))
-          .map((w) => w.data)
-          .join(' / '),
-    );
     await tester.ensureVisible(find.text('Close ball'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Close ball'));

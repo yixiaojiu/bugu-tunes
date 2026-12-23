@@ -30,10 +30,7 @@ export function resolveDatasetName(raw?: string): string {
   return DEFAULT_ANALYTICS_DATASET;
 }
 
-export function detectClientPlatform(
-  userAgent: string,
-  platformHeader?: string,
-): ClientPlatform {
+export function detectClientPlatform(userAgent: string, platformHeader?: string): ClientPlatform {
   const normalizedHeader = platformHeader?.trim().toLowerCase();
   if (normalizedHeader === "windows") {
     return "windows";
@@ -262,7 +259,7 @@ ORDER BY day DESC, uv DESC
   }
 
   const normalizeFeedVersion = (raw?: string): AnalyticsFeedVersion =>
-    raw === "v1" || raw === "builtin-v2" ? raw : "v2";
+    raw === "v1" || raw === "builtin-v2" || raw === "v3" || raw === "builtin-v3" ? raw : "v2";
 
   for (const row of versionResult.rows) {
     const day = row.day?.trim();
@@ -289,9 +286,7 @@ ORDER BY day DESC, uv DESC
   const sortVersions = (items: ClientVersionStat[]) =>
     items.sort(
       (a, b) =>
-        b.uv - a.uv ||
-        b.requests - a.requests ||
-        a.client_version.localeCompare(b.client_version),
+        b.uv - a.uv || b.requests - a.requests || a.client_version.localeCompare(b.client_version),
     );
 
   const daily = [...byDay.values()]

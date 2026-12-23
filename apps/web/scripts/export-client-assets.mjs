@@ -11,5 +11,6 @@ const { outputFiles } = await build({
   entryPoints: [resolve(root, 'src/features/import/import-prompt.ts')],
   bundle: true, write: false, format: 'esm', platform: 'node',
 });
-const { IMPORT_PROMPTS } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const { IMPORT_PROMPTS, TILE_PROMPTS } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 writeFileSync(resolve(dir, 'import-prompts.json'), JSON.stringify(IMPORT_PROMPTS, null, 2) + '\n');
+writeFileSync(resolve(dir, 'tile-prompts.json'), JSON.stringify(TILE_PROMPTS, null, 2) + '\n');

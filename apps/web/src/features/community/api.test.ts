@@ -68,7 +68,7 @@ describe("社区 API", () => {
     await fetchMySongs(user.id);
     await fetchCommunitySongs();
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(fetch).toHaveBeenNthCalledWith(2, "/api/v1/my/songs", {
+    expect(fetch).toHaveBeenNthCalledWith(2, "/api/v3/my/songs", {
       credentials: "include",
       headers: { "Accept-Language": "ja" },
     });
@@ -108,12 +108,12 @@ describe("社区 API", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(1);
     expect(await fetchCommunitySongs()).toEqual([song]);
-    expect(fetch).toHaveBeenNthCalledWith(2, "/api/v2/songs", { cache: "default" });
+    expect(fetch).toHaveBeenNthCalledWith(2, "/api/v3/songs", { cache: "default" });
     vi.advanceTimersByTime(899999);
     expect(await fetchCommunitySongs()).toEqual([song]);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(await fetchCommunitySongs({ force: true })).toEqual([]);
-    expect(fetch).toHaveBeenNthCalledWith(3, "/api/v2/songs", { cache: "reload" });
+    expect(fetch).toHaveBeenNthCalledWith(3, "/api/v3/songs", { cache: "reload" });
   });
 
   it("刷新投稿后，原标签页能直接打开新上架的谱面，修订只展示已过审版本", async () => {
@@ -144,7 +144,7 @@ describe("社区 API", () => {
     expect(await fetchCommunitySongs()).toEqual([revision]);
     await fetchMySongs(user.id, { force: true });
     expect(await findCommunitySongById(song.id)).toBeNull();
-    expect(fetch.mock.calls.filter(([url]) => url === "/api/v2/songs")).toHaveLength(1);
+    expect(fetch.mock.calls.filter(([url]) => url === "/api/v3/songs")).toHaveLength(1);
   });
 
   it("先打开我的投稿，再读到浏览器旧曲库时补上新歌，不恢复已从新曲库下架的歌", async () => {
@@ -213,7 +213,7 @@ describe("社区 API", () => {
     const stale = fetchCommunitySongs();
     await takedownMySong("abc");
     expect(await fetchCommunitySongs()).toEqual([]);
-    expect(fetch).toHaveBeenNthCalledWith(3, "/api/v2/songs", { cache: "reload" });
+    expect(fetch).toHaveBeenNthCalledWith(3, "/api/v3/songs", { cache: "reload" });
     complete(
       Response.json(
         { songs: [{ id: "abc" }] },
@@ -304,6 +304,27 @@ describe("社区 API", () => {
     expect(fetch).toHaveBeenCalledTimes(8);
   });
 
+  it("单改蓝图码立即生效，清理个人投稿和公开曲库的旧缓存", async () => {
+    const { fetchCommunitySongs, fetchMySongs, submitSongRevision } = await import("./api");
+    const headers = { Expires: "Sat, 12 Dec 2026 00:15:00 GMT" };
+    const old = { id: "abc", instrument: "music_tiles", blueprint_codes: ["A"] };
+    const song = { ...old, blueprint_codes: ["B"] };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ songs: [old] }, { headers }))
+      .mockResolvedValueOnce(Response.json({ items: [{ song_id: "abc", song: old }] }))
+      .mockResolvedValueOnce(Response.json({ song }))
+      .mockResolvedValueOnce(Response.json({ songs: [song] }, { headers }))
+      .mockResolvedValueOnce(Response.json({ items: [{ song_id: "abc", song }] }));
+    vi.stubGlobal("fetch", fetch);
+    await fetchCommunitySongs();
+    await fetchMySongs(user.id);
+    expect(await submitSongRevision("abc", { song })).toEqual({ song });
+    expect(await fetchCommunitySongs()).toEqual([song]);
+    expect(fetch).toHaveBeenNthCalledWith(4, "/api/v3/songs", { cache: "reload" });
+    expect(await fetchMySongs(user.id)).toEqual([{ song_id: "abc", song }]);
+  });
+
   it("驳回不失效公开曲库，通过后首次读取绕过缓存，自己的审核状态也会更新", async () => {
     const { fetchCommunitySongs, fetchMySongs, adminReviewSubmission } = await import("./api");
     const headers = { Expires: "Sat, 12 Dec 2026 00:15:00 GMT" };
@@ -327,7 +348,7 @@ describe("社区 API", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
     await adminReviewSubmission("sub2", { decision: "approve" });
     expect(await fetchCommunitySongs()).toEqual([song]);
-    expect(fetch).toHaveBeenNthCalledWith(5, "/api/v2/songs", { cache: "reload" });
+    expect(fetch).toHaveBeenNthCalledWith(5, "/api/v3/songs", { cache: "reload" });
     expect(await fetchMySongs(user.id)).toEqual([{ song_id: "abc", song }]);
     await fetchCommunitySongs();
     expect(fetch).toHaveBeenCalledTimes(6);

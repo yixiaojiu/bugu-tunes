@@ -1,3 +1,4 @@
+import {starPath} from '@/songs/star-path';
 import type { PublishedSong } from '@/features/sheet/notation';
 import { badApple } from '@/songs/bad-apple';
 import { borderOfLife } from '@/songs/border-of-life';
@@ -62,6 +63,7 @@ export type SongSource = 'bugu' | 'player';
 
 /** 来源只用于展示和筛选。首页合并站内投稿后按 published_at 排序。 */
 export const songList: (PublishedSong & { source: SongSource })[] = [
+  { ...starPath, source:'bugu' },
   { ...sakuraAnataNiDeaeteYokatta, source: 'bugu' },
   { ...borderOfLife, source: 'bugu' },
   { ...xiaoShouLaDaShouGuitar, source: 'bugu' },

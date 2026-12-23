@@ -16,6 +16,9 @@ export const MIDI_RECORDER_PROGRAM = 74;
 /** General MIDI 原声钢弦吉他（Acoustic Guitar - steel）音色编号（0-based）。 */
 export const MIDI_GUITAR_PROGRAM = 25;
 
+/** 音乐地砖使用八音盒音色。 */
+export const MIDI_TILE_PROGRAM = 10;
+
 /** 与网页竖笛试听保持一致：do–ti 对应 C5–B5（MIDI 72–83）。 */
 export const NOTE_KEY_TO_MIDI: Record<NoteKey, number> = {
   A: 72,
@@ -77,6 +80,8 @@ function pushAscii(target: number[], text: string) {
 export interface MidiExportOptions {
   bpm: number;
   title?: string;
+  /** 写入曲目开头的 UTF-8 文本事件，可用于标注整理者和原谱链接。 */
+  text?: string;
   instrument?: InstrumentId;
   program?: number;
 }
@@ -88,7 +93,12 @@ export function buildMidiFile(sheet: ParsedSheet, options: MidiExportOptions): U
   const safeBpm = Number.isFinite(options.bpm) && options.bpm > 0 ? options.bpm : 120;
   const microsecondsPerBeat = Math.min(0xffffff, Math.max(1, Math.round(60_000_000 / safeBpm)));
   const instrument = options.instrument ?? DEFAULT_INSTRUMENT;
-  const defaultProgram = instrument === "guitar" ? MIDI_GUITAR_PROGRAM : MIDI_RECORDER_PROGRAM;
+  const defaultProgram =
+    instrument === "music_tiles"
+      ? MIDI_TILE_PROGRAM
+      : instrument === "guitar"
+        ? MIDI_GUITAR_PROGRAM
+        : MIDI_RECORDER_PROGRAM;
   const program = Math.min(127, Math.max(0, Math.floor(options.program ?? defaultProgram)));
 
   const trackBytes: number[] = [];
@@ -97,6 +107,10 @@ export function buildMidiFile(sheet: ParsedSheet, options: MidiExportOptions): U
   if (title) {
     const titleBytes = Array.from(new TextEncoder().encode(title));
     trackBytes.push(0x00, 0xff, 0x03, ...encodeVlq(titleBytes.length), ...titleBytes);
+  }
+  if (options.text) {
+    const text = new TextEncoder().encode(options.text);
+    trackBytes.push(0x00, 0xff, 0x01, ...encodeVlq(text.length), ...text);
   }
 
   // Set Tempo (Meta 0x51)
@@ -128,7 +142,10 @@ export function buildMidiFile(sheet: ParsedSheet, options: MidiExportOptions): U
         events.push({ tick: endTick, order: 0, bytes: [0x80, pitch, 0x00] });
       });
     } else {
-      const pitch = NOTE_KEY_TO_MIDI[note.key];
+      const pitch =
+        instrument === "music_tiles"
+          ? 60 + [0, 2, 4, 5, 7, 9, 11][note.degree - 1] + 12 * note.octave
+          : NOTE_KEY_TO_MIDI[note.key];
       events.push({ tick: startTick, order: 1, bytes: [0x90, pitch, DEFAULT_VELOCITY] });
       events.push({ tick: endTick, order: 0, bytes: [0x80, pitch, 0x00] });
     }
@@ -166,7 +183,7 @@ export function buildMidiFile(sheet: ParsedSheet, options: MidiExportOptions): U
 export function exportSongToMidi(
   song: Pick<Song, "title" | "bpm" | "sheet" | "instrument">,
 ): Uint8Array {
-  return buildMidiFile(parseSheet(song.sheet), {
+  return buildMidiFile(parseSheet(song.sheet, song.instrument), {
     bpm: song.bpm,
     title: song.title,
     instrument: song.instrument,

@@ -199,14 +199,24 @@ extension _Creation on _RecorderPageState {
             as String;
     if (!mounted) return;
     String input = '';
-    var guitar = false;
+    var selected = Instrument.recorder;
+    final tilePrompt =
+        (jsonDecode(await rootBundle.loadString('assets/tile-prompts.json'))
+                as Map<String, dynamic>)[api.locale]
+            as String;
+    if (!mounted) return;
     final guitarInstructions = t(
-      '请把我指定的歌曲改编为吉他和弦伴奏，只输出一个 JSON 对象。每拍用空格分隔，| 分小节，- 让和弦自然延续，0 休止，[AS] 在一拍内依次拨两个和弦。谱面只用按键字母，不能直接写和弦名。',
-      'Arrange my song for guitar accompaniment. Output one JSON object only. Separate beats with spaces and bars with |. Use - to let a chord ring, 0 to rest and [AS] for two successive strums in one beat. Write key letters only, never chord names.',
-      '指定曲をギター伴奏に編曲し、JSON オブジェクトのみを出力してください。空白は拍、| は小節、- は余韻、0 は休符、[AS] は1拍で順に2回弾きます。コード名ではなくキーの英字を使ってください。',
+      '请把我指定的歌曲改编为吉他和弦伴奏，只输出一个 JSON 对象。空格分拍，| 分小节，- 延续，0 休止，[12] 均分一拍。只用下列数字代表和弦。',
+      'Arrange my song for guitar accompaniment as JSON. Spaces separate beats, | bars, - holds, 0 rests, [12] splits a beat. Use chord numbers only.',
+      'ギター伴奏のJSONのみ。空白は拍、| は小節、- は余韻、0 は休符、[12] は1拍を2等分。コードは数字のみ。',
     );
     final guitarPrompt =
-        '$guitarInstructions\nA=C S=Dm D=Em F=F J=G K=Am L=G7\n{"title":"…","instrument":"guitar","bpm":100,"sheet":"A - J - | K - F -"}';
+        '$guitarInstructions\n1=C 2=Dm 3=Em 4=F 5=G 6=Am 7=G7\n{"title":"…","instrument":"guitar","bpm":100,"sheet":"1 - 5 - | 6 - 4 -"}';
+    String prompt() => switch (selected) {
+      Instrument.recorder => recorderPrompt,
+      Instrument.guitar => guitarPrompt,
+      Instrument.musicTiles => tilePrompt,
+    };
     String? error;
     bool copied = false;
     Widget step(int n, String title, String hint, List<Widget> children) =>
@@ -277,11 +287,11 @@ extension _Creation on _RecorderPageState {
                     children: [
                       heading(t('AI 导入', 'AI import', 'AI 読み込み')),
                       const SizedBox(height: 12),
-                      _SheetSwitch(
-                        labels: Instrument.values.map(instrumentName).toList(),
-                        second: guitar,
-                        onChanged: (next) => update(() {
-                          guitar = next;
+                      _InstrumentPicker(
+                        this,
+                        selected,
+                        (next) => update(() {
+                          selected = next;
                           copied = false;
                         }),
                       ),
@@ -317,7 +327,7 @@ extension _Creation on _RecorderPageState {
                             child: SingleChildScrollView(
                               padding: const EdgeInsets.all(12),
                               child: SelectableText(
-                                guitar ? guitarPrompt : recorderPrompt,
+                                prompt(),
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   height: 1.55,
@@ -341,11 +351,7 @@ extension _Creation on _RecorderPageState {
                                   : t('复制提示词', 'Copy prompt', 'プロンプトをコピー'),
                               onPressed: () async {
                                 await Clipboard.setData(
-                                  ClipboardData(
-                                    text: guitar
-                                        ? guitarPrompt
-                                        : recorderPrompt,
-                                  ),
+                                  ClipboardData(text: prompt()),
                                 );
                                 update(() => copied = true);
                               },

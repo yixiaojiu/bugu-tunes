@@ -7,6 +7,7 @@ import {
   DEFAULT_INSTRUMENT,
   generateSongId,
   type InstrumentId,
+  SONG_FIELDS,
   type SongPayload,
   type SubmissionAction,
   type SubmissionRecord,
@@ -39,6 +40,7 @@ interface CommunitySongRow {
   author_url: string | null;
   notes: string | null;
   tags_json: string | null;
+  blueprint_codes_json: string | null;
   difficulty: number | null;
   bpm: number;
   sheet: string;
@@ -61,6 +63,7 @@ interface SubmissionRow {
   author_url: string | null;
   notes: string | null;
   tags_json: string | null;
+  blueprint_codes_json: string | null;
   difficulty: number | null;
   bpm: number;
   sheet: string;
@@ -101,6 +104,7 @@ function rowToPayload(row: {
   author_url: string | null;
   notes: string | null;
   tags_json: string | null;
+  blueprint_codes_json: string | null;
   difficulty: number | null;
   bpm: number;
   sheet: string;
@@ -119,6 +123,8 @@ function rowToPayload(row: {
   if (row.author !== null) payload.author = row.author;
   if (row.author_url !== null) payload.author_url = row.author_url;
   if (row.notes !== null) payload.notes = row.notes;
+  if (row.blueprint_codes_json !== null)
+    payload.blueprint_codes = JSON.parse(row.blueprint_codes_json);
   const tags = parseTags(row.tags_json);
   if (tags !== undefined) payload.tags = tags;
   if (row.difficulty === 1 || row.difficulty === 2 || row.difficulty === 3) {
@@ -450,6 +456,7 @@ export class CommunityRepository {
     maxPending: number | null;
   }): Promise<
     | { ok: true; submission: SubmissionRecord; enteredPending: boolean }
+    | { ok: true; song: CommunitySong }
     | { ok: false; status: 403 | 404 | 409 | 429; error: LocalizedText }
   > {
     const { ownerUserId, payload, now, maxPending } = params;
@@ -460,6 +467,43 @@ export class CommunityRepository {
       }
       if (owner !== ownerUserId) {
         return { ok: false, status: 403, error: messages.edit };
+      }
+      if (payload.instrument === "music_tiles") {
+        const published = await this.findPublishedSong(params.songId);
+        if (
+          published !== null &&
+          JSON.stringify(published.blueprint_codes) !== JSON.stringify(payload.blueprint_codes) &&
+          SONG_FIELDS.every(
+            (field) =>
+              field === "blueprint_codes" ||
+              JSON.stringify(published[field]) === JSON.stringify(payload[field]),
+          )
+        ) {
+          const codes = payload.blueprint_codes ? JSON.stringify(payload.blueprint_codes) : null;
+          // 同步待审稿的蓝图码，避免后续审核通过时把旧码写回公开曲谱。
+          const [saved] = await this.db.batch([
+            this.db
+              .prepare(
+                `UPDATE community_songs SET blueprint_codes_json = ?, updated_at = ?
+                 WHERE id = ? AND owner_user_id = ? AND deleted_at IS NULL AND updated_at = ?`,
+              )
+              .bind(codes, now, params.songId, ownerUserId, published.updated_at),
+            this.db
+              .prepare(
+                `UPDATE song_submissions SET blueprint_codes_json = ?
+                 WHERE song_id = ? AND owner_user_id = ? AND status = 'pending'
+                   AND instrument = 'music_tiles' AND changes() = 1`,
+              )
+              .bind(codes, params.songId, ownerUserId),
+          ]);
+          if (saved.meta.changes !== 1) {
+            return { ok: false, status: 409, error: messages.changed };
+          }
+          return {
+            ok: true,
+            song: { ...published, blueprint_codes: payload.blueprint_codes, updated_at: now },
+          };
+        }
       }
     }
 
@@ -472,17 +516,18 @@ export class CommunityRepository {
       .prepare(
         `INSERT INTO song_submissions (
            id, song_id, owner_user_id, action, instrument, title, subtitle, author,
-           author_url, notes, tags_json, difficulty, bpm, sheet, created_at
+           author_url, notes, tags_json, blueprint_codes_json, difficulty, bpm, sheet, created_at
          )
          SELECT ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM community_songs WHERE id = ?)
-           THEN 'update' ELSE 'create' END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           THEN 'update' ELSE 'create' END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE NOT EXISTS (SELECT 1 FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL)
            AND (? IS NULL OR (SELECT COUNT(*) FROM song_submissions
              WHERE owner_user_id = ? AND status = 'pending' AND song_id <> ?) < ?)
          ON CONFLICT(song_id) WHERE status = 'pending' DO UPDATE SET
            id = ?, instrument = excluded.instrument, title = excluded.title,
            subtitle = excluded.subtitle, author = excluded.author, author_url = excluded.author_url,
-           notes = excluded.notes, tags_json = excluded.tags_json, difficulty = excluded.difficulty,
+           notes = excluded.notes, tags_json = excluded.tags_json, blueprint_codes_json = excluded.blueprint_codes_json,
+           difficulty = excluded.difficulty,
            bpm = excluded.bpm, sheet = excluded.sheet, created_at = excluded.created_at
          WHERE song_submissions.owner_user_id = excluded.owner_user_id
          RETURNING *`,
@@ -499,6 +544,7 @@ export class CommunityRepository {
         payload.author_url ?? null,
         payload.notes ?? null,
         payload.tags ? JSON.stringify(payload.tags) : null,
+        payload.blueprint_codes ? JSON.stringify(payload.blueprint_codes) : null,
         payload.difficulty ?? null,
         payload.bpm,
         payload.sheet,
@@ -580,7 +626,7 @@ export class CommunityRepository {
            'id', s.id, 'owner_user_id', s.owner_user_id, 'owner_username', u.username,
            'instrument', s.instrument, 'title', s.title, 'subtitle', s.subtitle,
            'author', s.author, 'author_url', s.author_url, 'notes', s.notes,
-           'tags_json', s.tags_json, 'difficulty', s.difficulty, 'bpm', s.bpm,
+           'blueprint_codes_json', s.blueprint_codes_json, 'tags_json', s.tags_json, 'difficulty', s.difficulty, 'bpm', s.bpm,
            'sheet', s.sheet, 'published_at', s.published_at, 'updated_at', s.updated_at
          ) END AS current_song
        FROM song_submissions sub
@@ -626,17 +672,18 @@ export class CommunityRepository {
         this.db
           .prepare(
             `INSERT INTO community_songs (
-             id, owner_user_id, instrument, title, subtitle, author, author_url, notes, tags_json,
+             id, owner_user_id, instrument, title, subtitle, author, author_url, notes, tags_json, blueprint_codes_json,
              difficulty, bpm, sheet, published_at, updated_at
            )
            SELECT song_id, owner_user_id, instrument, title, subtitle, author, author_url, notes,
-                  tags_json, difficulty, bpm, sheet, ?, ?
+                  tags_json, blueprint_codes_json, difficulty, bpm, sheet, ?, ?
            FROM song_submissions
            WHERE id = ? AND status = 'pending'
            ON CONFLICT(id) DO UPDATE SET
              instrument = excluded.instrument, title = excluded.title, subtitle = excluded.subtitle,
              author = excluded.author, author_url = excluded.author_url, notes = excluded.notes,
-             tags_json = excluded.tags_json, difficulty = excluded.difficulty, bpm = excluded.bpm,
+             tags_json = excluded.tags_json, blueprint_codes_json = excluded.blueprint_codes_json,
+           difficulty = excluded.difficulty, bpm = excluded.bpm,
              sheet = excluded.sheet, updated_at = excluded.updated_at
            WHERE community_songs.deleted_at IS NULL AND community_songs.owner_user_id = excluded.owner_user_id`,
           )

@@ -96,7 +96,7 @@ void main() {
     };
     await catalog.update(Feed.community);
     expect(catalog.songs, hasLength(3));
-    expect(paths, ['/api/v2/builtin-songs', '/api/v2/songs']);
+    expect(paths, ['/api/v3/builtin-songs', '/api/v3/songs']);
     expect(platforms, ['android', 'android']);
     expect(versions, ['0.2.0', '0.2.0']);
     expect(tags, [null, null]);
@@ -112,7 +112,7 @@ void main() {
     );
     await winCatalog.load();
     await winCatalog.update(Feed.builtin);
-    expect(paths, ['/api/v2/builtin-songs']);
+    expect(paths, ['/api/v3/builtin-songs']);
     expect(platforms, ['windows']);
     expect(versions, ['0.2.0']);
   });
@@ -244,9 +244,29 @@ void main() {
     expect(reopened.builtIn.single.id, 'abcdefgh');
     expect(reopened.complete, isFalse);
   });
+  test('只改蓝图码时同步本机曲库，离线重启保留新码', () async {
+    final tile = <String, dynamic>{
+      ...item,
+      'instrument': 'music_tiles',
+      'sheet': "1 2 3 1'",
+      'blueprint_codes': ['A'],
+    };
+    payload = {
+      'songs': [tile],
+    };
+    await catalog.update(Feed.community);
+    await catalog.setPublished('abcdefgh', {
+      ...tile,
+      'blueprint_codes': ['B', 'C'],
+    });
+    expect(catalog.community.single.data['blueprint_codes'], ['B', 'C']);
+    final reopened = Catalog(dir);
+    await reopened.load();
+    expect(reopened.community.single.data['blueprint_codes'], ['B', 'C']);
+  });
   test('本人下架即时移除本机缓存记录，重新打开也不显示', () async {
     await catalog.update(Feed.community);
-    await catalog.removePublished('abcdefgh');
+    await catalog.setPublished('abcdefgh', null);
     expect(catalog.community, isEmpty);
     final reopened = Catalog(dir);
     await reopened.load();

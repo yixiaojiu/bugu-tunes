@@ -31,7 +31,9 @@ class RecorderAudio {
             int duration_ms,
             bool loop,
             int offset_ms,
-            bool guitar);
+            const std::string& instrument,
+            bool hold_tiles);
+  void ReleaseTiles() { tiles_released_.store(true); }
   void PlayClick(bool accent);
   void Stop();
 
@@ -48,7 +50,8 @@ class RecorderAudio {
                   std::vector<PreviewNote> notes,
                   int duration_ms,
                   bool loop,
-                  bool guitar);
+                  const std::string& instrument,
+                  bool hold_tiles);
 
   std::vector<int16_t> flute_;
   std::vector<int16_t> chords_;
@@ -67,6 +70,7 @@ class RecorderAudio {
   std::atomic<int> offset_ms_{0};
   std::atomic<int> length_frames_{0};
   std::atomic<bool> loop_{false};
+  std::atomic<bool> tiles_released_{false};
 };
 
 #endif  // RUNNER_RECORDER_AUDIO_H_
