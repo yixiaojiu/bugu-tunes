@@ -283,21 +283,7 @@ export function SongDetail() {
           url={builtinSong || isCommunitySong ? `${SITE_URL}/song?id=${song.id}` : undefined}
         />
       ) : (
-        <>
-          <SongPlayer key={song.id} song={song} sheet={sheet} />
-          {resolveInstrument(song.instrument) === "recorder" && (
-            <button
-              type="button"
-              className="mx-auto mt-5 block rounded-full bg-white/70 px-4 py-2 text-sm font-black"
-              onClick={() => {
-                sessionStorage.setItem("bugu-tunes:tiles-from:" + song.id, JSON.stringify(song));
-                router.push("/create?tilesFrom=" + song.id);
-              }}
-            >
-              {t("music_tiles.draft")} →
-            </button>
-          )}
-        </>
+        <SongPlayer key={song.id} song={song} sheet={sheet} />
       )}
     </main>
   );
