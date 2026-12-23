@@ -10,8 +10,8 @@ const webOrigin = kDebugMode ? 'http://localhost:3721' : site;
 const apiOrigin = kDebugMode ? 'http://localhost:8787' : site;
 
 enum Feed {
-  builtin('/api/v2/builtin-songs', Duration(minutes: 15)),
-  community('/api/v2/songs', Duration(minutes: 15)),
+  builtin('/api/v3/builtin-songs', Duration(minutes: 15)),
+  community('/api/v3/songs', Duration(minutes: 15)),
   version('/client/version.json', Duration(hours: 24));
 
   const Feed(this.path, this.ttl);
@@ -142,11 +142,12 @@ class Catalog {
     }
   }
 
-  Future<void> removePublished(String id) async {
+  Future<void> setPublished(String id, Map<String, dynamic>? song) async {
     final snapshot = _cache[Feed.community];
     if (snapshot == null) return;
     final list = snapshot['data']['songs'] as List;
     list.removeWhere((s) => s['id'] == id);
+    if (song != null) list.add(song);
     snapshot.remove('etag');
     _apply(Feed.community, snapshot['data']);
     await saveJson(_file(Feed.community), snapshot);

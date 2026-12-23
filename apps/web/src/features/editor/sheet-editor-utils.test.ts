@@ -78,3 +78,14 @@ describe("sheet-editor-utils", () => {
     expect(normalizeSheetToLetters("1 8 q")).toBe("A 8 q");
   });
 });
+
+it("双音录完自动跳出圆括号，可在分拍内继续录下一组", () => {
+  let edit = { text: "[]", cursor: 1 };
+  for (const symbol of ["()", "1", "5", "()", "3", "1'"]) {
+    edit = insertSheetSymbol(edit.text, edit.cursor, edit.cursor, symbol);
+  }
+  expect(edit).toEqual({ text: "[(15)(31')]", cursor: 10 });
+  expect(insertSheetSymbol("1 5", 0, 3, "()")).toEqual({ text: "(15)", cursor: 4 });
+  expect(deleteBackward("(31')", 5, 5)).toEqual({ text: "(3)", cursor: 2 });
+  expect(deleteBackward("()", 1, 1)).toEqual({ text: "", cursor: 0 });
+});

@@ -34,10 +34,28 @@ describe("谱面复制与导出格式化", () => {
     expect(parsed).toEqual({
       title: "小星星",
       bpm: 90,
-      sheet: "| A A J J |",
+      sheet: "| 1 1 5 5 |",
       subtitle: "法国民谣",
       tags: ["童谣"],
       difficulty: 1,
+    });
+  });
+
+  it("音乐地砖保留高音和按顺序分享的蓝图码", () => {
+    const song = {
+      id: "tile1234",
+      title: "T",
+      bpm: 144,
+      instrument: "music_tiles" as const,
+      sheet: "1 [71']",
+      blueprint_codes: ["codeA", "codeB"],
+    };
+    expect(JSON.parse(buildSongExportJson(song))).toEqual({
+      title: "T",
+      bpm: 144,
+      instrument: "music_tiles",
+      sheet: "1 [71']",
+      blueprint_codes: ["codeA", "codeB"],
     });
   });
 

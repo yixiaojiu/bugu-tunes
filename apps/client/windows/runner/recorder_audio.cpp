@@ -1,6 +1,7 @@
 #include "recorder_audio.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <fstream>
 
@@ -15,6 +16,19 @@ constexpr size_t kFluteLoopSpan = kFluteLoopEnd - kFluteLoopStart;
 constexpr size_t kBlockFrames = 480;
 constexpr size_t kBufferCount = 4;
 constexpr double kPi = 3.14159265358979323846;
+
+double TileSample(int key, int elapsed, int remaining) {
+  constexpr double freq[] = {261.625, 293.665, 329.63, 349.23, 391.995,
+                             440.0, 493.885, 523.25};
+  const double t = static_cast<double>(elapsed) / kSampleRate;
+  const double bend = std::min(t, 0.018);
+  const double phase = 2 * kPi * freq[key] * (t - 0.025 * bend * (1 - bend / 0.036));
+  const double wave = std::sin(phase) + 0.21 * std::sin(2 * phase) +
+                      0.025 * std::sin(3 * phase);
+  const double gain = std::min(1.0, t / 0.004) *
+                      (0.14 + 0.12 * std::exp(-std::max(0.0, t - 0.004) / 0.016));
+  return wave * gain * std::exp(std::min(0, remaining) / 576.0);
+}
 
 // Builds a 100 ms 24 kHz mono PCM WAV buffer matching Web playClick().
 std::vector<uint8_t> BuildClickWav(bool accent) {
@@ -145,7 +159,8 @@ bool RecorderAudio::Play(const std::vector<PreviewNote>& notes,
                          int duration_ms,
                          bool loop,
                          int offset_ms,
-                         bool guitar) {
+                         const std::string& instrument,
+                         bool hold_tiles) {
   if (!loaded_ || duration_ms <= 0 || !wave_event_) {
     return false;
   }
@@ -154,13 +169,14 @@ bool RecorderAudio::Play(const std::vector<PreviewNote>& notes,
   const uint64_t gen = generation_.fetch_add(1) + 1;
   offset_ms_.store(offset_ms);
   length_frames_.store(duration_ms * 24);
-  loop_.store(loop);
+  loop_.store(loop || hold_tiles);
+  tiles_released_.store(false);
   completed_pending_.store(false);
   playing_.store(true);
 
   ::ResetEvent(wave_event_);
   worker_ = std::thread(&RecorderAudio::WorkerLoop, this, gen, notes,
-                        duration_ms, loop, guitar);
+                        duration_ms, loop, instrument, hold_tiles);
   return true;
 }
 
@@ -215,7 +231,10 @@ void RecorderAudio::WorkerLoop(uint64_t generation,
                                std::vector<PreviewNote> notes,
                                int duration_ms,
                                bool loop,
-                               bool guitar) {
+                               const std::string& instrument,
+                               bool hold_tiles) {
+  const bool guitar = instrument == "guitar";
+  const bool tiles = instrument == "music_tiles";
   WAVEFORMATEX format{};
   format.wFormatTag = WAVE_FORMAT_PCM;
   format.nChannels = 1;
@@ -247,17 +266,34 @@ void RecorderAudio::WorkerLoop(uint64_t generation,
     headers[b].dwFlags = WHDR_DONE;
   }
 
-  const int total_frames = duration_ms * 24;
+  int total_frames = hold_tiles ? INT_MAX : duration_ms * 24;
   int start = 0;
   size_t note_index = 0;
   bool eos = false;
 
   auto fill_block = [&](int16_t* dst, size_t count) -> size_t {
     if (eos) return 0;
+    if (hold_tiles && tiles_released_.load() && total_frames == INT_MAX) {
+      total_frames = std::max(duration_ms * 24, start + 2400);
+    }
     const size_t size =
         std::min(count, static_cast<size_t>(std::max(0, total_frames - start)));
     for (size_t i = 0; i < size; ++i) {
       const int time = start + static_cast<int>(i);
+      if (tiles) {
+        while (!hold_tiles && note_index < notes.size() &&
+               notes[note_index].end_ms * 24 + 2400 <= time) {
+          ++note_index;
+        }
+        double mixed = 0;
+        for (size_t j = note_index; j < notes.size() && notes[j].start_ms * 24 <= time; ++j) {
+          const auto& n = notes[j];
+          const int end = hold_tiles ? total_frames - 2400 : n.end_ms * 24;
+          mixed += TileSample(n.key, time - n.start_ms * 24, end - time);
+        }
+        dst[i] = static_cast<int16_t>(std::clamp(mixed, -1.0, 1.0) * 32767);
+        continue;
+      }
       while (note_index < notes.size() &&
              notes[note_index].end_ms * 24 <= time) {
         ++note_index;

@@ -91,7 +91,7 @@ void main() {
     expect(restored.username, 'A');
     await Future.wait([restored.mine(), restored.mine()]);
     expect(await restored.mine(), ['A']);
-    expect(calls, ['POST /api/v1/auth/login', 'GET /api/v1/my/songs']);
+    expect(calls, ['POST /api/v1/auth/login', 'GET /api/v3/my/songs']);
     await restored.request('POST', 'my/songs', {});
     expect(await restored.mine(), ['A']);
     expect(calls.length, 4);

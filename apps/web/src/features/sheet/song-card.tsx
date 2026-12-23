@@ -6,8 +6,9 @@ import { FavoriteButton } from "@/features/library/favorite-button";
 import type { SongSummary } from "@/features/library/saved-songs";
 import { type InstrumentId, resolveInstrument } from "@/features/sheet/notation";
 
-const INSTRUMENT_BADGE_CLASSES: Record<InstrumentId, string> = {
+export const INSTRUMENT_BADGE_CLASSES: Record<InstrumentId, string> = {
   recorder: "bg-[#e3f2ff] text-[#286399]",
+  music_tiles: "bg-[#dcf5e8] text-[#226959]",
   guitar: "bg-[#ffefd6] text-[#9b5518]",
 };
 
@@ -89,6 +90,9 @@ export function SongCard({
         </div>
         <div className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs font-bold text-ink/65">
           <span>{song.bpm} BPM</span>
+          {song.tileCount !== undefined && (
+            <span>{t("music_tiles.count", { count: song.tileCount })}</span>
+          )}
           {song.author !== undefined && song.author !== submitter && (
             <span className="wrap-anywhere">
               {t("sheet.arranged")} {song.author}

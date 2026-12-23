@@ -6,6 +6,9 @@ import {
   type Language,
   type LoginRequest,
   normalizeOptionalEmail,
+  numericSong,
+  legacySong,
+  type Song,
   type RegisterRequest,
   type SubmissionStatus,
   type SubmitSongRequest,
@@ -92,7 +95,7 @@ export interface AppOptions {
   /** 注入边缘缓存实现；默认在 Workers/Pages 运行时自动使用 caches.default。 */
   cache?: EdgeCache | null;
   /** 注入内置曲库列表（默认复用网站内置曲库，供测试覆写）。 */
-  builtInSongs?: readonly unknown[];
+  builtInSongs?: readonly Song[];
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -111,6 +114,7 @@ export function createApp(options: AppOptions = {}) {
     await Promise.all([
       cache.delete(buildSongsListCacheKey(origin, "v1")),
       cache.delete(buildSongsListCacheKey(origin, "v2")),
+      cache.delete(buildSongsListCacheKey(origin, "v3")),
     ]);
   }
 
@@ -211,7 +215,7 @@ export function createApp(options: AppOptions = {}) {
 
   app.get("/api/v1/health", (c) => c.json({ ok: true }));
 
-  // --- 公开曲库读接口：v1 仅下发竖笛兼容旧版客户端，v2 下发全乐器曲目（边缘缓存优先，写操作同时失效） ---
+  // --- 公开曲库读接口：v1 仅下发竖笛兼容旧版客户端，v2 竖笛和吉他，v3 包含地砖（边缘缓存优先，写操作同时失效） ---
 
   async function handlePublicSongsList(
     c: Context<{ Bindings: Env }>,
@@ -228,12 +232,16 @@ export function createApp(options: AppOptions = {}) {
       response = new Response(cached.body, cached);
       response.headers.set("X-Cache", "HIT");
     } else {
-      const songs =
-        version === "builtin-v2"
+      const source =
+        version === "builtin-v2" || version === "builtin-v3"
           ? builtInSongs
           : await new CommunityRepository(c.env.DB).listPublishedSongs(
               version === "v1" ? { instrument: "recorder" } : undefined,
             );
+      const songs =
+        version === "v3" || version === "builtin-v3"
+          ? source.map(numericSong)
+          : source.filter((song) => song.instrument !== "music_tiles").map(legacySong);
       const generatedAt = now();
       // 仅对曲库内容算哈希，生成时间变化时仍可复用 ETag。
       const etag = `"${(await sha256Hex(JSON.stringify(songs))).slice(0, 16)}"`;
@@ -259,6 +267,8 @@ export function createApp(options: AppOptions = {}) {
   }
 
   app.get("/api/v1/songs", (c) => handlePublicSongsList(c, "v1"));
+  app.get("/api/v3/songs", (c) => handlePublicSongsList(c, "v3"));
+  app.get("/api/v3/builtin-songs", (c) => handlePublicSongsList(c, "builtin-v3"));
   app.get("/api/v2/songs", (c) => handlePublicSongsList(c, "v2"));
   // 客户端内置曲库专用读接口：走 Worker 边缘缓存并搭便车记录多端埋点统计（0 D1 读取）。
   app.get("/api/v2/builtin-songs", (c) => handlePublicSongsList(c, "builtin-v2"));
@@ -439,13 +449,25 @@ export function createApp(options: AppOptions = {}) {
 
   // --- 创作者管理（需登录） ---
 
-  app.get("/api/v1/my/songs", async (c) => {
+  app.get("/api/:version{v1|v3}/my/songs", async (c) => {
     const auth = await requireAuth(c);
     if ("response" in auth) {
       return auth.response;
     }
     const repo = new CommunityRepository(c.env.DB);
-    const items = await repo.listCreatorSongs(auth.user.id);
+    const legacy = c.req.param("version") === "v1";
+    const format = legacy ? legacySong : numericSong;
+    const items = (await repo.listCreatorSongs(auth.user.id)).filter(
+      (item) =>
+        !legacy ||
+        (item.song?.instrument !== "music_tiles" &&
+          item.latest_submission?.payload.instrument !== "music_tiles"),
+    );
+    for (const item of items) {
+      if (item.song) item.song = format(item.song);
+      if (item.latest_submission)
+        item.latest_submission.payload = format(item.latest_submission.payload);
+    }
     c.header("Cache-Control", "no-store");
     return c.json({ items });
   });
@@ -474,6 +496,9 @@ export function createApp(options: AppOptions = {}) {
     let payload: ReturnType<typeof validateSubmissionSong>;
     try {
       payload = validateSubmissionSong(body.song);
+      if (c.req.param("version") === "v1" && payload.instrument === "music_tiles") {
+        return c.json({ error: "Music tiles require /api/v3/my/songs" }, 400);
+      }
     } catch (error) {
       return c.json({ error: errorMessage(error as Error, requestLanguage(c)) }, 400);
     }
@@ -489,6 +514,10 @@ export function createApp(options: AppOptions = {}) {
     if (!result.ok) {
       return c.json({ error: result.error[requestLanguage(c)] }, result.status);
     }
+    if ("song" in result) {
+      await resolveCache()?.delete(buildSongsListCacheKey(new URL(c.req.url).origin, "v3"));
+      return c.json({ song: result.song });
+    }
     const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
     if (result.enteredPending && appId && appSecret && chatId) {
       // 跨域开发时使用已通过上方来源校验的前端地址，同域请求直接使用站点地址。
@@ -500,13 +529,16 @@ export function createApp(options: AppOptions = {}) {
         ),
       );
     }
+    if (c.req.param("version") === "v1") {
+      result.submission.payload = legacySong(result.submission.payload);
+    }
     return c.json({ submission: result.submission }, songId === null ? 201 : 200);
   }
 
-  app.post("/api/v1/my/songs", (c) => submitSong(c, null));
-  app.put("/api/v1/my/songs/:id", (c) => submitSong(c, c.req.param("id")));
+  app.post("/api/:version{v1|v3}/my/songs", (c) => submitSong(c, null));
+  app.put("/api/:version{v1|v3}/my/songs/:id", (c) => submitSong(c, c.req.param("id")));
 
-  app.delete("/api/v1/my/songs/:id", async (c) => {
+  app.delete("/api/:version{v1|v3}/my/songs/:id", async (c) => {
     const auth = await requireAuth(c);
     if ("response" in auth) {
       return auth.response;

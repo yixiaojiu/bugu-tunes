@@ -3,7 +3,7 @@ import {
   INSTRUMENTS,
   type InstrumentId,
   isHttpUrl,
-  normalizeSheetToLetters,
+  normalizeSheetToDigits,
   parseSheet,
   type Song,
 } from "./notation";
@@ -16,6 +16,7 @@ export const SONG_FIELDS = [
   "author_url",
   "notes",
   "tags",
+  "blueprint_codes",
   "difficulty",
   "bpm",
   "sheet",
@@ -64,9 +65,25 @@ export function validateSongRecord(record: Record<string, unknown>): Omit<Song, 
       ja: "「bpm」には正の整数を入力してください。",
     });
   }
+  let resolved: InstrumentId | undefined;
+  if (!isOmitted(record.instrument)) {
+    const instrument = record.instrument;
+    if (
+      typeof instrument !== "string" ||
+      !INSTRUMENTS.includes(instrument.trim() as InstrumentId)
+    ) {
+      throw new ValidationError({
+        "zh-CN": `字段「instrument」暂仅支持：${INSTRUMENTS.join("、")}`,
+        en: `Supported instruments for “instrument” · ${INSTRUMENTS.join("、")}`,
+        ja: `「instrument」で使用できる楽器は ${INSTRUMENTS.join("、")} です。`,
+      });
+    }
+    resolved = instrument.trim() as InstrumentId;
+  }
+
   const rawSheet = (record.sheet as string).trim();
   try {
-    if (parseSheet(rawSheet).notes.length === 0) {
+    if (parseSheet(rawSheet, resolved).notes.length === 0) {
       throw new ValidationError({
         "zh-CN": "谱面里没有任何音",
         en: "The score contains no notes.",
@@ -80,7 +97,7 @@ export function validateSongRecord(record: Record<string, unknown>): Omit<Song, 
       ja: `「sheet」の内容に誤りがあります。${errorMessage(error as Error, "ja")}`,
     });
   }
-  const sheet = normalizeSheetToLetters(rawSheet);
+  const sheet = normalizeSheetToDigits(rawSheet);
 
   const song: Omit<Song, "id"> = {
     title: (record.title as string).trim(),
@@ -88,19 +105,22 @@ export function validateSongRecord(record: Record<string, unknown>): Omit<Song, 
     sheet,
   };
 
-  if (!isOmitted(record.instrument)) {
-    const instrument = record.instrument;
+  if (resolved) song.instrument = resolved;
+
+  if (record.blueprint_codes !== undefined) {
+    const codes = record.blueprint_codes;
     if (
-      typeof instrument !== "string" ||
-      !INSTRUMENTS.includes(instrument.trim() as InstrumentId)
+      resolved !== "music_tiles" ||
+      !Array.isArray(codes) ||
+      !codes.every((code) => typeof code === "string" && code.trim() && !/\s/.test(code.trim()))
     ) {
       throw new ValidationError({
-        "zh-CN": `字段「instrument」暂仅支持：${INSTRUMENTS.join("、")}`,
-        en: `Supported instruments for “instrument” · ${INSTRUMENTS.join("、")}`,
-        ja: `「instrument」で使用できる楽器は ${INSTRUMENTS.join("、")} です。`,
+        "zh-CN": "blueprint_codes 仅用于音乐地砖，请传入字符串数组，每项一个不含空格的蓝图码。",
+        en: "For music tiles only, use an array of non-empty blueprint codes without spaces.",
+        ja: "音楽タイルの blueprint_codes は空白を含まないコードの配列にしてください。",
       });
     }
-    song.instrument = instrument.trim() as InstrumentId;
+    if (codes.length) song.blueprint_codes = codes.map((code: string) => code.trim());
   }
 
   for (const field of ["subtitle", "author", "notes"] as const) {

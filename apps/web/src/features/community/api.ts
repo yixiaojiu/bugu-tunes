@@ -16,6 +16,7 @@ import type {
   RegisterRequest,
   SubmissionStatus,
   SubmitSongRequest,
+  ReviseSongResponse,
   SubmitSongResponse,
   UpdateUsernameRequest,
 } from "@bugu-tunes/shared";
@@ -150,7 +151,7 @@ export async function fetchCommunitySongs(options?: { force?: boolean }): Promis
     return memorySongsCache.songs;
   }
 
-  const request = fetch(buildApiUrl("/api/v2/songs"), {
+  const request = fetch(buildApiUrl("/api/v3/songs"), {
     cache: force ? "reload" : "default",
   })
     .then(async (response) => {
@@ -343,7 +344,7 @@ export function fetchMySongs(
   if (!options?.force && mySongsCache?.userId === userId && Date.now() < mySongsCache.expiresAt) {
     return mySongsCache.request;
   }
-  const request = requestJson<CreatorSongsResponse>("/api/v1/my/songs")
+  const request = requestJson<CreatorSongsResponse>("/api/v3/my/songs")
     .then(({ items }) => {
       if (mySongsCache?.request === request) {
         mySongsCache.items = items;
@@ -360,7 +361,7 @@ export function fetchMySongs(
 }
 
 export async function submitNewSong(payload: SubmitSongRequest): Promise<SubmitSongResponse> {
-  const result = await requestJson<SubmitSongResponse>("/api/v1/my/songs", {
+  const result = await requestJson<SubmitSongResponse>("/api/v3/my/songs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -372,9 +373,9 @@ export async function submitNewSong(payload: SubmitSongRequest): Promise<SubmitS
 export async function submitSongRevision(
   songId: string,
   payload: SubmitSongRequest,
-): Promise<SubmitSongResponse> {
-  const result = await requestJson<SubmitSongResponse>(
-    `/api/v1/my/songs/${encodeURIComponent(songId)}`,
+): Promise<ReviseSongResponse> {
+  const result = await requestJson<ReviseSongResponse>(
+    `/api/v3/my/songs/${encodeURIComponent(songId)}`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -382,12 +383,13 @@ export async function submitSongRevision(
     },
   );
   mySongsCache = null;
+  if ("song" in result) invalidateCommunitySongsCache();
   return result;
 }
 
 export async function takedownMySong(songId: string) {
   const result = await requestJson<{ unpublished: boolean }>(
-    `/api/v1/my/songs/${encodeURIComponent(songId)}`,
+    `/api/v3/my/songs/${encodeURIComponent(songId)}`,
     {
       method: "DELETE",
     },

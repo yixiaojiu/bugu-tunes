@@ -60,7 +60,9 @@
 | `A [-S]` | Aを1拍半伸ばし、続けてSを半拍弾きます。 |
 | `\|` | 小節線。拍数には含みません。 |
 
-取り込みには `title`、`bpm`、`sheet` が必要です。IDは自動生成されます。`instrument`（現在は `recorder`）、`subtitle`、`author`、`author_url`、`notes`、`tags`、`difficulty`（1〜3）は任意です。プロフィールURLを指定するときは `author` を入力し、HTTPまたはHTTPSのリンクを使います。不要な項目は省略してください。未対応の項目や不正な記号があればエラーを表示します。
+取り込みには `title`、`bpm`、`sheet` が必要です。IDは自動生成されます。`instrument`（`recorder`、`guitar`、`music_tiles`）、`subtitle`、`author`、`author_url`、`notes`、`tags`、`difficulty`（1〜3）は任意です。プロフィールURLを指定するときは `author` を入力し、HTTPまたはHTTPSのリンクを使います。不要な項目は省略してください。未対応の項目や不正な記号があればエラーを表示します。
+
+`sheet` は数字で保存します。従来の英字譜も読み込めます。`music_tiles` では `1'` が高いド、`[71']` はシと高いドを半拍ずつ表します。 `(15)` はドとソを並べて同時に鳴らし、`[(15)(26)]` は各組を半拍ずつ鳴らします。2枚の境目を走り、単音は中央に置きます。任意の `blueprint_codes` は設計図コードを順に並べた文字列配列です。1行に1件入力します。公開後、設計図コードだけの変更はすぐに反映されます。それ以外の修正には審査が必要です。配置図の空きマスは空けたまま矢印に沿って走ってください。
 
 ```json
 {
@@ -70,7 +72,7 @@
   "tags": ["动漫", "治愈"],
   "difficulty": 2,
   "bpm": 120,
-  "sheet": "[SA] F F J | J K F A |\n[SA] F F J | J K F - |\n[SA] F F J | J K F A |\n[SA] F F J | F - - - |"
+  "sheet": "[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 5 6 4 - |\n[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 4 - - - |"
 }
 ```
 
@@ -118,7 +120,7 @@ pnpm build
 | [apps/web/src/features](apps/web/src/features) | 曲一覧、演奏、ガイド、編集、取り込み、インストール、アカウント、審査 |
 | [apps/web/src/i18n](apps/web/src/i18n) | i18nextの辞書と言語設定 |
 | [apps/web/src/songs](apps/web/src/songs) | 収録されている楽譜 |
-| [apps/api](apps/api) | Hono APIと[D1テーブル定義](apps/api/migrations/0001_init.sql) |
+| [apps/api](apps/api) | Hono APIと[D1テーブル定義](apps/api/migrations) |
 | [packages/shared](packages/shared) | 楽譜の型、解析、バリデーション |
 
 出力先は `apps/web/out/` です。Cloudflare Pagesでは `/api/*` がWorkerで処理され、その他のページやアセットは静的ファイルとして配信されます。

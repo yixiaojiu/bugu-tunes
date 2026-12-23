@@ -49,7 +49,9 @@ class CommunityApi {
     try {
       final req = await client.openUrl(
         method,
-        Uri.parse('$origin/api/v1/$path'),
+        Uri.parse(
+          "$origin/api/${path.startsWith('my/songs') ? 'v3' : 'v1'}/$path",
+        ),
       );
       req.followRedirects = false;
       req.headers.set('Accept-Language', locale);

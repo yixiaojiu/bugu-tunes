@@ -42,6 +42,24 @@ export function insertSheetSymbol(
   const before = text.slice(0, selectionStart);
   const after = text.slice(selectionEnd);
 
+  // 双音键先插入 ()，第二个音录完后跳出圆括号，仍可留在分拍内。
+  if (symbol === "()") {
+    const chosen = text.slice(selectionStart, selectionEnd).replace(/\s+/g, "");
+    const inGroup = isInsideBracket(text, selectionStart);
+    const prefix = !inGroup && before && !/\s$/.test(before) ? " " : "";
+    const suffix = !inGroup && after && !/^\s/.test(after) ? " " : "";
+    const pair = prefix + "(" + chosen + ")";
+    return {
+      text: before + pair + suffix + after,
+      cursor: before.length + pair.length - Number(!chosen),
+    };
+  }
+  if (after.startsWith(")") && /\((?:1'|[1-7])?$/.test(before)) {
+    return {
+      text: before + symbol + after,
+      cursor: before.length + symbol.length + Number(!before.endsWith("(")),
+    };
+  }
   if (isInsideBracket(text, selectionStart)) {
     const nextText = `${before}${symbol}${after}`;
     return { text: nextText, cursor: before.length + symbol.length };
@@ -169,18 +187,25 @@ export function deleteBackward(
   if (selectionStart === 0) {
     return { text, cursor: 0 };
   }
-  // 光标在空括号 `[]` 中间时一次删除整对括号。
-  if (text[selectionStart - 1] === "[" && text[selectionStart] === "]") {
+  // 光标在空括号中间时一次删除整对括号。
+  const around = text.slice(selectionStart - 1, selectionStart + 1);
+  if (around === "[]" || around === "()") {
     return {
       text: `${text.slice(0, selectionStart - 1)}${text.slice(selectionStart + 1)}`,
       cursor: selectionStart - 1,
     };
   }
-  // 光标紧跟在空格后面的一个字符或普通字符前，直接删掉光标前一个有效符号及紧随空格。
+  // 成对录入后光标在右括号外，退格时保留括号，直接重选第二个音。
+  const pair = /\((1'|[1-7])(1'|[1-7])\)$/.exec(text.slice(0, selectionStart));
+  if (pair) {
+    const cursor = selectionStart - 1 - pair[2].length;
+    return { text: text.slice(0, cursor) + text.slice(selectionStart - 1), cursor };
+  }
   let removeFrom = selectionStart - 1;
   while (removeFrom > 0 && text[removeFrom] === " " && text[removeFrom - 1] === " ") {
     removeFrom -= 1;
   }
+  if (text[removeFrom] === "'" && text[removeFrom - 1] === "1") removeFrom--;
   return {
     text: `${text.slice(0, removeFrom)}${text.slice(selectionStart)}`,
     cursor: removeFrom,

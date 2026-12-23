@@ -7,6 +7,45 @@ import {
 } from "./community";
 
 describe("validateSubmissionSong", () => {
+  it("地砖按最密的小节限速，双音前后都要留两格", () => {
+    const song = { title: "测试", instrument: "music_tiles", sheet: "1 2 | [(15)(26)(37)(41)]" };
+    expect(validateSubmissionSong({ ...song, bpm: 104 }).bpm).toBe(104);
+    expect(() => validateSubmissionSong({ ...song, bpm: 105 })).toThrow(/第 2 小节.*104 BPM/);
+    for (const sheet of ["[1(25)34]", "[123(45)]", "[1234] | (15)"]) {
+      expect(() => validateSubmissionSong({ ...song, sheet, bpm: 105 })).toThrow("104 BPM");
+    }
+  });
+
+  it("单音错位、休止和延音均按实际起音间隔计算，不影响其他乐器", () => {
+    const song = { title: "测试", instrument: "music_tiles", sheet: "[1234]" };
+    expect(validateSubmissionSong({ ...song, bpm: 208 }).bpm).toBe(208);
+    expect(() => validateSubmissionSong({ ...song, bpm: 209 })).toThrow("208 BPM");
+    for (const sheet of ["(15)", "[1020]", "[1-2-]", "1 2 3 4"]) {
+      expect(validateSubmissionSong({ ...song, sheet, bpm: 400 }).bpm).toBe(400);
+    }
+    for (const instrument of ["recorder", "guitar"]) {
+      expect(validateSubmissionSong({ ...song, instrument, bpm: 400 }).bpm).toBe(400);
+    }
+    expect(() => validateSubmissionSong({ ...song, bpm: 19 })).toThrow("20–208");
+    expect(() => validateSubmissionSong({ ...song, sheet: "1", bpm: 401 })).toThrow("20–400");
+  });
+
+  it("十等分中的 0.3 拍间距允许正好 250 BPM，不受前面小节影响", () => {
+    const song = { title: "测试", instrument: "music_tiles", sheet: "1 2 3 4 | [1002000000]" };
+    expect(validateSubmissionSong({ ...song, bpm: 250 }).bpm).toBe(250);
+    expect(() => validateSubmissionSong({ ...song, bpm: 251 })).toThrow("250 BPM");
+  });
+
+  it("最低投稿速度也摆不下时提示拆拍", () => {
+    const song = {
+      title: "测试",
+      instrument: "music_tiles",
+      sheet: `[${"1".repeat(42)}]`,
+      bpm: 20,
+    };
+    expect(() => validateSubmissionSong(song)).toThrow(/第 1 小节.*20 BPM.*拆到多拍/);
+  });
+
   it("拒绝超出长度或 BPM 范围的投稿字段", () => {
     const base = { title: "测试", bpm: 100, sheet: "A S D F |" };
 

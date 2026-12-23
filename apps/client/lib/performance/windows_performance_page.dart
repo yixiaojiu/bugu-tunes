@@ -489,7 +489,7 @@ extension _WindowsPerformance on _RecorderPageState {
                 fontSize: 14,
                 icon: Icons.queue_music_rounded,
                 label: t('换一首', 'Change song', '曲を変更'),
-                onPressed: songs.isEmpty || locked ? null : chooseSong,
+                onPressed: current == null || locked ? null : chooseSong,
               ),
             ),
             Expanded(

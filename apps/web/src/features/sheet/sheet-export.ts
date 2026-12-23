@@ -1,4 +1,10 @@
-import { type KeyLabel, NOTE_KEYS, type NoteKey, type Song } from "@/features/sheet/notation";
+import {
+  normalizeSheetToDigits,
+  type KeyLabel,
+  NOTE_KEYS,
+  type NoteKey,
+  type Song,
+} from "@/features/sheet/notation";
 
 export const KEY_LABEL_STORAGE_KEY = "bugu-tunes:key-label";
 const KEY_LABEL_CHANGED_EVENT = "bugu-tunes:key-label-changed";
@@ -67,7 +73,8 @@ export function buildSongExportJson(song: Song): string {
   const payload: Record<string, unknown> = {
     title: song.title,
     bpm: song.bpm,
-    sheet: song.sheet,
+    sheet: normalizeSheetToDigits(song.sheet),
+    blueprint_codes: song.blueprint_codes,
   };
   if (song.instrument !== undefined) payload.instrument = song.instrument;
   if (song.subtitle !== undefined) payload.subtitle = song.subtitle;

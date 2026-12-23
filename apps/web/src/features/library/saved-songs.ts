@@ -4,7 +4,7 @@ import type { SongSource } from "@/songs/song-list";
 export type SongSummary = Pick<
   Song,
   "id" | "title" | "subtitle" | "author" | "instrument" | "difficulty" | "tags" | "bpm"
-> & { owner_username?: string; source?: SongSource };
+> & { tileCount?: number; owner_username?: string; source?: SongSource };
 
 export type PublishedSongSummary = SongSummary & Pick<PublishedSong, "published_at" | "updated_at">;
 
@@ -29,7 +29,23 @@ export function songSummary(song: PublishedSongSummary): PublishedSongSummary {
 function cardSummary(song: SongSummary): SongSummary {
   const { id, title, subtitle, author, instrument, difficulty, tags, bpm, owner_username, source } =
     song;
-  return { id, title, subtitle, author, instrument, difficulty, tags, bpm, owner_username, source };
+  const tileCount =
+    instrument === "music_tiles" && "sheet" in song
+      ? (song.sheet as string).match(/[1-7ASDFJKL]/gi)?.length
+      : song.tileCount;
+  return {
+    id,
+    title,
+    subtitle,
+    author,
+    instrument,
+    difficulty,
+    tags,
+    bpm,
+    owner_username,
+    source,
+    tileCount,
+  };
 }
 
 const FAVORITES_KEY = "bugu-tunes:favorites";

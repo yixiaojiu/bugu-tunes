@@ -1,5 +1,7 @@
 #include "bugu_plugin.h"
 
+#include <commdlg.h>
+#include <fstream>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <winhttp.h>
@@ -494,16 +496,15 @@ void BuguPlugin::HandleMethodCall(
         MapLookup(*args, "loop") ? AsBool(*MapLookup(*args, "loop")) : false;
     const int offset =
         MapLookup(*args, "offset") ? AsInt(*MapLookup(*args, "offset")) : 0;
-    const bool guitar =
-        MapLookup(*args, "instrument") &&
-        AsString(*MapLookup(*args, "instrument")) == "guitar";
+    const auto instrument = AsString(*MapLookup(*args, "instrument"));
 
     if (!audio_->IsLoaded()) {
       const std::wstring base =
           ExecutableDir() + L"\\data\\flutter_assets\\assets\\";
       audio_->LoadAssets(base + L"recorder.wav", base + L"guitar.wav");
     }
-    if (audio_->Play(notes, duration, loop, offset, guitar)) {
+    const bool hold_tiles = AsBool(*MapLookup(*args, "holdTiles"));
+    if (audio_->Play(notes, duration, loop, offset, instrument, hold_tiles)) {
       last_audio_playing_ = true;
       result->Success();
     } else {
@@ -517,6 +518,12 @@ void BuguPlugin::HandleMethodCall(
     if (audio_) {
       audio_->PlayClick(accent);
     }
+    result->Success();
+    return;
+  }
+
+  if (method == "releaseTiles") {
+    audio_->ReleaseTiles();
     result->Success();
     return;
   }
@@ -543,6 +550,33 @@ void BuguPlugin::HandleMethodCall(
       ::SetThreadExecutionState(ES_CONTINUOUS);
     }
     result->Success();
+    return;
+  }
+
+  if (method == "saveLayout") {
+    const auto& bytes = std::get<std::vector<uint8_t>>(*call.arguments());
+    wchar_t file[MAX_PATH] = L"bugu-tiles.png";
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = hwnd_;
+    dialog.lpstrFile = file;
+    dialog.nMaxFile = MAX_PATH;
+    dialog.lpstrFilter = L"PNG\0*.png\0";
+    dialog.lpstrDefExt = L"png";
+    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+    if (!GetSaveFileNameW(&dialog)) {
+      result->Success(flutter::EncodableValue(false));
+      return;
+    }
+    std::ofstream out(std::filesystem::path(file), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+    out.close();
+    if (!out) {
+      result->Error("save", "Failed to write PNG");
+      return;
+    }
+    result->Success(flutter::EncodableValue(true));
     return;
   }
 

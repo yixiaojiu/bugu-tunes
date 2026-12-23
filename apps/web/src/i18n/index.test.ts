@@ -1,7 +1,12 @@
 import { parseSongJson } from "@bugu-tunes/shared";
 import { describe, expect, it } from "vitest";
 import { getInstrumentGuide, instrumentGuides } from "@/features/guide/guides";
-import { IMPORT_PROMPTS, PROMPT_EXAMPLE } from "@/features/import/import-prompt";
+import {
+  GUITAR_PROMPTS,
+  IMPORT_PROMPTS,
+  PROMPT_EXAMPLE,
+  TILE_PROMPTS,
+} from "@/features/import/import-prompt";
 import { browserLanguage, i18n, resources } from "./index";
 
 describe("语言选择", () => {
@@ -44,6 +49,22 @@ describe("语言选择", () => {
 });
 
 it("各语言的导入提示词都包含可解析的谱面示例", () => {
+  for (const prompt of Object.values(GUITAR_PROMPTS)) {
+    expect(prompt).toContain("1=C 2=Dm 3=Em 4=F 5=G 6=Am 7=G7");
+    const example = prompt.split("```json")[1].split("```")[0];
+    expect(parseSongJson(example)).toMatchObject({
+      instrument: "guitar",
+      sheet: expect.stringContaining("[11]"),
+    });
+  }
+  for (const prompt of Object.values(TILE_PROMPTS)) {
+    expect(prompt).toContain("blueprint_codes");
+    const example = prompt.split("```json")[1].split("```")[0];
+    expect(parseSongJson(example)).toMatchObject({
+      instrument: "music_tiles",
+      sheet: expect.stringContaining("1'"),
+    });
+  }
   for (const prompt of Object.values(IMPORT_PROMPTS)) {
     const example = prompt.split("```json")[1].split("```")[0];
     expect(parseSongJson(example)).toEqual(PROMPT_EXAMPLE);

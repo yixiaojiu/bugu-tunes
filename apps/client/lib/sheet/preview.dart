@@ -27,6 +27,7 @@ class PreviewAudio {
     bool loop = false,
     int offset = 0,
     bool audition = false,
+    bool holdTiles = false,
   }) async {
     if (audition) {
       auditioning = false;
@@ -34,7 +35,8 @@ class PreviewAudio {
     }
     auditioning = audition;
     await controls.invokeMethod<void>('preview', {
-      'instrument': instrument.name,
+      'instrument': instrument.id,
+      'holdTiles': holdTiles,
       'notes': notes,
       'duration': duration,
       'offset': offset,
@@ -103,7 +105,9 @@ List<NoteMark?> judgeRhythm(
     if (notes[i].key != key) continue;
 
     final next = previous.toList()..fillRange(first, i, NoteMark.miss);
-    next[i] = offset >= -100 && offset <= 180 ? NoteMark.perfect : NoteMark.good;
+    next[i] = offset >= -100 && offset <= 180
+        ? NoteMark.perfect
+        : NoteMark.good;
     return next;
   }
   if (pending == first) return previous;
@@ -111,8 +115,12 @@ List<NoteMark?> judgeRhythm(
 }
 
 class _Preview extends StatefulWidget {
-  const _Preview(this.home, this.song, {bool readOnly = false, PlayerMode? mode})
-    : mode = mode ?? (readOnly ? PlayerMode.sheet : PlayerMode.preview);
+  const _Preview(
+    this.home,
+    this.song, {
+    bool readOnly = false,
+    PlayerMode? mode,
+  }) : mode = mode ?? (readOnly ? PlayerMode.sheet : PlayerMode.preview);
   final _RecorderPageState home;
   final Song song;
   final PlayerMode mode;
@@ -234,7 +242,9 @@ class _PreviewState extends State<_Preview> {
       waitWrongKey = null;
       activeKey = null;
       if (widget.mode == PlayerMode.wait) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _syncWaitHighlight());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _syncWaitHighlight(),
+        );
       }
       if (isDesktopPlatform) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -501,7 +511,9 @@ class _PreviewState extends State<_Preview> {
     final dur = song.instrument == Instrument.guitar ? 2800 : 350;
     try {
       await audio.play(
-        [[index, 0, dur]],
+        [
+          [index, 0, dur],
+        ],
         dur,
         instrument: song.instrument,
         audition: true,
@@ -720,7 +732,11 @@ class _PreviewState extends State<_Preview> {
     }
     if (widget.mode == PlayerMode.rhythm && rhythmJudgments.isNotEmpty) {
       final map = <int, NoteMark>{};
-      for (var i = 0; i < math.min(rhythmJudgments.length, _rhythmSlice.length); i++) {
+      for (
+        var i = 0;
+        i < math.min(rhythmJudgments.length, _rhythmSlice.length);
+        i++
+      ) {
         final mark = rhythmJudgments[i];
         if (mark != null) map[_rhythmSlice[i].originalIndex] = mark;
       }
@@ -735,7 +751,8 @@ class _PreviewState extends State<_Preview> {
       return waitIndex < slice.length ? slice[waitIndex].key : null;
     }
     if (widget.mode == PlayerMode.rhythm && rhythmPhase == 'playing') {
-      if (_rhythmActiveIndex != -1 && rhythmJudgments[_rhythmActiveIndex] == null) {
+      if (_rhythmActiveIndex != -1 &&
+          rhythmJudgments[_rhythmActiveIndex] == null) {
         return _rhythmSlice[_rhythmActiveIndex].key;
       }
       final nextIdx = rhythmJudgments.indexOf(null);
@@ -814,7 +831,11 @@ class _PreviewState extends State<_Preview> {
               ),
               if (!hasNotes)
                 Text(
-                  t('当前选中区间没有音符', 'No notes in this selection', '選択範囲に音符がありません'),
+                  t(
+                    '当前选中区间没有音符',
+                    'No notes in this selection',
+                    '選択範囲に音符がありません',
+                  ),
                   style: const TextStyle(
                     color: sakura,
                     fontWeight: FontWeight.w800,
@@ -823,7 +844,11 @@ class _PreviewState extends State<_Preview> {
                 )
               else if (finished)
                 Text(
-                  t('弹完啦，再来一遍会更熟练～', 'You did it! Try again to build confidence.', '完奏おめでとう！もう一度弾いて慣れましょう。'),
+                  t(
+                    '弹完啦，再来一遍会更熟练～',
+                    'You did it! Try again to build confidence.',
+                    '完奏おめでとう！もう一度弾いて慣れましょう。',
+                  ),
                   style: const TextStyle(
                     color: orange,
                     fontWeight: FontWeight.w900,
@@ -845,7 +870,11 @@ class _PreviewState extends State<_Preview> {
                 )
               else
                 Text(
-                  t('跟着跳动的按钮按就好，不用管快慢', 'Press the highlighted key at your own pace.', '光るキーを自分のペースで押してみましょう。'),
+                  t(
+                    '跟着跳动的按钮按就好，不用管快慢',
+                    'Press the highlighted key at your own pace.',
+                    '光るキーを自分のペースで押してみましょう。',
+                  ),
                   style: const TextStyle(
                     color: softInk,
                     fontWeight: FontWeight.w700,
@@ -866,13 +895,16 @@ class _PreviewState extends State<_Preview> {
     final hasNotes = slice.isNotEmpty;
     final playing = rhythmPhase == 'playing';
     final finished = rhythmPhase == 'finished';
-    final perfect =
-        rhythmJudgments.where((j) => j == NoteMark.perfect).length;
+    final perfect = rhythmJudgments.where((j) => j == NoteMark.perfect).length;
     final good = rhythmJudgments.where((j) => j == NoteMark.good).length;
     final miss = rhythmJudgments.where((j) => j == NoteMark.miss).length;
     final total = _rhythmSlice.isNotEmpty ? _rhythmSlice.length : slice.length;
     final score = total > 0 ? (perfect + good * 0.6) / total : 0.0;
-    final earnedStars = score >= 0.9 ? 3 : score >= 0.6 ? 2 : 1;
+    final earnedStars = score >= 0.9
+        ? 3
+        : score >= 0.6
+        ? 2
+        : 1;
     final base = song.bpm;
     final minBpm = math.min(30, base);
 
@@ -906,10 +938,22 @@ class _PreviewState extends State<_Preview> {
                   Flexible(
                     child: Text(
                       earnedStars == 3
-                          ? t('太棒了，可以去游戏里演奏啦！', 'Great job! You’re ready to play in the game.', 'お見事！ゲームでも演奏してみましょう！')
+                          ? t(
+                              '太棒了，可以去游戏里演奏啦！',
+                              'Great job! You’re ready to play in the game.',
+                              'お見事！ゲームでも演奏してみましょう！',
+                            )
                           : earnedStars == 2
-                          ? t('很不错，再练一遍会更稳～', 'Nice work! One more round will steady your timing.', 'いい調子！もう一度練習するとさらに安定しますよ。')
-                          : t('先用跟弹模式或慢速熟悉音序，再来挑战吧', 'Learn the notes in Play along mode or slow down and try again.', '演奏モードや低速で音の順番に慣れてから再挑戦しましょう。'),
+                          ? t(
+                              '很不错，再练一遍会更稳～',
+                              'Nice work! One more round will steady your timing.',
+                              'いい調子！もう一度練習するとさらに安定しますよ。',
+                            )
+                          : t(
+                              '先用跟弹模式或慢速熟悉音序，再来挑战吧',
+                              'Learn the notes in Play along mode or slow down and try again.',
+                              '演奏モードや低速で音の順番に慣れてから再挑戦しましょう。',
+                            ),
                       style: const TextStyle(
                         fontWeight: FontWeight.w900,
                         fontSize: 14,
@@ -970,9 +1014,18 @@ class _PreviewState extends State<_Preview> {
                   style: const TextStyle(fontWeight: FontWeight.w900),
                 ),
               ),
-              pill('${t('准', 'Perfect', 'ぴったり')} $perfect', color: sunny.withValues(alpha: .6)),
-              pill('${t('还行', 'Good', '惜しい')} $good', color: mint.withValues(alpha: .5)),
-              pill('${t('漏', 'Miss', 'ミス')} $miss', color: const Color(0xfff6d6de)),
+              pill(
+                '${t('准', 'Perfect', 'ぴったり')} $perfect',
+                color: sunny.withValues(alpha: .6),
+              ),
+              pill(
+                '${t('还行', 'Good', '惜しい')} $good',
+                color: mint.withValues(alpha: .5),
+              ),
+              pill(
+                '${t('漏', 'Miss', 'ミス')} $miss',
+                color: const Color(0xfff6d6de),
+              ),
             ],
           ),
           if (rhythmPhase == 'idle')

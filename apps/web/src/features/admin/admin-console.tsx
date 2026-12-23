@@ -28,6 +28,7 @@ import { TurnstileWidget } from "@/features/community/turnstile-widget";
 import { useInstrumentSamples } from "@/features/sheet/audio";
 import { SampleNotice } from "@/features/sheet/key-pad";
 import { SheetView } from "@/features/sheet/sheet-view";
+import { TilePlayer } from "@/features/music-tiles/tile-player";
 import { usePreview } from "@/features/sheet/use-preview";
 import { AdminAnalyticsPanel } from "./admin-analytics-panel";
 
@@ -458,11 +459,11 @@ function AdminSubmissionCard({
   const { t, i18n } = useTranslation();
   const parsedSheet = useMemo(() => {
     try {
-      return parseSheet(item.payload.sheet);
+      return parseSheet(item.payload.sheet, item.payload.instrument);
     } catch {
       return null;
     }
-  }, [item.payload.sheet]);
+  }, [item.payload.sheet, item.payload.instrument]);
 
   return (
     <article className="rounded-[2rem] bg-white/75 p-5 ring-1 ring-white">
@@ -569,12 +570,22 @@ function AdminSubmissionCard({
 
       {parsedSheet !== null && (
         <div className="mt-3 rounded-2xl bg-cream/70 p-3">
-          <AdminSheetAudition
-            key={`${item.id}:${item.payload.instrument ?? DEFAULT_INSTRUMENT}:${item.payload.bpm}:${item.payload.sheet}`}
-            sheet={parsedSheet}
-            bpm={item.payload.bpm}
-            instrument={resolveInstrument(item.payload.instrument)}
-          />
+          {item.payload.instrument === "music_tiles" ? (
+            <TilePlayer
+              key={item.id}
+              sheet={parsedSheet}
+              bpm={item.payload.bpm}
+              title={item.payload.title}
+              codes={item.payload.blueprint_codes}
+            />
+          ) : (
+            <AdminSheetAudition
+              key={`${item.id}:${item.payload.instrument ?? DEFAULT_INSTRUMENT}:${item.payload.bpm}:${item.payload.sheet}`}
+              sheet={parsedSheet}
+              bpm={item.payload.bpm}
+              instrument={resolveInstrument(item.payload.instrument)}
+            />
+          )}
         </div>
       )}
 

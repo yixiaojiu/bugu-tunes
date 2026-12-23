@@ -53,7 +53,7 @@ class _SubmissionsState extends State<_Submissions> {
     try {
       final result = await h.api.request('DELETE', 'my/songs/$id');
       if (result['unpublished'] == true) {
-        await h.catalog.removePublished(id);
+        await h.catalog.setPublished(id, null);
         await h.publish();
       }
       if (mounted) await reload();
@@ -71,7 +71,9 @@ class _SubmissionsState extends State<_Submissions> {
     final last = data['latest_submission'];
     final pending = last?['status'] == 'pending',
         rejected = last?['status'] == 'rejected';
-    final payload = Map<String, dynamic>.from(last?['payload'] ?? data['song'])
+    final payload = Map<String, dynamic>.from(
+      live && !pending && !rejected ? data['song'] : last['payload'],
+    )
       ..removeWhere(
         (k, _) => const [
           'id',

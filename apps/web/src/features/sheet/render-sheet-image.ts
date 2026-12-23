@@ -317,6 +317,20 @@ export async function renderSheetToPngBlob(
             ctx.strokeStyle = "rgba(74,55,82,0.32)";
             ctx.lineWidth = 2;
             ctx.stroke();
+          } else if (instrument === "music_tiles" && step.noteIndex !== null) {
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#4a3752";
+            const pair = step.secondNoteIndex !== undefined;
+            ctx.font = `900 ${pair ? 17 : 20}px ${FONT_FAMILY}`;
+            for (const [j, index] of [step.noteIndex, step.secondNoteIndex].entries()) {
+              if (index === undefined) continue;
+              const note = sheet.notes[index];
+              ctx.fillText(
+                note.octave === 1 ? "1̇" : String(note.degree),
+                cx,
+                pair ? cy + (j ? 11 : -11) : cy,
+              );
+            }
           } else {
             const spec = getInstrumentKeySpec(instrument, step.symbol);
             const primary = keyLabel === "keyboard" ? spec.key : spec.mobileLabel;

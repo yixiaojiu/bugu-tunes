@@ -26,6 +26,7 @@ flutter:
     - assets/recorder.wav
     - assets/guitar.wav
     - assets/import-prompts.json
+    - assets/tile-prompts.json
   fonts:
     - family: Nunito
       fonts:

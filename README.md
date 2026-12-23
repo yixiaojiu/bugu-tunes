@@ -60,7 +60,9 @@ The in-game recorder has seven pitches in one octave. Arrangers transpose melodi
 | `A [-S]` | Hold A for a beat and a half, then play S for half a beat. |
 | `\|` | Mark a bar line without adding time. |
 
-The importer requires `title`, `bpm` and `sheet`. It generates the ID. Optional fields are `instrument` (currently `recorder`), `subtitle`, `author`, `author_url`, `notes`, `tags` and `difficulty` (1–3). Use an HTTP or HTTPS profile link only with an author. Leave out fields you don’t need. Unknown fields and invalid notation are rejected.
+The importer requires `title`, `bpm` and `sheet`. It generates the ID. Optional fields are `instrument` (`recorder`, `guitar`, `music_tiles`), `subtitle`, `author`, `author_url`, `notes`, `tags` and `difficulty` (1–3). Use an HTTP or HTTPS profile link only with an author. Leave out fields you don’t need. Unknown fields and invalid notation are rejected.
+
+New scores use digits. Letter scores still import. For `music_tiles`, `1'` is high do and `[71']` gives ti and high do half a beat each. Place `(15)` side by side to sound do and so together. In `[(15)(26)]`, each pair gets half a beat. Run along the seam and center single tiles on that line. Optional `blueprint_codes` stores an ordered array of strings. Enter one per line. Once a score is published, edits to blueprint codes alone go live immediately. All other revisions require review. Follow the arrows in the layout and leave gaps empty.
 
 ```json
 {
@@ -70,7 +72,7 @@ The importer requires `title`, `bpm` and `sheet`. It generates the ID. Optional 
   "tags": ["动漫", "治愈"],
   "difficulty": 2,
   "bpm": 120,
-  "sheet": "[SA] F F J | J K F A |\n[SA] F F J | J K F - |\n[SA] F F J | J K F A |\n[SA] F F J | F - - - |"
+  "sheet": "[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 5 6 4 - |\n[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 4 - - - |"
 }
 ```
 
@@ -118,7 +120,7 @@ pnpm build
 | [apps/web/src/features](apps/web/src/features) | Library, player, guide, editor, imports, installation, accounts and review |
 | [apps/web/src/i18n](apps/web/src/i18n) | i18next resources and language selection |
 | [apps/web/src/songs](apps/web/src/songs) | Bundled scores |
-| [apps/api](apps/api) | Hono API and [D1 schema](apps/api/migrations/0001_init.sql) |
+| [apps/api](apps/api) | Hono API and [D1 schema](apps/api/migrations) |
 | [packages/shared](packages/shared) | Score types, parser and validation |
 
 The build exports to `apps/web/out/`. Cloudflare Pages runs the bundled Worker for `/api/*`. The remaining pages and assets are static.

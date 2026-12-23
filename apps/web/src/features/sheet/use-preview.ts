@@ -32,6 +32,8 @@ export function usePreview(
 ) {
   const [status, setStatus] = useState<PreviewStatus>("idle");
   const [activeNoteIndex, setActiveNoteIndex] = useState<number | null>(null);
+  // 摆放图按音频时钟的连续拍位绘制，避免逐帧重渲染整个播放器。
+  const onFrame = useRef<((beat: number | null) => void) | null>(null);
   const frameRef = useRef<number | null>(null);
   const voicesRef = useRef<ScheduledVoice[]>([]);
   const sessionRef = useRef<PreviewSession | null>(null);
@@ -61,6 +63,7 @@ export function usePreview(
     pausedBeatRef.current = 0;
     setStatus("idle");
     setActiveNoteIndex(null);
+    onFrame.current?.(null);
   }, [cancelFrame, cancelVoices]);
 
   const playFrom = useCallback(
@@ -102,6 +105,7 @@ export function usePreview(
               startAt,
               remainingSeconds,
               instrument,
+              resumedNote.octave,
             );
             voicesRef.current.push({ endTime: startAt + remainingSeconds + 0.1, cancel });
           }
@@ -143,19 +147,32 @@ export function usePreview(
               durationSeconds = 2.8;
             }
           }
-          const cancel = playTone(context, note.key, noteTime, durationSeconds, instrument);
+          const cancel = playTone(
+            context,
+            note.key,
+            noteTime,
+            durationSeconds,
+            instrument,
+            note.octave,
+          );
           voicesRef.current.push({ endTime: noteTime + durationSeconds + 0.1, cancel });
           scheduledCount += 1;
         }
 
         const elapsedBeats = (now - playStart) / secondsPerBeat;
         if (!loop && elapsedBeats >= slice.totalBeats) {
+          if (instrument === "music_tiles" && voicesRef.current.length > 0) {
+            onFrame.current?.(slice.totalBeats);
+            frameRef.current = requestAnimationFrame(tick);
+            return;
+          }
           stop();
           return;
         }
 
         const beatInRound = elapsedBeats <= 0 ? safeStartBeat : elapsedBeats % slice.totalBeats;
         pausedBeatRef.current = beatInRound;
+        if (now >= startAt) onFrame.current?.(beatInRound);
         const activeNote = slice.notes.find(
           (note) => beatInRound >= note.start && beatInRound < note.start + note.duration,
         );
@@ -202,6 +219,7 @@ export function usePreview(
     status,
     playing: status === "playing",
     paused: status === "paused",
+    onFrame,
     activeNoteIndex,
     start,
     pause,

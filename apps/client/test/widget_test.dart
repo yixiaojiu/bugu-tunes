@@ -16,6 +16,7 @@ void main() {
   late List<String> calls;
   String? openedUrl;
   late int previewDuration;
+  late List previewKeys;
   String? link;
   setUp(() {
     dir = Directory.systemTemp.createTempSync('bugu-ui');
@@ -64,10 +65,12 @@ void main() {
         case 'panelVideo':
         case 'audioReady':
         case 'silence':
+        case 'releaseTiles':
         case 'awake':
           return null;
         case 'preview':
           previewDuration = a['duration'];
+          previewKeys = a['notes'];
           return null;
         case 'view':
           prefs['recent'] = [a];
@@ -437,6 +440,32 @@ void main() {
     );
   });
 
+  testWidgets('地砖写谱在分拍内连续录入双音，允许退格重选高音', (tester) async {
+    await open(tester, size: const Size(360, 780));
+    for (final label in [
+      '创作',
+      '自己写谱',
+      '音乐地砖',
+      '[ ]',
+      '双音',
+      '1',
+      '5',
+      '双音',
+      '3',
+      '6',
+      '删除',
+      '1̇',
+      '[ ]',
+    ]) {
+      await tap(tester, label);
+    }
+    expect(find.text("[(15)(31')]"), findsOneWidget);
+    await tap(tester, '试听');
+    expect(find.textContaining('4 块地砖'), findsOneWidget);
+    await tap(tester, '试听');
+    expect(previewDuration, 3 * 208 + 100);
+  });
+
   testWidgets('吉他写谱与试听使用和弦键，分拍时键盘位置固定', (tester) async {
     await open(tester, size: const Size(360, 780));
     await tap(tester, '创作');
@@ -623,12 +652,80 @@ void main() {
     expect(calls, isNot(contains('enable')));
   });
 
+  testWidgets('地砖独立于演奏面板，支持蓝图、试听、数字谱和高音', (tester) async {
+    final file = File('${dir.path}/community.json');
+    final cache = jsonDecode(file.readAsStringSync());
+    cache['data']['songs'] = [
+      {
+        'id': 'tile1234',
+        'published_at': '2030-01-01',
+        'instrument': 'music_tiles',
+        'title': '地砖测试',
+        'sheet': "0 [(75)1'] - | (13)",
+        'bpm': 144,
+        'blueprint_codes': ['CN-A', 'CN-B'],
+      },
+    ];
+    file.writeAsStringSync(jsonEncode(cache));
+    link = 'tile1234';
+    await open(tester);
+    expect(prefs['song'], isNot('tile1234'));
+    expect(find.text('自动演奏'), findsNothing);
+    expect(find.textContaining('5 块地砖'), findsOneWidget);
+    await tester.tap(find.byTooltip('摆放设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('冲刺'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('全屏'));
+    tester.view.physicalSize = const Size(800, 360);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('块地砖'), findsNothing);
+    final bottom = tester.getBottomLeft(find.byType(InteractiveViewer));
+    final center = tester.getCenter(find.byType(InteractiveViewer));
+    final seam = Offset(
+      center.dx,
+      center.dy + 84 * (bottom.dy - center.dy) * 2 / 528,
+    );
+    final held = await tester.startGesture(seam);
+    await tester.pump(const Duration(seconds: 2));
+    expect(previewKeys, [
+      [6, 0, 60],
+      [4, 0, 60],
+    ]);
+    expect(calls, isNot(contains('releaseTiles')));
+    await held.up();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c == 'releaseTiles'), hasLength(1));
+    final drag = await tester.startGesture(seam + const Offset(16, 0));
+    await drag.moveBy(const Offset(14, 0));
+    await tester.pump();
+    expect(previewKeys, [
+      [4, 0, 60],
+    ]);
+    expect(calls.where((c) => c == 'releaseTiles'), hasLength(2));
+    await drag.up();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('退出全屏'));
+    tester.view.physicalSize = const Size(360, 800);
+    await tester.pumpAndSettle();
+    await tap(tester, '试听');
+    expect(previewDuration, 8 * 208 + 100);
+    await tap(tester, '曲谱');
+    expect(find.text("1̇"), findsOneWidget);
+    expect(find.text('CN-A'), findsOneWidget);
+    expect(find.text('CN-B'), findsOneWidget);
+    expect(calls, isNot(contains('enable')));
+  });
+
   testWidgets('导入 JSON 先预览，明确保存后在创作页显示', (tester) async {
     await open(tester);
     await tap(tester, '创作');
     await tap(tester, 'AI 导入');
+    await tap(tester, '音乐地砖');
+    expect(find.textContaining("blueprint_codes"), findsOneWidget);
     await tap(tester, '吉他');
-    expect(find.textContaining('L=G7'), findsOneWidget);
+    expect(find.textContaining('7=G7'), findsOneWidget);
     await tester.enterText(
       find.byType(TextField).last,
       '{"title":"PrivateDemo","instrument":"guitar","bpm":90,"difficulty":2,"sheet":"1 - 3 [04] | 5 0 4 2"}',
@@ -670,7 +767,7 @@ void main() {
     expect(
       jsonDecode(File('${dir.path}/imports.json').readAsStringSync())
           .single['sheet'],
-      'A - D [0F] | J 0 F S',
+      '1 - 3 [04] | 5 0 4 2',
     );
     expect(calls, isNot(contains('enable')));
   });

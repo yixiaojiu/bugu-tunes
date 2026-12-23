@@ -13,6 +13,55 @@ import { CommunityRepository } from "./repository";
 import { jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
 
 describe("投稿、审核与并发事务", () => {
+  it("地砖新投稿和修订都拒绝超速，保留上一次合规的谱面", async () => {
+    const { app, env } = setup();
+    const { cookie } = await jsonRequest(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ username: "地砖玩家", password: "password123" }),
+    });
+    const url = "/api/v3/my/songs";
+    const song = {
+      ...SAMPLE_SONG,
+      instrument: "music_tiles",
+      sheet: "1 | [(15)(26)(37)(41)]",
+      bpm: 105,
+    };
+    const rejected = await jsonRequest<{ error: string }>(
+      app,
+      env,
+      url,
+      { method: "POST", body: JSON.stringify({ song }) },
+      cookie,
+    );
+    expect(rejected.status).toBe(400);
+    expect(rejected.data.error).toMatch(/第 2 小节.*104 BPM/);
+
+    const accepted = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      url,
+      { method: "POST", body: JSON.stringify({ song: { ...song, bpm: 104 } }) },
+      cookie,
+    );
+    expect(accepted.status).toBe(201);
+    const revision = await jsonRequest<{ error: string }>(
+      app,
+      env,
+      `${url}/${accepted.data.submission.song_id}`,
+      {
+        method: "PUT",
+        headers: { "Accept-Language": "en" },
+        body: JSON.stringify({ song: { ...song, blueprint_codes: ["CN-123"] } }),
+      },
+      cookie,
+    );
+    expect(revision.status).toBe(400);
+    expect(revision.data.error).toMatch(/bar 2.*104 BPM/);
+    const mine = await jsonRequest<CreatorSongsResponse>(app, env, url, {}, cookie);
+    expect(mine.data.items).toHaveLength(1);
+    expect(mine.data.items[0].latest_submission?.payload.bpm).toBe(104);
+  });
+
   it("完整闭环：创作者注册投稿 -> 管理员登录过审 -> 权限隔离 -> 修订再审 -> 登出重登并即时下架", async () => {
     const { app, env } = setup();
 
@@ -141,7 +190,7 @@ describe("投稿、审核与并发事务", () => {
     expect(approved.data.song?.owner_username).toBe("小布谷");
 
     // 公开全量曲库可见，不再提供单曲详情接口（404）
-    const publicAfter = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
+    const publicAfter = await jsonRequest<PublicSongsResponse>(app, env, "/api/v3/songs");
     expect(publicAfter.data.songs).toHaveLength(1);
     expect(publicAfter.data.songs[0].id).toBe(songId);
     const noDetailRoute = await app.request(`/api/v1/songs/${songId}`, {}, env);

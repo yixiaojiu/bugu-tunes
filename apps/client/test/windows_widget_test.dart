@@ -42,14 +42,14 @@ void main() {
         .millisecondsSinceEpoch;
     await File('${dir.path}/builtin.json').writeAsString(
       jsonEncode({
-        'path': '/api/v2/builtin-songs',
+        'path': '/api/v3/builtin-songs',
         'data': fixture,
         'expires': farFuture,
       }),
     );
     await File('${dir.path}/community.json').writeAsString(
       jsonEncode({
-        'path': '/api/v2/songs',
+        'path': '/api/v3/songs',
         'data': {'songs': []},
         'expires': farFuture,
       }),

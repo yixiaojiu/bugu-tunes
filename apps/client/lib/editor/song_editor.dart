@@ -13,7 +13,8 @@ class _EditorState extends State<_Editor> {
   _RecorderPageState get h => widget.home;
   final fields = <String, TextEditingController>{};
   TextEditingController get sheet => fields['sheet']!;
-  bool get letters => h.player['sheetLetters'] as bool;
+  bool get tiles => instrument == Instrument.musicTiles;
+  bool get letters => !tiles && (h.player['sheetLetters'] as bool);
   late Instrument instrument = Instrument.parse(widget.initial?['instrument']);
   int? level;
   bool dirty = false, busy = false;
@@ -40,6 +41,9 @@ class _EditorState extends State<_Editor> {
             : data?[k]?.toString() ?? (k == 'bpm' ? '100' : ''),
       );
     }
+    fields['blueprint_codes'] = TextEditingController(
+      text: (data?['blueprint_codes'] as List?)?.join('\n'),
+    );
     sheet.text = displaySheet(sheet.text, letters);
   }
 
@@ -61,13 +65,33 @@ class _EditorState extends State<_Editor> {
     if (!isDesktopPlatform) FocusManager.instance.primaryFocus?.unfocus();
     final text = sheet.text, sel = sheet.selection;
     var start = sel.isValid ? sel.start : text.length;
-    final end = sel.isValid ? sel.end : start;
+    var end = sel.isValid ? sel.end : start;
     final before = text.substring(0, start);
-    final inside = before.lastIndexOf('[') > before.lastIndexOf(']');
+    final inPair =
+        tiles &&
+        text.startsWith(')', end) &&
+        RegExp(r"\((?:1'|[1-7])?$").hasMatch(before);
+    final inside = inPair || before.lastIndexOf('[') > before.lastIndexOf(']');
     var next = key;
     if (key == '⌫') {
-      if (start == end && start > 0) start--;
+      if (start == end && start > 0) {
+        final pair = RegExp(r"\((1'|[1-7])(1'|[1-7])\)$").firstMatch(before);
+        if (inPair && before.endsWith('(')) {
+          start--;
+          end++;
+        } else if (pair != null) {
+          end--;
+          start = end - pair[2]!.length;
+        } else {
+          start -= before.endsWith("1'") ? 2 : 1;
+        }
+      }
       next = '';
+    } else if (key == '( )') {
+      final selected = text
+          .substring(start, end)
+          .replaceAll(RegExp(r'\s+'), '');
+      next = '($selected)';
     } else if (key == '[ ]') {
       next = inside ? ']' : '[';
     }
@@ -78,7 +102,9 @@ class _EditorState extends State<_Editor> {
         !RegExp(r'\s$').hasMatch(before)) {
       next = ' $next';
     }
-    final cursor = start + next.length;
+    var cursor = start + next.length;
+    if (key == '( )' && next.endsWith('()')) cursor--;
+    if (inPair && !before.endsWith('(') && tileSymbols.contains(key)) cursor++;
     if (next.isNotEmpty &&
         !inside &&
         key != '[ ]' &&
@@ -97,17 +123,22 @@ class _EditorState extends State<_Editor> {
   Map<String, dynamic> record() => parseImport(
     jsonEncode({
       'title': value('title'),
-      'instrument': instrument.name,
-      'sheet': displaySheet(value('sheet'), true),
+      'instrument': instrument.id,
+      'sheet': displaySheet(value('sheet'), false),
+      if (tiles && value('blueprint_codes').isNotEmpty)
+        'blueprint_codes': value('blueprint_codes')
+            .split('\n')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList(),
       'bpm': int.tryParse(value('bpm')),
       if (level != null) 'difficulty': level,
       for (final k in ['subtitle', 'author', 'author_url', 'notes'])
         if (value(k).isNotEmpty) k: value(k),
       if (value('tags').isNotEmpty)
-        'tags': value('tags')
-            .split(RegExp('[,，]'))
-            .map((s) => s.trim())
-            .toList(),
+        'tags': value('tags') == (widget.initial?['tags'] as List?)?.join(', ')
+            ? widget.initial!['tags']
+            : value('tags').split(RegExp('[,，]')).map((s) => s.trim()).toList(),
     }),
     DateTime.now(),
   );
@@ -132,13 +163,19 @@ class _EditorState extends State<_Editor> {
         final token = await h.verification();
         if (token == null || !mounted) return;
         final id = widget.revision;
-        payload['author'] ??= h.api.username;
-        await h.api.request(
+        if (id == null || !tiles) payload['author'] ??= h.api.username;
+        final result = await h.api.request(
           id == null ? 'POST' : 'PUT',
           id == null ? 'my/songs' : 'my/songs/$id',
           {'song': payload, if (token.isNotEmpty) 'turnstile_token': token},
         );
-        if (mounted) h.notice(t('投稿成功，等待审核', 'Submitted for review', '投稿しました'));
+        if (result['song'] case final Map<String, dynamic> song) {
+          await h.catalog.setPublished(song['id'], song);
+          await h.publish();
+          if (mounted) h.notice(t('修改成功', 'Changes saved', '変更を保存しました'));
+        } else if (mounted) {
+          h.notice(t('投稿成功，等待审核', 'Submitted for review', '投稿しました'));
+        }
       } else {
         final id = widget.localId;
         if (id != null) data['id'] = id;
@@ -189,6 +226,7 @@ class _EditorState extends State<_Editor> {
     child: TextField(
       controller: fields[k],
       onChanged: (_) => changed(),
+      maxLines: k == 'blueprint_codes' ? 3 : 1,
       keyboardType: k == 'bpm' ? TextInputType.number : null,
       autocorrect: false,
       style: TextStyle(
@@ -223,7 +261,7 @@ class _EditorState extends State<_Editor> {
           height: math.min(540.0, MediaQuery.sizeOf(ctx).height * .72),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            child: _Preview(h, song),
+            child: tiles ? _TilePlayer(h, song) : _Preview(h, song),
           ),
         ),
       ),
@@ -241,8 +279,9 @@ class _EditorState extends State<_Editor> {
         preview = Song({
           'id': 'draft',
           'published_at': '',
-          'title': '♪',
-          'instrument': instrument.name,
+          'title': value('title').isEmpty ? '♪' : value('title'),
+          'author': value('author'),
+          'instrument': instrument.id,
           'bpm': int.parse(value('bpm')),
           'sheet': value('sheet'),
         });
@@ -254,6 +293,7 @@ class _EditorState extends State<_Editor> {
       ('-', t('延长', 'Hold', '延長')),
       ('0', t('休止', 'Rest', '休符')),
       ('[ ]', t('一拍多音', 'Split', '分割')),
+      if (tiles) ('( )', t('双音', 'Pair', '同時')),
       ('|', t('小节线', 'Bar', '小節線')),
       ('\n', t('换行', 'Line', '改行')),
       ('⌫', t('删除', 'Delete', '削除')),
@@ -294,18 +334,12 @@ class _EditorState extends State<_Editor> {
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
                   children: [
-                    _SheetSwitch(
-                      labels: Instrument.values.map(h.instrumentName).toList(),
-                      second: instrument == Instrument.guitar,
-                      onChanged: (guitar) {
-                        final next = guitar
-                            ? Instrument.guitar
-                            : Instrument.recorder;
-                        if (instrument == next) return;
-                        instrument = next;
-                        changed();
-                      },
-                    ),
+                    _InstrumentPicker(h, instrument, (next) {
+                      if (instrument == next) return;
+                      instrument = next;
+                      sheet.text = displaySheet(sheet.text, letters);
+                      changed();
+                    }),
                     const SizedBox(height: 12),
                     panel([
                       Padding(
@@ -332,16 +366,17 @@ class _EditorState extends State<_Editor> {
                           alignment: WrapAlignment.spaceBetween,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            TextFieldTapRegion(
-                              child: _notationSwitch(h, (next) {
-                                if (!mounted) return;
-                                setState(() {
-                                  sheet.value = sheet.value.copyWith(
-                                    text: displaySheet(sheet.text, next),
-                                  );
-                                });
-                              }),
-                            ),
+                            if (!tiles)
+                              TextFieldTapRegion(
+                                child: _notationSwitch(h, (next) {
+                                  if (!mounted) return;
+                                  setState(() {
+                                    sheet.value = sheet.value.copyWith(
+                                      text: displaySheet(sheet.text, next),
+                                    );
+                                  });
+                                }),
+                              ),
                             if (sheet.text.trim().isEmpty)
                               TextButton(
                                 style: TextButton.styleFrom(
@@ -352,7 +387,9 @@ class _EditorState extends State<_Editor> {
                                 ),
                                 onPressed: () {
                                   sheet.text = displaySheet(
-                                    instrument == Instrument.guitar
+                                    tiles
+                                        ? "(15) [1234] 5 [71'] | 6 5 (31') - | 4 6 5 2 | [(35)(24)] 2 1 -"
+                                        : instrument == Instrument.guitar
                                         ? 'A - J - | K - D - |\nF - A - | F - J - |'
                                         : '1 1 5 5 | 6 6 5 - |\n4 4 3 3 | 2 2 1 - |',
                                     letters,
@@ -491,48 +528,76 @@ class _EditorState extends State<_Editor> {
                           valueListenable: h.audio.ready,
                           builder: (_, bool? ready, child) => Opacity(
                             opacity: ready == true ? 1 : .45,
-                            child: Row(
-                              spacing: 6,
-                              children: [
-                                for (var i = 0; i < 7; i++)
-                                  Expanded(
-                                    child: RoundKey(
-                                      index: i,
-                                      instrument: instrument,
-                                      letters: letters,
-                                      onTap: ready == true
-                                          ? () async {
-                                              insert(
-                                                letters
-                                                    ? noteLetters[i]
-                                                    : noteDigits[i],
-                                              );
-                                              try {
-                                                final length =
-                                                    instrument ==
-                                                        Instrument.guitar
-                                                    ? 2800
-                                                    : 350;
-                                                await h.audio.play(
-                                                  [
-                                                    [i, 0, length],
-                                                  ],
-                                                  length,
-                                                  instrument: instrument,
-                                                );
-                                              } on PlatformException {
-                                                if (mounted) {
-                                                  h.notice(
-                                                    t('演奏中', 'Playing', '演奏中'),
-                                                  );
-                                                }
-                                              }
-                                            }
-                                          : null,
-                                    ),
+                            child: tiles
+                                ? _TileKeys(
+                                    onTap: (i) async {
+                                      insert(tileSymbols[i]);
+                                      if (ready == true) {
+                                        try {
+                                          await h.audio.play(
+                                            [
+                                              [i, 0, 680],
+                                            ],
+                                            780,
+                                            instrument: instrument,
+                                            audition: true,
+                                          );
+                                        } on PlatformException {
+                                          if (mounted) {
+                                            h.notice(
+                                              t('演奏中', 'Playing', '演奏中'),
+                                            );
+                                          }
+                                        }
+                                      }
+                                    },
+                                  )
+                                : Row(
+                                    spacing: 6,
+                                    children: [
+                                      for (var i = 0; i < 7; i++)
+                                        Expanded(
+                                          child: RoundKey(
+                                            index: i,
+                                            instrument: instrument,
+                                            letters: letters,
+                                            onTap: ready == true
+                                                ? () async {
+                                                    insert(
+                                                      letters
+                                                          ? noteLetters[i]
+                                                          : noteDigits[i],
+                                                    );
+                                                    try {
+                                                      final length =
+                                                          instrument ==
+                                                              Instrument.guitar
+                                                          ? 2800
+                                                          : 350;
+                                                      await h.audio.play(
+                                                        [
+                                                          [i, 0, length],
+                                                        ],
+                                                        length,
+                                                        instrument: instrument,
+                                                      );
+                                                    } on PlatformException {
+                                                      if (mounted) {
+                                                        h.notice(
+                                                          t(
+                                                            '演奏中',
+                                                            'Playing',
+                                                            '演奏中',
+                                                          ),
+                                                        );
+                                                      }
+                                                    }
+                                                  }
+                                                : null,
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                              ],
-                            ),
                           ),
                         ),
                       ),
@@ -601,6 +666,15 @@ class _EditorState extends State<_Editor> {
                                 'タグ（カンマ区切り）',
                               ),
                             ),
+                            if (tiles)
+                              field(
+                                'blueprint_codes',
+                                t(
+                                  '蓝图码（选填，每行一个）',
+                                  'Blueprint codes (optional, one per line)',
+                                  '設計図コード（任意・1行に1件）',
+                                ),
+                              ),
                             field('notes', t('说明', 'Notes', '説明')),
                           ],
                         ),
@@ -644,9 +718,16 @@ class _EditorState extends State<_Editor> {
                           ),
                           const SizedBox(width: 6),
                           TextButton.icon(
-                            icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                            icon: const Icon(
+                              Icons.cloud_upload_outlined,
+                              size: 18,
+                            ),
                             onPressed: busy ? null : () => finish('submit'),
-                            label: Text(t('提交审核', 'Submit', '投稿')),
+                            label: Text(
+                              tiles && widget.revision != null
+                                  ? t('保存修改', 'Save changes', '変更を保存')
+                                  : t('提交审核', 'Submit', '投稿'),
+                            ),
                           ),
                         ],
                       ),

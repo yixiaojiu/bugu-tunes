@@ -42,7 +42,7 @@ export function SongExportMenu({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [keyLabel, setKeyLabel] = useState<KeyLabel>("keyboard");
+  const [savedLabel, setKeyLabel] = useState<KeyLabel>("keyboard");
   const [feedback, setFeedback] = useState<FeedbackKind>(null);
   const [renderingImage, setRenderingImage] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -79,6 +79,7 @@ export function SongExportMenu({
   }, [open]);
 
   const instrument = resolveInstrument(song.instrument);
+  const keyLabel = instrument === "music_tiles" ? "number" : savedLabel;
   const creditText = song.author ? t("usage.arranger", { name: song.author }) : undefined;
   const keyModeBadge = keyLabel === "number" ? "123" : "ASD";
   const hasNotes = sheet.notes.length > 0;

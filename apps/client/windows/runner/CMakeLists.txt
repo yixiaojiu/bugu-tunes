@@ -55,6 +55,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE
   flutter
   flutter_wrapper_app
   "dwmapi.lib"
+  "comdlg32.lib"
   "winmm.lib"
   "crypt32.lib"
   "bcrypt.lib"

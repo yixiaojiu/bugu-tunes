@@ -161,6 +161,18 @@ describe("MIDI 导出", () => {
     expect(events.at(-1)?.type).toBe("meta:2f");
   });
 
+  it("地砖 MIDI 区分普通和高音 do，分拍按音符数均分", () => {
+    const events = parseTrackEvents(
+      exportSongToMidi({ title: "T", instrument: "music_tiles", bpm: 144, sheet: "(15) [7(31')]" }),
+    );
+    expect(events.filter((e) => e.type === "noteOn").map((e) => [e.tick, e.data[0]])).toEqual([
+      [0, 60],
+      [0, 67],
+      [480, 71],
+      [720, 64],
+      [720, 72],
+    ]);
+  });
   it("吉他乐器导出吉他音色与多音和弦扫弦", () => {
     const bytes = exportSongToMidi({
       title: "吉他示例",

@@ -60,7 +60,9 @@
 | `A [-S]` | A 持续一拍半，接着弹半拍 S。 |
 | `\|` | 小节线，不占拍。 |
 
-导入时 `title`、`bpm`、`sheet` 必填，ID 由网站生成。`instrument`（目前支持 `recorder`）、`subtitle`、`author`、`author_url`、`notes`、`tags`、`difficulty`（1–3）可选。填写主页链接时需同时提供 `author`，并使用 HTTP 或 HTTPS 地址。不需要的字段可以省略。未知字段和无效谱面记号都会报错。
+导入时 `title`、`bpm`、`sheet` 必填，ID 由网站生成。`instrument`（`recorder`、`guitar`、`music_tiles`）、`subtitle`、`author`、`author_url`、`notes`、`tags`、`difficulty`（1–3）可选。填写主页链接时需同时提供 `author`，并使用 HTTP 或 HTTPS 地址。不需要的字段可以省略。未知字段和无效谱面记号都会报错。
+
+新谱面统一保存为数字谱，旧字母谱仍可导入。音乐地砖使用 `instrument: "music_tiles"`，`1'` 是高音 do，`[71']` 表示 ti 和高音 do 各半拍。用 `(15)` 表示并排同时踩响 do 和 so，`[(15)(26)]` 表示两组双音各半拍。沿两块砖的中缝跑，单砖放在中线上。可选字段 `blueprint_codes` 是字符串数组，保留分享顺序。每行填一个。上架后仅增删或调整蓝图码会直接生效，其他修订仍需审核。按摆放图的箭头跑过，空格不要铺砖。
 
 ```json
 {
@@ -70,7 +72,7 @@
   "tags": ["动漫", "治愈"],
   "difficulty": 2,
   "bpm": 120,
-  "sheet": "[SA] F F J | J K F A |\n[SA] F F J | J K F - |\n[SA] F F J | J K F A |\n[SA] F F J | F - - - |"
+  "sheet": "[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 5 6 4 - |\n[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 4 - - - |"
 }
 ```
 
@@ -118,7 +120,7 @@ pnpm build
 | [apps/web/src/features](apps/web/src/features) | 曲库、播放器、弹奏指南、编辑、导入、安装、账号及审核 |
 | [apps/web/src/i18n](apps/web/src/i18n) | i18next 词典和语言选择 |
 | [apps/web/src/songs](apps/web/src/songs) | 内置谱面 |
-| [apps/api](apps/api) | Hono API 和 [D1 建表 SQL](apps/api/migrations/0001_init.sql) |
+| [apps/api](apps/api) | Hono API 和 [D1 建表 SQL](apps/api/migrations) |
 | [packages/shared](packages/shared) | 曲谱类型、解析和校验 |
 
 构建产物位于 `apps/web/out/`。Cloudflare Pages 仅将 `/api/*` 交给 Worker 处理，其他页面和资源走静态托管。
