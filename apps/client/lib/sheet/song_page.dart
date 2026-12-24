@@ -47,6 +47,95 @@ class _SongPageState extends State<_SongPage> {
     });
   }
 
+  Future<void> exportAction(String value) async {
+    final t = home.t;
+    final letters = home.player['sheetLetters'] as bool;
+    final sourceUrl = song.local ? null : '$site/song?id=${song.id}';
+    final metaLine = [
+      home.instrumentName(song.instrument),
+      '${song.bpm} BPM',
+      t(
+        '${song.bars.length} 小节',
+        '${song.bars.length} bars',
+        '${song.bars.length} 小節',
+      ),
+      if (song.author.isNotEmpty) song.author,
+    ].join(' · ');
+    try {
+      switch (value) {
+        case 'copy_keys':
+          final text = formatSheetForExport(song, letters);
+          await controls.invokeMethod<void>('share', text);
+          if (mounted) {
+            home.notice(t('已复制按键谱', 'Key sheet copied', 'キー譜をコピーしました'));
+          }
+          return;
+        case 'copy_json':
+          final text = buildSongExportJson(song);
+          await controls.invokeMethod<void>('share', text);
+          if (mounted) {
+            home.notice(t('已复制谱面 JSON', 'Score JSON copied', '楽譜 JSON をコピーしました'));
+          }
+          return;
+        case 'midi':
+          final bytes = buildMidiBytes(
+            song,
+            creditText: song.author.isEmpty ? null : song.author,
+            sourceUrl: sourceUrl,
+          );
+          final saved = await controls.invokeMethod<bool>('saveFile', {
+            'bytes': bytes,
+            'filename': sanitizeExportFilename(song.title, 'mid'),
+            'ext': 'mid',
+          });
+          if (saved == true && mounted) {
+            home.notice(t('MIDI 已保存', 'MIDI saved', 'MIDI を保存しました'));
+          }
+          return;
+        case 'image':
+          final bytes = await renderSheetPngBytes(
+            song,
+            letters: letters,
+            metaLine: metaLine,
+            keyModeTag: song.instrument == Instrument.musicTiles
+                ? t('音乐地砖', 'Music tiles', '音楽タイル')
+                : letters
+                ? t('字母键', 'Letters', 'アルファベット')
+                : t('数字键', 'Numbers', '数字'),
+            notesPrefix: t('说明：', 'Notes: ', 'メモ：'),
+            footerBrand: t('布谷小调 · bugu.yixiaojiu.top', 'Bugu Tunes · bugu.yixiaojiu.top', 'ブグメロディ · bugu.yixiaojiu.top'),
+            sourceUrl: sourceUrl,
+          );
+          final saved = await controls.invokeMethod<bool>('saveFile', {
+            'bytes': bytes,
+            'filename': sanitizeExportFilename(song.title, 'png'),
+            'ext': 'png',
+          });
+          if (saved == true && mounted) {
+            home.notice(t('谱面图片已保存', 'Sheet image saved', '楽譜画像を保存しました'));
+          }
+          return;
+        case 'download_json':
+          final bytes = Uint8List.fromList(
+            utf8.encode(buildSongExportJson(song)),
+          );
+          final saved = await controls.invokeMethod<bool>('saveFile', {
+            'bytes': bytes,
+            'filename': sanitizeExportFilename(song.title, 'json'),
+            'ext': 'json',
+          });
+          if (saved == true && mounted) {
+            home.notice(t('JSON 已保存', 'JSON saved', 'JSON を保存しました'));
+          }
+          return;
+      }
+    } on PlatformException {
+      if (mounted) {
+        home.notice(t('导出失败', 'Export failed', 'エクスポートできませんでした'));
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -229,6 +318,34 @@ class _SongPageState extends State<_SongPage> {
                       icon: Icons.piano_rounded,
                       label: t('自动演奏', 'Auto-play', '自動演奏'),
                       onPressed: () => home.perform(song),
+                    ),
+                  if (isDesktopPlatform)
+                    PopupMenuButton<String>(
+                      tooltip: t('导出', 'Export', 'エクスポート'),
+                      icon: const Icon(Icons.ios_share_rounded),
+                      onSelected: exportAction,
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'copy_keys',
+                          child: Text(t('复制按键谱', 'Copy key sheet', 'キー譜をコピー')),
+                        ),
+                        PopupMenuItem(
+                          value: 'midi',
+                          child: Text(t('导出 MIDI', 'Export MIDI', 'MIDI を書き出し')),
+                        ),
+                        PopupMenuItem(
+                          value: 'image',
+                          child: Text(t('导出谱面图片', 'Export sheet image', '楽譜画像を保存')),
+                        ),
+                        PopupMenuItem(
+                          value: 'copy_json',
+                          child: Text(t('复制 JSON', 'Copy JSON', 'JSON をコピー')),
+                        ),
+                        PopupMenuItem(
+                          value: 'download_json',
+                          child: Text(t('下载 JSON', 'Save JSON', 'JSON を保存')),
+                        ),
+                      ],
                     ),
                   IconButton(
                     tooltip: t('收藏', 'Favorite', 'お気に入り'),

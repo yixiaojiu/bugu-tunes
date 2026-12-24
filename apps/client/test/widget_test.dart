@@ -117,9 +117,16 @@ void main() {
       return prefs;
     });
   });
-  tearDown(() {
+  tearDown(() async {
     channel.setMockMethodCallHandler(controls, null);
-    dir.deleteSync(recursive: true);
+    if (Platform.isWindows) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    if (dir.existsSync()) {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
   });
   Future<void> open(
     WidgetTester tester, {

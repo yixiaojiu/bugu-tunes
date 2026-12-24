@@ -84,26 +84,26 @@ class _BuntingPainter extends CustomPainter {
 }
 
 /// 与网站 song-card.tsx 一致的乐器徽章配色。
-Widget instrumentBadge(Instrument instrument, String label) => Container(
-  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-  decoration: ShapeDecoration(
-    color: instrument == Instrument.guitar
-        ? const Color(0xffffefd6)
-        : const Color(0xffe3f2ff),
-    shape: const StadiumBorder(),
-  ),
-  child: Text(
-    label,
-    style: TextStyle(
-      fontSize: 11,
-      height: 1.25,
-      fontWeight: FontWeight.w800,
-      color: instrument == Instrument.guitar
-          ? const Color(0xff9b5518)
-          : const Color(0xff286399),
+Widget instrumentBadge(Instrument instrument, String label) {
+  final (bg, fg) = switch (instrument) {
+    Instrument.guitar => (const Color(0xffffefd6), const Color(0xff9b5518)),
+    Instrument.musicTiles => (const Color(0xffdcf5e8), const Color(0xff226959)),
+    Instrument.recorder => (const Color(0xffe3f2ff), const Color(0xff286399)),
+  };
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        height: 1.25,
+        fontWeight: FontWeight.w800,
+        color: fg,
+      ),
     ),
-  ),
-);
+  );
+}
 
 /// 七个音各自的颜色，与网站按键飘出的音符一致。
 const noteColors = [

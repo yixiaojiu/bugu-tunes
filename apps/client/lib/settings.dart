@@ -186,6 +186,12 @@ extension _Settings on _RecorderPageState {
                         },
                       ),
                       ListTile(
+                        leading: const Icon(Icons.description_outlined),
+                        trailing: const Icon(Icons.open_in_new, size: 20),
+                        title: Text(t('曲谱使用说明', 'Usage guide', '楽譜の利用ガイド')),
+                        onTap: () => visit('$site/usage'),
+                      ),
+                      ListTile(
                         leading: const Icon(Icons.public_rounded),
                         trailing: const Icon(Icons.open_in_new, size: 20),
                         title: Text(t('访问网站', 'Website', 'ウェブサイト')),

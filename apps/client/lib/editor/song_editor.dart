@@ -414,12 +414,24 @@ class _EditorState extends State<_Editor> {
                                 }),
                               ),
                             if (sheet.text.trim().isEmpty)
-                              TextButton(
+                              TextButton.icon(
+                                icon: const Icon(
+                                  Icons.auto_awesome_rounded,
+                                  size: 15,
+                                ),
                                 style: TextButton.styleFrom(
-                                  foregroundColor: softInk,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
+                                  foregroundColor: orange,
+                                  backgroundColor: cream,
+                                  side: const BorderSide(
+                                    color: Color(0xffe8dad5),
                                   ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: const Size(0, 30),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
                                 onPressed: () {
                                   sheet.text = displaySheet(
@@ -432,7 +444,7 @@ class _EditorState extends State<_Editor> {
                                   );
                                   changed();
                                 },
-                                child: Text(t('填入示例', 'Example', '例を入れる')),
+                                label: Text(t('填入示例', 'Example', '例を入れる')),
                               ),
                             TextButton.icon(
                               icon: const Icon(
@@ -454,7 +466,7 @@ class _EditorState extends State<_Editor> {
                         ),
                       ),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 15),
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
                         child: TextField(
                           controller: sheet,
                           inputFormatters: [
@@ -467,7 +479,7 @@ class _EditorState extends State<_Editor> {
                             ),
                           ],
                           onChanged: (_) => changed(),
-                          minLines: 4,
+                          minLines: isDesktopPlatform ? 4 : 3,
                           maxLines: 9,
                           autocorrect: false,
                           keyboardType: TextInputType.multiline,
@@ -480,10 +492,30 @@ class _EditorState extends State<_Editor> {
                           decoration: InputDecoration(
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
-                              vertical: 6,
+                              horizontal: 14,
+                              vertical: 12,
                             ),
-                            filled: false,
-                            border: InputBorder.none,
+                            filled: true,
+                            fillColor: cream,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(
+                                color: Color(0xffe8dad5),
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(
+                                color: Color(0xffe8dad5),
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(
+                                color: orange,
+                                width: 1.5,
+                              ),
+                            ),
                             hintStyle: const TextStyle(
                               color: Color(0xffac9aaa),
                               fontSize: 15,
@@ -740,17 +772,22 @@ class _EditorState extends State<_Editor> {
               ),
             ),
           ),
-          bottomNavigationBar: SafeArea(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              heightFactor: 1,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+          bottomNavigationBar: DecoratedBox(
+            decoration: const BoxDecoration(
+              color: Color(0xf5fffaf6),
+              border: Border(top: BorderSide(color: Color(0x1862496c))),
+            ),
+            child: SafeArea(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                       if (error != null || tempoError != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6),
@@ -818,6 +855,7 @@ class _EditorState extends State<_Editor> {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),

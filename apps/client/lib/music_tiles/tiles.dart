@@ -229,6 +229,7 @@ class _BoardPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     spots.clear();
+    if (size.isEmpty) return;
     c.save();
     c.clipRect(Offset.zero & size);
     c.drawRect(
@@ -367,7 +368,7 @@ class _BoardPainter extends CustomPainter {
 }
 
 Future<void> _tapTiles(PreviewAudio audio, List<int> keys, int duration, {bool hold = false}) {
-  if (defaultTargetPlatform == TargetPlatform.android) {
+  if (defaultTargetPlatform == TargetPlatform.android || isWindowsPlatform) {
     return controls.invokeMethod<void>('tapTiles', {
       'keys': keys,
       'duration': hold ? 0 : duration,
@@ -558,9 +559,16 @@ class _TilePlayerState extends State<_TilePlayer> {
     image.dispose();
     if (!mounted) return;
     try {
+      final bytes = data!.buffer.asUint8List();
       final saved = await controls.invokeMethod<bool>(
         "saveLayout",
-        data!.buffer.asUint8List(),
+        isWindowsPlatform
+            ? {
+                'bytes': bytes,
+                'filename': sanitizeExportFilename(song.title, 'png'),
+                'ext': 'png',
+              }
+            : bytes,
       );
       if (saved == true && mounted) {
         home.notice(t("摆放图已保存", "Layout saved", "保存しました"));
@@ -587,7 +595,7 @@ class _TilePlayerState extends State<_TilePlayer> {
     releaseTiles();
     await home.audio.stop();
     if (!mounted) return;
-    if (!widget.fullscreen) {
+    if (!widget.fullscreen && !isDesktopPlatform) {
       SystemChrome.setPreferredOrientations([
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
@@ -598,7 +606,7 @@ class _TilePlayerState extends State<_TilePlayer> {
       MaterialPageRoute<void>(builder: (_) => _TileGame(home, map, song.title)),
     );
     home.audio.stop();
-    if (!widget.fullscreen) {
+    if (!widget.fullscreen && !isDesktopPlatform) {
       SystemChrome.setPreferredOrientations([]);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
@@ -829,7 +837,9 @@ class _TilePlayerState extends State<_TilePlayer> {
   Widget build(BuildContext context) {
     final t = home.t;
     final count = song.notes.length;
-    final trial = !score && defaultTargetPlatform == TargetPlatform.android;
+    final trial =
+        !score &&
+        (defaultTargetPlatform == TargetPlatform.android || isWindowsPlatform);
     final narrow = trial && MediaQuery.sizeOf(context).width < 500;
     final buttons = <Widget>[
       if (trial) ...[
