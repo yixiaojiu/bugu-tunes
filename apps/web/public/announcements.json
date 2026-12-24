@@ -1,1 +1,21 @@
-[]
+[
+  {
+    "id": "music-tiles-launch",
+    "type": "update",
+    "priority": "important",
+    "publishedAt": "2026-12-25T02:00:00+08:00",
+    "expiresAt": "2027-01-08T02:00:00+08:00",
+    "title": "音乐地砖功能正式上线",
+    "content": "布谷小调现已支持**音乐地砖**乐器，Web 端、Android 与 Windows 客户端均已同步上线：\n\n- **地砖写谱与蓝图码**：支持 `1–7`、高音 `1'`、分拍 `[71']` 与并排双音 `(15)`，支持逐条添加蓝图码分享。\n- **摆放图试听与整图导出**：试听时悠乃会沿路线走动并实时混音，支持整张高清摆放图导出。\n- **地砖试玩**：Web 与 Windows 端支持键盘移动 / 冲刺试玩，Android 端支持横屏摇杆试玩。\n- **竖笛转地砖预览**：在竖笛曲谱详情页的「更多」菜单中，可一键预览转成音乐地砖后的摆放图。\n\nAndroid 与 Windows 客户端已同步发布 **v0.3.0**，旧版客户端可在「设置」中检查更新，或前往 [下载页](https://bugu-tunes.yixiaojiu.top/download) 获取最新版本。",
+    "translations": {
+      "en": {
+        "title": "Music Tiles are now live",
+        "content": "**Music Tiles** are now available across Web, Android, and Windows:\n\n- **Score editor & blueprint codes**: Supports `1–7`, high `1'`, subdivisions `[71']`, side-by-side chords `(15)`, and multiple blueprint codes.\n- **Layout preview & full PNG export**: Watch Yuno walk the path while listening, and save the full layout as a high-res PNG.\n- **Interactive try-run**: Play your tile layout with keyboard controls on Web & Windows, or landscape joystick controls on Android.\n- **Convert from recorder**: Open the \"More\" menu on a recorder song to preview it as a music tile layout.\n\nAndroid and Windows **v0.3.0** are out now—check for updates in Settings or visit the [Download page](https://bugu-tunes.yixiaojiu.top/download)."
+      },
+      "ja": {
+        "title": "音楽タイル機能がリリースされました",
+        "content": "Web・Android・Windows の各クライアントで**音楽タイル**に対応しました：\n\n- **タイル譜の作成・設計図コード共有**：`1–7`、高音 `1'`、分割拍 `[71']`、並列和音 `(15)` および複数の設計図コード登録に対応しています。\n- **配置図の試聴と一括画像保存**：試聴中はユノがルートに沿って歩き、配置図全体を高解像度 PNG で保存できます。\n- **試遊モード**：Web・Windows ではキーボード操作、Android では横画面スティック操作で実際に歩いて試せます。\n- **リコーダー譜からの変換プレビュー**：リコーダー曲詳細の「その他」メニューから、音楽タイル配置図への変換プレビューが可能です。\n\nAndroid・Windows 版 **v0.3.0** も同時公開しています。設定画面のアップデート確認、または [ダウンロードページ](https://bugu-tunes.yixiaojiu.top/download) から最新版をご利用ください。"
+      }
+    }
+  }
+]
