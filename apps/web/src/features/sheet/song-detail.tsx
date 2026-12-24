@@ -1,6 +1,6 @@
 "use client";
 
-import type { CommunitySong } from "@bugu-tunes/shared";
+import { type CommunitySong, planRecorderTiles } from "@bugu-tunes/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -17,13 +17,7 @@ import { loadImportedSongs } from "@/features/import/imported-songs";
 import { FavoriteButton } from "@/features/library/favorite-button";
 import { recordRecentSong } from "@/features/library/saved-songs";
 import { TilePlayer } from "@/features/music-tiles/tile-player";
-import {
-  type InstrumentId,
-  isHttpUrl,
-  parseSheet,
-  resolveInstrument,
-  type Song,
-} from "@/features/sheet/notation";
+import { isHttpUrl, parseSheet, resolveInstrument, type Song } from "@/features/sheet/notation";
 import { INSTRUMENT_BADGE_CLASSES } from "@/features/sheet/song-card";
 import { SongExportMenu } from "@/features/sheet/song-export-menu";
 import { SongPlayer } from "@/features/sheet/song-player";
@@ -52,6 +46,10 @@ export function SongDetail() {
   const [android, setAndroid] = useState(false);
   useEffect(() => setAndroid(/Android/i.test(navigator.userAgent)), []);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [conversion, setConversion] = useState<{
+    song: Song;
+    result: ReturnType<typeof planRecorderTiles>;
+  } | null>(null);
   const { user: currentUser } = useCurrentUser(communitySong !== null);
 
   const importedSong = importedSongs?.find((item) => item.id === id);
@@ -96,16 +94,20 @@ export function SongDetail() {
   }, [apiEnabled, builtinSong, id]);
 
   const sheet = useMemo(() => song && parseSheet(song.sheet, song.instrument), [song]);
+  const result = conversion && conversion.song === song ? conversion.result : null;
+  const recorderPlan = typeof result === "string" ? null : result;
   useEffect(() => {
     if (song) recordRecentSong(song);
   }, [song]);
   usePageTitle(
-    song
-      ? t("sheet.title", {
-          title: song.title,
-          instrument: t(`${song.instrument ?? DEFAULT_INSTRUMENT}.name`),
-        })
-      : t("site.song"),
+    !song
+      ? t("site.song")
+      : recorderPlan
+        ? t("music_tiles.previewTitle", { title: song.title })
+        : t("sheet.title", {
+            title: song.title,
+            instrument: t(`${song.instrument ?? DEFAULT_INSTRUMENT}.name`),
+          }),
   );
 
   if (importedSongs === null || (song === undefined && !communityChecked)) {
@@ -128,8 +130,60 @@ export function SongDetail() {
 
   const isCommunitySong =
     builtinSong === undefined && importedSong === undefined && communitySong !== null;
+  const sourceUrl = builtinSong || isCommunitySong ? `${SITE_URL}/song?id=${song.id}` : undefined;
+  const instrument = resolveInstrument(song.instrument);
   const canEditCommunity =
     isCommunitySong && currentUser !== null && communitySong.owner_user_id === currentUser.id;
+  const authorLabel =
+    recorderPlan && song.author ? t("usage.arranger", { name: song.author }) : song.author;
+  const author =
+    song.author_url && isHttpUrl(song.author_url) ? (
+      <a
+        href={song.author_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="underline decoration-ink/30 underline-offset-2 transition hover:text-ink hover:decoration-ink"
+      >
+        {authorLabel} ↗
+      </a>
+    ) : (
+      authorLabel
+    );
+
+  if (recorderPlan) {
+    return (
+      <main className="mx-auto max-w-5xl px-4">
+        <button type="button" className={BACK_LINK_CLASS} onClick={() => setConversion(null)}>
+          ← {t("music_tiles.backToScore")}
+        </button>
+        <header className="mt-3 mb-5">
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-3xl font-black wrap-anywhere sm:text-4xl">{song.title}</h1>
+            <FavoriteButton song={song} />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm font-bold text-ink/60">
+            <span className={`rounded-full px-2.5 py-0.5 ${INSTRUMENT_BADGE_CLASSES.music_tiles}`}>
+              {t("music_tiles.name")}
+            </span>
+            <span>
+              {t("music_tiles.fromRecorder")} · {song.bpm} BPM ·{" "}
+              {t(`music_tiles.${recorderPlan.mode}`)}
+            </span>
+            {song.author && <span className="text-xs wrap-anywhere">{author}</span>}
+          </div>
+        </header>
+        <TilePlayer
+          autoLandscape
+          sheet={sheet}
+          bpm={song.bpm}
+          title={song.title}
+          author={song.author}
+          url={sourceUrl}
+          recorderPlan={recorderPlan}
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-5xl px-4">
@@ -149,16 +203,43 @@ export function SongDetail() {
       </div>
       <header className="mb-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <h1 className="text-3xl font-black wrap-anywhere sm:text-4xl">{song.title}</h1>
-            <FavoriteButton song={song} />
-            <SongExportMenu
-              song={song}
-              sheet={sheet}
-              sourceUrl={
-                builtinSong || isCommunitySong ? `${SITE_URL}/song?id=${song.id}` : undefined
-              }
-            />
+            <div className="flex max-w-full flex-wrap items-center gap-2 sm:gap-2.5">
+              <FavoriteButton song={song} />
+              <SongExportMenu song={song} sheet={sheet} sourceUrl={sourceUrl} />
+              {instrument === "recorder" && (
+                <button
+                  type="button"
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white/80 px-3 text-xs font-black text-ink/65 transition hover:bg-white hover:text-ink active:scale-95"
+                  onClick={() =>
+                    setConversion({ song, result: planRecorderTiles(sheet, song.bpm) })
+                  }
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="size-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <rect x="3" y="4" width="7" height="7" rx="2" />
+                    <rect
+                      x="14"
+                      y="3"
+                      width="7"
+                      height="7"
+                      rx="2"
+                      transform="rotate(15 17.5 6.5)"
+                    />
+                    <rect x="3" y="14" width="7" height="7" rx="2" />
+                    <rect x="14" y="14" width="7" height="7" rx="2" />
+                  </svg>
+                  {t("music_tiles.convert")}
+                </button>
+              )}
+            </div>
           </div>
           {android && (builtinSong || isCommunitySong) && (
             <a
@@ -215,16 +296,9 @@ export function SongDetail() {
               ))}
             </span>
           )}
-          {(() => {
-            const instrument: InstrumentId = resolveInstrument(song.instrument);
-            return (
-              <span
-                className={`rounded-full px-2.5 py-0.5 ${INSTRUMENT_BADGE_CLASSES[instrument]}`}
-              >
-                {t(`${instrument}.name`)}
-              </span>
-            );
-          })()}
+          <span className={`rounded-full px-2.5 py-0.5 ${INSTRUMENT_BADGE_CLASSES[instrument]}`}>
+            {t(`${instrument}.name`)}
+          </span>
           {importedSong !== undefined && (
             <span className="rounded-full bg-lilac/30 px-2.5 py-0.5 text-ink/70">
               {t("sheet.local")}
@@ -248,22 +322,19 @@ export function SongDetail() {
                 {builtinSong?.source === "player"
                   ? t("sheet.creditPlayer")
                   : t("sheet.creditAuthor")}
-                {song.author_url !== undefined && isHttpUrl(song.author_url) ? (
-                  <a
-                    href={song.author_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline decoration-ink/30 underline-offset-2 transition hover:text-ink hover:decoration-ink"
-                  >
-                    {song.author} ↗
-                  </a>
-                ) : (
-                  song.author
-                )}
+                {author}
               </>
             )}
           </span>
         </div>
+        {typeof result === "string" && (
+          <p
+            role="alert"
+            className="mt-3 rounded-2xl bg-white/65 px-3.5 py-2.5 text-sm font-bold text-[#984320]"
+          >
+            {t(`music_tiles.${result}`)}
+          </p>
+        )}
         {song.notes !== undefined && (
           <p className="mt-2.5 rounded-2xl bg-white/55 px-3.5 py-2 text-xs font-semibold text-ink/65 ring-1 ring-white">
             {t("sheet.notes")}
@@ -280,7 +351,7 @@ export function SongDetail() {
           title={song.title}
           author={song.author}
           codes={song.blueprint_codes}
-          url={builtinSong || isCommunitySong ? `${SITE_URL}/song?id=${song.id}` : undefined}
+          url={sourceUrl}
         />
       ) : (
         <SongPlayer key={song.id} song={song} sheet={sheet} />

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'announcement/announcement.dart';
 import 'songs.dart';
 
 const site = 'https://bugu-tunes.yixiaojiu.top';
@@ -12,7 +13,8 @@ const apiOrigin = kDebugMode ? 'http://localhost:8787' : site;
 enum Feed {
   builtin('/api/v3/builtin-songs', Duration(minutes: 15)),
   community('/api/v3/songs', Duration(minutes: 15)),
-  version('/client/version.json', Duration(hours: 24));
+  version('/client/version.json', Duration(hours: 24)),
+  announcements('/announcements.json', Duration(minutes: 15));
 
   const Feed(this.path, this.ttl);
   final String path;
@@ -66,7 +68,7 @@ Future<void> saveJson(File file, Object value) async {
   await tmp.rename(file.path);
 }
 
-// 内置谱面、已发布投稿和版本清单各自按 ETag 更新，一处失败不覆盖其他数据。
+// 曲库、版本清单和公告各自按 ETag 更新，一处失败不覆盖其他数据。
 class Catalog {
   Catalog(
     this.dir, {
@@ -86,6 +88,9 @@ class Catalog {
   List<Song> builtIn = [], community = [];
   List<Map<String, dynamic>> imports = [];
   ClientRelease? release;
+  List<Announcement> announcements = [];
+  final readAnnouncements = <String>{};
+  File get _readFile => File('${dir.path}/read-announcements.json');
   int? seenVersion;
   File get _seen => File('${dir.path}/seen-version.json');
   File get panel => File('${dir.path}/panel.json');
@@ -97,6 +102,11 @@ class Catalog {
   bool get complete =>
       _cache.containsKey(Feed.builtin) && _cache.containsKey(Feed.community);
   Future<void> load() async {
+    if (await _readFile.exists()) {
+      readAnnouncements.addAll(
+        (jsonDecode(await _readFile.readAsString()) as List).cast<String>(),
+      );
+    }
     if (await _seen.exists()) {
       seenVersion = jsonDecode(await _seen.readAsString()) as int;
     }
@@ -123,7 +133,27 @@ class Catalog {
     return saveJson(_seen, code);
   }
 
-  void _apply(Feed feed, Map<String, dynamic> data) {
+  Future<void> _readWrite = Future.value();
+  Future<void> markAnnouncementRead(String id) {
+    if (readAnnouncements.add(id)) {
+      _readWrite = _readWrite.then(
+        (_) => saveJson(_readFile, readAnnouncements.toList()),
+      );
+    }
+    return _readWrite;
+  }
+
+  void _apply(Feed feed, Object payload) {
+    if (feed == Feed.announcements) {
+      announcements =
+          (payload as List)
+              .cast<Map<String, dynamic>>()
+              .map(Announcement.new)
+              .toList()
+            ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+      return;
+    }
+    final data = payload as Map<String, dynamic>;
     if (feed == Feed.version) {
       final platform = defaultTargetPlatform.name.toLowerCase();
       final entry = data[platform];
@@ -178,7 +208,9 @@ class Catalog {
     _attempt[feed] = DateTime.now();
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
-      final host = feed == Feed.version ? origin : api;
+      final host = feed == Feed.version || feed == Feed.announcements
+          ? origin
+          : api;
       final request = await client.getUrl(Uri.parse(host + feed.path));
       request.followRedirects = false;
       request.headers.set(
@@ -201,7 +233,7 @@ class Catalog {
             .transform(utf8.decoder)
             .join()
             .timeout(const Duration(seconds: 15));
-        final data = jsonDecode(text) as Map<String, dynamic>;
+        final data = jsonDecode(text) as Object;
         _apply(feed, data);
         next = {
           'path': feed.path,

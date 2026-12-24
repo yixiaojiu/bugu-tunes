@@ -100,6 +100,19 @@ void main() {
     await restored.request('POST', 'auth/login', {'username': 'B'});
     expect(await restored.mine(), ['B']);
   });
+  test('删除投稿使用独立接口，成功后下次进入重新获取个人列表', () async {
+    await api.request('POST', 'auth/login', {'username': 'A'});
+    await api.mine();
+    await api.request('DELETE', 'my/songs/abc/record');
+    await api.mine();
+    await api.mine();
+    expect(calls, [
+      'POST /api/v1/auth/login',
+      'GET /api/v3/my/songs',
+      'DELETE /api/v3/my/songs/abc/record',
+      'GET /api/v3/my/songs',
+    ]);
+  });
   test('服务端返回 401 后清除会话和个人缓存', () async {
     await api.request('POST', 'auth/login', {'username': 'C'});
     await api.mine();

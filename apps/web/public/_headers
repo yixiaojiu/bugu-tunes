@@ -1,3 +1,6 @@
+/announcements.json
+  Cache-Control: public, max-age=900, must-revalidate
+
 /client/version.json
   Cache-Control: public, max-age=300, must-revalidate
 

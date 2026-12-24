@@ -54,6 +54,13 @@ void main() {
         'expires': farFuture,
       }),
     );
+    await File('${dir.path}/announcements.json').writeAsString(
+      jsonEncode({
+        'path': '/announcements.json',
+        'data': [],
+        'expires': farFuture,
+      }),
+    );
     await File('${dir.path}/version.json').writeAsString(
       jsonEncode({
         'path': '/client/version.json',
@@ -151,6 +158,41 @@ void main() {
     }
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'Windows 首页按当前版本展示公告，点击可看详情',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      File('${dir.path}/announcements.json').writeAsStringSync(
+        jsonEncode({
+          'path': '/announcements.json',
+          'expires': DateTime.now()
+              .add(const Duration(days: 1))
+              .millisecondsSinceEpoch,
+          'data': [
+            for (final version in [6, 5])
+              {
+                'id': 'win-$version',
+                'type': 'update',
+                'priority': 'normal',
+                'title': '适用版本 $version',
+                'content': '功能介绍',
+                'publishedAt': '2020-01-0${version}T00:00:00Z',
+                'targets': [
+                  {'platform': 'windows', 'minVersionCode': version},
+                ],
+              },
+          ],
+        }),
+      );
+      await openDesktop(tester);
+      expect(find.text('适用版本 6'), findsNothing);
+      await tester.tap(find.text('适用版本 5'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('功能介绍', findRichText: true), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'Windows 设置可打开数据目录，首页无审核入口',

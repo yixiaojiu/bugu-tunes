@@ -1,0 +1,71 @@
+name: 收录友链
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  publish:
+    if: >-
+      github.event.label.name == '友链通过' &&
+      github.event.sender.login == github.repository_owner &&
+      github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 每条申请都从上一条合并后的 main 开始，避免同时追加到同一个数组。
+    concurrency:
+      group: friend-links
+      queue: max
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - name: 校验并追加友链
+        id: add
+        run: node scripts/add-friend-link.mjs
+      - name: 反馈表单错误
+        if: failure() && steps.add.outputs.error != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ steps.add.outputs.error }}
+        run: |
+          gh issue comment "$ISSUE" --body "友链暂未收录。$REASON 修改申请后，请留言提醒站长重新审核。"
+          gh issue edit "$ISSUE" --remove-label '友链通过'
+      - name: 获取当前仓库的应用令牌
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.FRIENDS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FRIENDS_APP_PRIVATE_KEY }}
+      - name: 创建 PR 并等待检查通过后合并
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          branch="friends/issue-$ISSUE"
+          title="feat(web): 收录友链 #$ISSUE"
+          git switch -c "$branch"
+          git add apps/web/src/app/friends/friends.json
+          git -c user.name='bugu-tunes-friends[bot]' -c user.email='bugu-tunes-friends[bot]@users.noreply.github.com' commit -m "$title"
+          gh auth setup-git
+          git push origin "$branch"
+          pr=$(gh pr create --base main --head "$branch" --title "$title" --body "Closes #$ISSUE")
+          echo "$pr"
+          gh pr merge "$pr" --auto --squash --match-head-commit "$(git rev-parse HEAD)"
+          while true; do
+            case "$(gh pr view "$pr" --json state --jq .state)" in
+              MERGED) break ;;
+              OPEN) sleep 10 ;;
+              *) exit 1 ;;
+            esac
+          done

@@ -45,16 +45,18 @@ function SiteFooter() {
       {t("site.fan")}
       <br />
       {t("site.rights")}
-      {path !== "/usage" && (
-        <div className="mt-2">
-          <Link
-            href="/usage"
-            className="font-bold text-ink/70 underline underline-offset-4 hover:text-ink"
-          >
+      <div className="mt-2 flex justify-center gap-4 font-bold text-ink/70">
+        {path !== "/usage" && (
+          <Link href="/usage" className="underline underline-offset-4 hover:text-ink">
             {t("usage.title")}
           </Link>
-        </div>
-      )}
+        )}
+        {path !== "/friends" && (
+          <Link href="/friends" className="underline underline-offset-4 hover:text-ink">
+            {t("friends.title")}
+          </Link>
+        )}
+      </div>
     </footer>
   );
 }

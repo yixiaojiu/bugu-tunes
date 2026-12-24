@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "@/components/dialog";
 import {
+  deleteMySongRecord,
   fetchMySongs,
   PUBLIC_CACHE_MINUTES,
   takedownMySong,
@@ -98,6 +99,9 @@ function getCreatorStatusBadge(
     return { label: t("mine.published"), className: "bg-[#dff5e8] text-[#1f7a4c]" };
   }
   if (item.latest_submission?.status === "rejected") {
+    if (item.latest_submission.review_note === "作者已撤回投稿") {
+      return { label: t("mine.withdrawn"), className: "bg-ink/10 text-ink/55" };
+    }
     return { label: t("mine.denied"), className: "bg-[#ffe7ef] text-[#c0446b]" };
   }
   return { label: t("mine.pending"), className: "bg-[#fff2cc] text-[#9b6b00]" };
@@ -130,7 +134,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
   const [pendingDelete, setPendingDelete] = useState<{
     songId: string;
     title: string;
-    isPublished: boolean;
+    action: "unpublish" | "withdraw" | "delete";
   } | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -164,10 +168,14 @@ function CreatorSongs({ user }: { user: AuthUser }) {
     setBusyId(pendingDelete.songId);
     setActionError(null);
     try {
-      const { unpublished } = await takedownMySong(pendingDelete.songId);
+      if (pendingDelete.action === "delete") {
+        await deleteMySongRecord(pendingDelete.songId);
+      } else {
+        const { unpublished } = await takedownMySong(pendingDelete.songId);
+        if (unpublished) removeSavedSong(pendingDelete.songId);
+      }
       deleteDialogRef.current?.close();
       setPendingDelete(null);
-      if (unpublished) removeSavedSong(pendingDelete.songId);
       await loadMine();
     } catch (error) {
       setActionError((error as Error).message);
@@ -231,6 +239,11 @@ function CreatorSongs({ user }: { user: AuthUser }) {
               const displayTitle =
                 item.latest_submission?.payload.title ?? item.song?.title ?? item.song_id;
               const isPublished = item.song !== null;
+              const action = isPublished
+                ? "unpublish"
+                : item.latest_submission?.status === "pending"
+                  ? "withdraw"
+                  : "delete";
               const reviewNote = item.latest_submission?.review_note ?? null;
 
               return (
@@ -278,7 +291,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                     <p className="mt-1 font-mono text-xs text-ink/45">ID: {item.song_id}</p>
                   )}
 
-                  {reviewNote !== null && (
+                  {reviewNote !== null && reviewNote !== "作者已撤回投稿" && (
                     <p className="mt-2 rounded-xl bg-cream/80 px-3 py-1.5 text-xs font-bold text-ink/70">
                       {t("mine.reviewNote")}
                       {reviewNote}
@@ -295,25 +308,22 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                         ✎ {isPublished ? t("mine.revise") : t("mine.edit")}
                       </Link>
                     )}
-                    {!item.deleted &&
-                      (isPublished || item.latest_submission?.status === "pending") && (
-                        <button
-                          type="button"
-                          disabled={busyId === item.song_id}
-                          onClick={() => {
-                            setActionError(null);
-                            setPendingDelete({
-                              songId: item.song_id,
-                              title: displayTitle,
-                              isPublished,
-                            });
-                            deleteDialogRef.current?.showModal();
-                          }}
-                          className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#c0446b] ring-1 ring-[#f2c4d4] transition hover:bg-[#ffe7ef] disabled:opacity-50"
-                        >
-                          {isPublished ? t("mine.unpublish") : t("mine.withdraw")}
-                        </button>
-                      )}
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => {
+                        setActionError(null);
+                        setPendingDelete({
+                          songId: item.song_id,
+                          title: displayTitle,
+                          action,
+                        });
+                        deleteDialogRef.current?.showModal();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-black text-[#c0446b] ring-1 ring-[#f2c4d4] transition hover:bg-[#ffe7ef] disabled:opacity-50"
+                    >
+                      {t(`mine.${action}`)}
+                    </button>
                   </div>
                 </div>
               );
@@ -342,13 +352,20 @@ function CreatorSongs({ user }: { user: AuthUser }) {
 
       <Dialog ref={deleteDialogRef}>
         <h3 className="text-lg font-black">
-          {pendingDelete?.isPublished ? t("mine.confirmUnpublish") : t("mine.confirmWithdraw")}
+          {pendingDelete?.action === "delete"
+            ? t("mine.confirmDelete")
+            : pendingDelete?.action === "unpublish"
+              ? t("mine.confirmUnpublish")
+              : t("mine.confirmWithdraw")}
         </h3>
         <p className="mt-2 text-sm font-semibold text-ink/65">
           「{pendingDelete?.title}」
-          {pendingDelete?.isPublished
-            ? t("mine.warning", { minutes: PUBLIC_CACHE_MINUTES })
-            : t("mine.cancelReview")}
+          <br />
+          {pendingDelete?.action === "delete"
+            ? t("mine.deleteWarning")
+            : pendingDelete?.action === "unpublish"
+              ? t("mine.warning", { minutes: PUBLIC_CACHE_MINUTES })
+              : t("mine.cancelReview")}
         </p>
         {actionError !== null && (
           <p role="alert" className="mt-2 text-sm font-bold text-[#c0446b]">
@@ -369,7 +386,9 @@ function CreatorSongs({ user }: { user: AuthUser }) {
             onClick={() => void handleConfirmDelete()}
             className="rounded-full bg-[#e0527b] px-5 py-2 text-xs font-black text-white shadow-[0_3px_0_#b83a5f] disabled:opacity-50"
           >
-            {busyId !== null ? t("common.busy") : t("mine.confirm")}
+            {busyId !== null
+              ? t("common.busy")
+              : pendingDelete && t(`mine.${pendingDelete.action}`)}
           </button>
         </div>
       </Dialog>

@@ -27,6 +27,7 @@ void main() {
         ),
         Feed.community => {'songs': []},
         Feed.version => {'android': null},
+        Feed.announcements => [],
       };
       File('${dir.path}/${feed.name}.json').writeAsStringSync(
         jsonEncode({
@@ -137,6 +138,62 @@ void main() {
     await tester.tap(find.text(label).last);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('首页仅提示一条重要公告，关闭后可在我的回看，过期活动不显示入口', (tester) async {
+    final notice = {
+      'id': 'event',
+      'title': '活动预告',
+      'content': '**活动详情**',
+      'type': 'event',
+      'priority': 'normal',
+      'publishedAt': '2020-01-01T00:00:00Z',
+      'action': {'label': '了解更多', 'url': 'https://example.org/'},
+    };
+    File('${dir.path}/announcements.json').writeAsStringSync(
+      jsonEncode({
+        'path': Feed.announcements.path,
+        'expires': DateTime.now()
+            .add(const Duration(hours: 1))
+            .millisecondsSinceEpoch,
+        'data': [
+          notice,
+          {
+            ...notice,
+            'id': 'maintenance',
+            'title': '维护安排',
+            'priority': 'important',
+            'publishedAt': '2019-01-01T00:00:00Z',
+          },
+          {
+            ...notice,
+            'id': 'old',
+            'title': '往期活动',
+            'priority': 'important',
+            'expiresAt': '2020-02-01T00:00:00Z',
+          },
+        ],
+      }),
+    );
+    await open(tester);
+    expect(find.text('维护安排'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭公告'));
+    await tester.pumpAndSettle();
+    expect(find.text('维护安排'), findsNothing);
+    expect(find.text('活动预告'), findsNothing);
+    await tap(tester, '我的');
+    await tester.tap(find.byTooltip('公告'));
+    await tester.pumpAndSettle();
+    expect(find.text('维护安排'), findsOneWidget);
+    await tap(tester, '活动预告');
+    expect(find.text('了解更多'), findsOneWidget);
+    await tap(tester, '了解更多');
+    expect(openedUrl, 'https://example.org/');
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    await tap(tester, '往期活动');
+    expect(find.text('了解更多'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   test('自动识别优先中文，其余按顺序匹配', () {
     expect(

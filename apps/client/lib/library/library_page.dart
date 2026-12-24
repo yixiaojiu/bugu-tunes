@@ -169,7 +169,7 @@ extension _Library on _RecorderPageState {
     final count = searching || expanded
         ? results.length
         : math.min(12, results.length);
-    final failed = catalog.errors.any((f) => f != Feed.version);
+    final failed = catalog.errors.contains(Feed.builtin) || catalog.errors.contains(Feed.community);
     final width = MediaQuery.sizeOf(context).width;
     final desktopGrid = isDesktopPlatform && width >= 740;
     final desktopNav = isDesktopPlatform && width >= 740;
@@ -260,6 +260,7 @@ extension _Library on _RecorderPageState {
                     ),
                     const SizedBox(height: 14),
                   ],
+                  if (announcementBanner case final item?) announcementBar(item),
                   Container(
                     decoration: BoxDecoration(
                       color: Colors.white,

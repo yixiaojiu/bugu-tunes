@@ -112,14 +112,24 @@ export const messages = {
     ja: "自分の投稿のみ編集できます。",
   },
   deleted: {
-    "zh-CN": "这份谱面已下架，如需重新发布请新建投稿",
-    en: "This score was unpublished. Create a new submission to publish it again.",
-    ja: "公開終了した楽譜です。もう一度公開するには新しく投稿してください。",
+    "zh-CN": "这份谱面已下架或删除，如需重新发布请新建投稿",
+    en: "This score was unpublished or deleted. Create a new submission to publish it again.",
+    ja: "公開終了または削除された楽譜です。もう一度公開するには新しく投稿してください。",
   },
   remove: {
     "zh-CN": "你只能下架自己投稿的谱面",
     en: "You can only unpublish your own scores.",
     ja: "公開を取り下げられるのは自分の投稿だけです。",
+  },
+  deleteRecord: {
+    "zh-CN": "你只能删除自己的投稿",
+    en: "You can only delete your own submissions.",
+    ja: "削除できるのは自分の投稿だけです。",
+  },
+  activeSubmission: {
+    "zh-CN": "请先下架已公开的谱面或撤回待审核的投稿，再删除。",
+    en: "Unpublish the score or withdraw the pending submission before deleting it.",
+    ja: "公開を停止するか、審査中の投稿を取り下げてから削除してください。",
   },
   changed: {
     "zh-CN": "投稿已修改、撤回或处理，请刷新列表后重新审核",

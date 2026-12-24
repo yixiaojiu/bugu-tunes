@@ -96,7 +96,6 @@ export function SongEditor() {
   const { t, i18n } = useTranslation();
   const language = i18n.language as Language;
   const searchParams = useSearchParams();
-  const tilesFrom = searchParams.get("tilesFrom");
   const editId = searchParams.get("id");
   const communityId = searchParams.get("communityId");
   const isCommunityEdit = communityId !== null;
@@ -232,11 +231,7 @@ export function SongEditor() {
       };
     }
 
-    if (tilesFrom !== null) {
-      const source = sessionStorage.getItem("bugu-tunes:tiles-from:" + tilesFrom);
-      if (source === null) setMissingReason("editor.deleted");
-      else applyLoadedSong({ ...JSON.parse(source), instrument: "music_tiles" }, "number");
-    } else if (editId !== null) {
+    if (editId !== null) {
       const existing = findImportedSong(editId);
       if (existing === undefined) {
         setMissingReason("editor.deleted");
@@ -245,7 +240,7 @@ export function SongEditor() {
       }
     }
     setLoadedEdit(true);
-  }, [apiEnabled, applyLoadedSong, communityId, tilesFrom, editId, editingUserId, communityItem]);
+  }, [apiEnabled, applyLoadedSong, communityId, editId, editingUserId, communityItem]);
 
   usePageTitle(
     (editId !== null || communityId !== null) && title.trim() !== ""

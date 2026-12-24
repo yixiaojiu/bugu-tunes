@@ -1,3 +1,4 @@
+export type { Announcement } from "./announcement";
 export * from "./community";
 export * from "./language";
 export * from "./midi";
