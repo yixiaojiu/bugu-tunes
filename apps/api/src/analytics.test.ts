@@ -99,7 +99,10 @@ describe("analytics piggyback & admin query", () => {
     );
     expect(winBuiltin.status).toBe(200);
     expect(winBuiltin.headers.get("x-cache")).toBe("MISS");
-    const winPayload = (await winBuiltin.json()) as { songs: Array<{ id: string }>; generated_at: string };
+    const winPayload = (await winBuiltin.json()) as {
+      songs: Array<{ id: string }>;
+      generated_at: string;
+    };
     expect(winPayload.songs.length).toBeGreaterThan(20);
     const builtinEtag = winBuiltin.headers.get("etag");
     expect(builtinEtag).toBeTruthy();
@@ -150,7 +153,6 @@ describe("analytics piggyback & admin query", () => {
             {
               day: "2026-12-19",
               platform: "android",
-              feed_version: "v2",
               client_version: "0.2.x",
               requests: "180",
               uv: "95",
@@ -158,7 +160,6 @@ describe("analytics piggyback & admin query", () => {
             {
               day: "2026-12-19",
               platform: "android",
-              feed_version: "v1",
               client_version: "0.1.x",
               requests: "40",
               uv: "20",
@@ -166,7 +167,6 @@ describe("analytics piggyback & admin query", () => {
             {
               day: "2026-12-19",
               platform: "windows",
-              feed_version: "builtin-v2",
               client_version: "0.2.0",
               requests: "64",
               uv: "32",
@@ -234,12 +234,10 @@ describe("analytics piggyback & admin query", () => {
         web_uv: 310,
         web_requests: 500,
         android_versions: [
-          { feed_version: "v2", client_version: "0.2.x", uv: 95, requests: 180 },
-          { feed_version: "v1", client_version: "0.1.x", uv: 20, requests: 40 },
+          { client_version: "0.2.x", uv: 95, requests: 180 },
+          { client_version: "0.1.x", uv: 20, requests: 40 },
         ],
-        windows_versions: [
-          { feed_version: "builtin-v2", client_version: "0.2.0", uv: 32, requests: 64 },
-        ],
+        windows_versions: [{ client_version: "0.2.0", uv: 32, requests: 64 }],
       },
       {
         day: "2026-12-18",
@@ -254,6 +252,16 @@ describe("analytics piggyback & admin query", () => {
       },
     ]);
     expect(sqlQueries.length).toBe(2);
+    for (const sql of sqlQueries) {
+      expect(sql).toContain("SUM(_sample_interval) AS requests");
+      expect(sql).toContain("COUNT(DISTINCT blob4) AS uv");
+      // 同一客户端会拉取内置和投稿曲库，不能按曲库拆分 UV 或对字符串求 MAX。
+      expect(sql).not.toContain("blob2");
+    }
+    expect(sqlQueries).toContainEqual(expect.stringMatching(/GROUP BY day, platform\s+ORDER BY/));
+    expect(sqlQueries).toContainEqual(
+      expect.stringContaining("GROUP BY day, platform, client_version"),
+    );
 
     // 首次写入前数据集不存在时，优雅返回空列表而非报错
     emptyDatasetMode = true;
