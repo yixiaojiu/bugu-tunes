@@ -1,47 +1,47 @@
 {
   "android": {
-    "versionCode": 5,
-    "versionName": "0.2.0",
-    "publishedAt": "2026-12-16T17:34:31.860Z",
-    "notes": "新增吉他乐器支持（内置吉他音源，曲库、写谱、试听与自动演奏均支持竖笛和吉他）；新增无障碍与悬浮球设置教程视频；优化悬浮面板交互与切歌体验。",
-    "size": 22884197,
-    "sha256": "a6c709d99642e0247bea532172c3a89ececba5dfe7709a5819cadb8eb62b5964",
+    "versionCode": 6,
+    "versionName": "0.3.0",
+    "publishedAt": "2026-12-24T18:09:51.820Z",
+    "notes": "新增音乐地砖支持与横屏摇杆试玩（悠乃沿路线试听、摆放图整图高清保存、多蓝图码编辑、竖笛转地砖预览与节奏校验）；新增公告中心、投稿删除与曲谱使用说明；优化音乐地砖多音轨混音音质。",
+    "size": 23978105,
+    "sha256": "f08de4231aaa76baaf8ea7065e6d798aeabc27517e32bee00f58c514c0fe8586",
     "sources": [
       {
         "name": "GitHub 中国加速",
-        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-android-v0.2.0/bugu-tunes-0.2.0-android-arm64.apk"
+        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.3.0/bugu-tunes-0.3.0-android-arm64.apk"
       },
       {
         "name": "GitHub",
-        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-android-v0.2.0/bugu-tunes-0.2.0-android-arm64.apk"
+        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.3.0/bugu-tunes-0.3.0-android-arm64.apk"
       },
       {
         "name": "百度网盘",
-        "url": "https://pan.baidu.com/s/1qufGVNFcl4SDlQc7KSQ_PA?pwd=pm8m",
-        "password": "pm8m"
+        "url": "https://pan.baidu.com/s/1jTa45QKXxvX4taVuQMXFkA?pwd=y338",
+        "password": "y338"
       }
     ]
   },
   "windows": {
-    "versionCode": 5,
-    "versionName": "0.2.0",
-    "publishedAt": "2026-12-19T17:42:35.846Z",
-    "notes": "Windows 桌面端绿色便携版首发：支持离线看谱、写谱试听、跟弹与节奏练习、游戏内竖笛/吉他自动演奏（F8 启停与一键管理员提权）、软件内一键自动更新，所有数据保存在同级 user_data 目录。",
-    "size": 14266024,
-    "sha256": "c0e22316fa0bc94edf514e382e961d0905d055a303ad3c8e86ab7997c42c015a",
+    "versionCode": 6,
+    "versionName": "0.3.0",
+    "publishedAt": "2026-12-24T18:09:51.883Z",
+    "notes": "新增音乐地砖支持与键盘试玩（WASD/方向键移动、Shift 冲刺、Space 慢走，悠乃沿路线试听、整图高清保存、多蓝图码编辑与竖笛转地砖预览）；新增公告中心、投稿删除、歌曲详情多格式导出（按键谱/MIDI/谱面图/JSON）与写谱页 UI 优化。",
+    "size": 14868896,
+    "sha256": "2494046f1eb32006653082c0619af7d755fc5138aac9c3ab7293d4c0bdfc2819",
     "sources": [
       {
         "name": "GitHub 中国加速",
-        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-windows-v0.2.0/bugu-tunes-0.2.0-windows-x64.zip"
+        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.3.0/bugu-tunes-0.3.0-windows-x64.zip"
       },
       {
         "name": "GitHub",
-        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-windows-v0.2.0/bugu-tunes-0.2.0-windows-x64.zip"
+        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.3.0/bugu-tunes-0.3.0-windows-x64.zip"
       },
       {
         "name": "百度网盘",
-        "url": "https://pan.baidu.com/s/1T1CsSTJf4N3nFdXykSFhPg?pwd=t695",
-        "password": "t695"
+        "url": "https://pan.baidu.com/s/13yMxhJLMfGrE6cnmqPuEtA?pwd=edai",
+        "password": "edai"
       }
     ]
   }
