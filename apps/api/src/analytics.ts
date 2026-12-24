@@ -1,6 +1,5 @@
 import type {
   AdminAnalyticsResponse,
-  AnalyticsFeedVersion,
   ClientPlatform,
   ClientVersionStat,
   DailyTrafficStat,
@@ -117,8 +116,7 @@ interface DailyPlatformRow {
 interface ClientVersionRow {
   day?: string;
   platform?: string;
-  feed_version?: string;
-  client_version?: string;
+  client_version: string;
   requests?: number | string;
   uv?: number | string;
 }
@@ -201,7 +199,6 @@ ORDER BY day DESC
 SELECT
   blob3 AS day,
   blob1 AS platform,
-  MAX(blob2) AS feed_version,
   blob5 AS client_version,
   SUM(_sample_interval) AS requests,
   COUNT(DISTINCT blob4) AS uv
@@ -258,25 +255,16 @@ ORDER BY day DESC, uv DESC
     }
   }
 
-  const normalizeFeedVersion = (raw?: string): AnalyticsFeedVersion =>
-    raw === "v1" || raw === "builtin-v2" || raw === "v3" || raw === "builtin-v3" ? raw : "v2";
-
   for (const row of versionResult.rows) {
     const day = row.day?.trim();
     if (!day) continue;
-    const platform = row.platform === "windows" ? "windows" : "android";
-    const feedVersion = normalizeFeedVersion(row.feed_version);
-    const clientVersion =
-      row.client_version?.trim() ||
-      (platform === "windows" ? "windows" : feedVersion === "v1" ? "0.1.x" : "0.2.x");
     const versionStat: ClientVersionStat = {
-      feed_version: feedVersion,
-      client_version: clientVersion,
+      client_version: row.client_version,
       uv: toCount(row.uv),
       requests: toCount(row.requests),
     };
     const target = ensureDay(day);
-    if (platform === "windows") {
+    if (row.platform === "windows") {
       target.windows_versions.push(versionStat);
     } else {
       target.android_versions.push(versionStat);

@@ -127,10 +127,7 @@ export interface AdminBatchApproveResponse {
 
 export type ClientPlatform = "android" | "windows" | "web";
 
-export type AnalyticsFeedVersion = "v1" | "v2" | "builtin-v2" | "v3" | "builtin-v3";
-
 export interface ClientVersionStat {
-  feed_version: AnalyticsFeedVersion;
   client_version: string;
   uv: number;
   requests: number;
