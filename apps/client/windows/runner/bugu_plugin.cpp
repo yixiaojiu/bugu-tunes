@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <map>
 #include <thread>
 
 #include "turnstile_dialog.h"
@@ -119,6 +120,83 @@ bool IsValidSongId(const std::string& s) {
   return true;
 }
 
+std::wstring SanitizeFileName(const std::string& utf8,
+                              const std::wstring& default_stem,
+                              const std::wstring& ext) {
+  std::wstring wide = Utf16FromUtf8(utf8);
+  std::wstring cleaned;
+  cleaned.reserve(wide.size());
+  for (wchar_t c : wide) {
+    if (c < 0x20 || c == L'\\' || c == L'/' || c == L':' || c == L'*' ||
+        c == L'?' || c == L'"' || c == L'<' || c == L'>' || c == L'|') {
+      cleaned.push_back(L' ');
+    } else {
+      cleaned.push_back(c);
+    }
+  }
+  while (!cleaned.empty() && (cleaned.front() == L' ' || cleaned.front() == L'.')) {
+    cleaned.erase(cleaned.begin());
+  }
+  while (!cleaned.empty() && (cleaned.back() == L' ' || cleaned.back() == L'.')) {
+    cleaned.pop_back();
+  }
+  if (cleaned.empty()) {
+    cleaned = default_stem;
+  }
+  const std::wstring suffix = L"." + ext;
+  const bool has_ext =
+      cleaned.size() >= suffix.size() &&
+      _wcsicmp(cleaned.c_str() + (cleaned.size() - suffix.size()),
+               suffix.c_str()) == 0;
+  if (!has_ext) {
+    cleaned += suffix;
+  }
+  if (cleaned.size() >= MAX_PATH - 1) {
+    cleaned.resize(MAX_PATH - 1 - suffix.size());
+    cleaned += suffix;
+  }
+  return cleaned;
+}
+
+// Shows a native Save File dialog and writes bytes.
+// Returns 1 if saved, 0 if cancelled, -1 on write error.
+int SaveBytesWithDialog(HWND hwnd,
+                        const std::vector<uint8_t>& bytes,
+                        const std::string& filename_utf8,
+                        const std::string& ext_utf8) {
+  std::wstring ext = L"png";
+  const wchar_t* filter = L"PNG (*.png)\0*.png\0";
+  if (ext_utf8 == "mid") {
+    ext = L"mid";
+    filter = L"MIDI (*.mid)\0*.mid\0";
+  } else if (ext_utf8 == "json") {
+    ext = L"json";
+    filter = L"JSON (*.json)\0*.json\0";
+  }
+
+  wchar_t file[MAX_PATH]{};
+  const std::wstring safe_name =
+      SanitizeFileName(filename_utf8, L"bugu-tunes", ext);
+  wcsncpy_s(file, safe_name.c_str(), _TRUNCATE);
+
+  OPENFILENAMEW dialog{};
+  dialog.lStructSize = sizeof(dialog);
+  dialog.hwndOwner = hwnd;
+  dialog.lpstrFile = file;
+  dialog.nMaxFile = MAX_PATH;
+  dialog.lpstrFilter = filter;
+  dialog.lpstrDefExt = ext.c_str();
+  dialog.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+  if (!::GetSaveFileNameW(&dialog)) {
+    return 0;
+  }
+  std::ofstream out(std::filesystem::path(file), std::ios::binary);
+  out.write(reinterpret_cast<const char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+  out.close();
+  return out ? 1 : -1;
+}
+
 }  // namespace
 
 std::optional<std::string> ParseDeepLinkSongId(
@@ -179,7 +257,7 @@ BuguPlugin::BuguPlugin(HWND hwnd,
       });
 
   if (hwnd_) {
-    ::SetTimer(hwnd_, kAudioTimerId, 24, nullptr);
+    ::SetTimer(hwnd_, kAudioTimerId, 16, nullptr);
     ::SetTimer(hwnd_, kArmTimerId, 100, nullptr);
   }
 }
@@ -496,14 +574,16 @@ void BuguPlugin::HandleMethodCall(
         MapLookup(*args, "loop") ? AsBool(*MapLookup(*args, "loop")) : false;
     const int offset =
         MapLookup(*args, "offset") ? AsInt(*MapLookup(*args, "offset")) : 0;
-    const auto instrument = AsString(*MapLookup(*args, "instrument"));
+    const auto* inst_val = MapLookup(*args, "instrument");
+    const std::string instrument = inst_val ? AsString(*inst_val) : "recorder";
 
-    if (!audio_->IsLoaded()) {
+    if (instrument != "music_tiles" && !audio_->IsLoaded()) {
       const std::wstring base =
           ExecutableDir() + L"\\data\\flutter_assets\\assets\\";
       audio_->LoadAssets(base + L"recorder.wav", base + L"guitar.wav");
     }
-    const bool hold_tiles = AsBool(*MapLookup(*args, "holdTiles"));
+    const auto* hold_val = MapLookup(*args, "holdTiles");
+    const bool hold_tiles = hold_val ? AsBool(*hold_val) : false;
     if (audio_->Play(notes, duration, loop, offset, instrument, hold_tiles)) {
       last_audio_playing_ = true;
       result->Success();
@@ -522,8 +602,54 @@ void BuguPlugin::HandleMethodCall(
     return;
   }
 
+  if (method == "tapTiles") {
+    if (auto_player_ && auto_player_->IsPlaying()) {
+      result->Error("busy", "Playback in progress");
+      return;
+    }
+    const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+    if (!args || !audio_) {
+      result->Error("args", "Invalid tapTiles arguments");
+      return;
+    }
+    std::vector<int> keys;
+    if (const auto* keys_val = MapLookup(*args, "keys")) {
+      if (const auto* list = std::get_if<flutter::EncodableList>(keys_val)) {
+        for (const auto& item : *list) {
+          keys.push_back(AsInt(item));
+        }
+      }
+    }
+    const int duration =
+        MapLookup(*args, "duration") ? AsInt(*MapLookup(*args, "duration")) : 0;
+    audio_->TapTiles(keys, duration);
+    result->Success();
+    return;
+  }
+
+  if (method == "stepOnTiles") {
+    if (!auto_player_ || !auto_player_->IsPlaying()) {
+      std::map<int, int> pressed;
+      if (call.arguments()) {
+        if (const auto* map =
+                std::get_if<flutter::EncodableMap>(call.arguments())) {
+          for (const auto& [k, v] : *map) {
+            pressed[AsInt(k)] = AsInt(v);
+          }
+        }
+      }
+      if (audio_) {
+        audio_->StepOnTiles(pressed);
+      }
+    }
+    result->Success();
+    return;
+  }
+
   if (method == "releaseTiles") {
-    audio_->ReleaseTiles();
+    if (audio_) {
+      audio_->ReleaseTiles();
+    }
     result->Success();
     return;
   }
@@ -553,30 +679,39 @@ void BuguPlugin::HandleMethodCall(
     return;
   }
 
-  if (method == "saveLayout") {
-    const auto& bytes = std::get<std::vector<uint8_t>>(*call.arguments());
-    wchar_t file[MAX_PATH] = L"bugu-tiles.png";
-    OPENFILENAMEW dialog{};
-    dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = hwnd_;
-    dialog.lpstrFile = file;
-    dialog.nMaxFile = MAX_PATH;
-    dialog.lpstrFilter = L"PNG\0*.png\0";
-    dialog.lpstrDefExt = L"png";
-    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
-    if (!GetSaveFileNameW(&dialog)) {
-      result->Success(flutter::EncodableValue(false));
+  if (method == "saveLayout" || method == "saveFile") {
+    std::vector<uint8_t> bytes;
+    std::string filename = "bugu-tiles.png";
+    std::string ext = "png";
+    if (call.arguments()) {
+      if (const auto* raw =
+              std::get_if<std::vector<uint8_t>>(call.arguments())) {
+        bytes = *raw;
+      } else if (const auto* args =
+                     std::get_if<flutter::EncodableMap>(call.arguments())) {
+        if (const auto* b_val = MapLookup(*args, "bytes")) {
+          if (const auto* vec = std::get_if<std::vector<uint8_t>>(b_val)) {
+            bytes = *vec;
+          }
+        }
+        if (const auto* f_val = MapLookup(*args, "filename")) {
+          filename = AsString(*f_val, filename);
+        }
+        if (const auto* e_val = MapLookup(*args, "ext")) {
+          ext = AsString(*e_val, ext);
+        }
+      }
+    }
+    if (bytes.empty()) {
+      result->Error("args", "Missing file bytes");
       return;
     }
-    std::ofstream out(std::filesystem::path(file), std::ios::binary);
-    out.write(reinterpret_cast<const char*>(bytes.data()),
-              static_cast<std::streamsize>(bytes.size()));
-    out.close();
-    if (!out) {
-      result->Error("save", "Failed to write PNG");
+    const int saved = SaveBytesWithDialog(hwnd_, bytes, filename, ext);
+    if (saved < 0) {
+      result->Error("save", "Failed to write file");
       return;
     }
-    result->Success(flutter::EncodableValue(true));
+    result->Success(flutter::EncodableValue(saved > 0));
     return;
   }
 

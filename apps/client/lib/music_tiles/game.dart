@@ -49,6 +49,21 @@ class _TileGame extends StatefulWidget {
 class _TileGameState extends State<_TileGame>
     with SingleTickerProviderStateMixin {
   static const radius = 56.0;
+  static final _handledKeys = <LogicalKeyboardKey>{
+    LogicalKeyboardKey.keyW,
+    LogicalKeyboardKey.keyA,
+    LogicalKeyboardKey.keyS,
+    LogicalKeyboardKey.keyD,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+  };
   late final Ticker ticker;
   late final AppLifecycleListener lifecycle;
   late Offset foot;
@@ -56,8 +71,84 @@ class _TileGameState extends State<_TileGame>
   double distance = 0;
   Duration last = Duration.zero;
   int? stick, dash;
+  final pressedKeys = <LogicalKeyboardKey>{};
   Map<int, int> hits = {};
   Offset get spawn => widget.board.pointAt(0) + const Offset(0, 3);
+
+  bool get _keySprint =>
+      pressedKeys.contains(LogicalKeyboardKey.shiftLeft) ||
+      pressedKeys.contains(LogicalKeyboardKey.shiftRight);
+
+  bool get _keyWalk =>
+      pressedKeys.contains(LogicalKeyboardKey.space) ||
+      pressedKeys.contains(LogicalKeyboardKey.controlLeft) ||
+      pressedKeys.contains(LogicalKeyboardKey.controlRight);
+
+  Offset get _keyAxis {
+    var dx = 0.0, dy = 0.0;
+    if (pressedKeys.contains(LogicalKeyboardKey.keyA) ||
+        pressedKeys.contains(LogicalKeyboardKey.arrowLeft)) {
+      dx -= 1;
+    }
+    if (pressedKeys.contains(LogicalKeyboardKey.keyD) ||
+        pressedKeys.contains(LogicalKeyboardKey.arrowRight)) {
+      dx += 1;
+    }
+    if (pressedKeys.contains(LogicalKeyboardKey.keyW) ||
+        pressedKeys.contains(LogicalKeyboardKey.arrowUp)) {
+      dy -= 1;
+    }
+    if (pressedKeys.contains(LogicalKeyboardKey.keyS) ||
+        pressedKeys.contains(LogicalKeyboardKey.arrowDown)) {
+      dy += 1;
+    }
+    if (dx == 0 && dy == 0) return Offset.zero;
+    final dir = Offset(dx, dy);
+    final mag = _keyWalk && !_keySprint ? 0.45 : 1.0;
+    return (dir / dir.distance) * mag;
+  }
+
+  Offset get _activeAxis => stick != null ? axis : _keyAxis;
+  bool get _isSprinting => dash != null || _keySprint;
+
+  void _syncTicker() {
+    if (_activeAxis.distance < .14) {
+      ticker.stop();
+      distance = 0;
+    } else if (!ticker.isActive) {
+      last = Duration.zero;
+      ticker.start();
+    }
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (event is KeyDownEvent) {
+      if (key == LogicalKeyboardKey.escape) {
+        Navigator.maybePop(context);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyR) {
+        reset();
+        return KeyEventResult.handled;
+      }
+      if (!_handledKeys.contains(key)) return KeyEventResult.ignored;
+      pressedKeys.add(key);
+      _syncTicker();
+      setState(() {});
+      return KeyEventResult.handled;
+    }
+    if (event is KeyUpEvent) {
+      if (!_handledKeys.contains(key)) return KeyEventResult.ignored;
+      pressedKeys.remove(key);
+      _syncTicker();
+      setState(() {});
+      return KeyEventResult.handled;
+    }
+    return _handledKeys.contains(key)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
 
   @override
   void initState() {
@@ -82,6 +173,7 @@ class _TileGameState extends State<_TileGame>
     setState(() {
       hits = {};
       stick = dash = null;
+      pressedKeys.clear();
       axis = Offset.zero;
       distance = 0;
       foot = spawn;
@@ -91,7 +183,7 @@ class _TileGameState extends State<_TileGame>
   void tick(Duration now) {
     final ms = math.min(64.0, (now - last).inMicroseconds / 1000);
     last = now;
-    final delta = tileVelocity(axis, dash != null) * ms;
+    final delta = tileVelocity(_activeAxis, _isSprinting) * ms;
     final board = widget.board;
     final next = Offset(
       (foot.dx + delta.dx).clamp(-1.0, board.cols + 1.0),
@@ -113,30 +205,24 @@ class _TileGameState extends State<_TileGame>
     if (stick != event.pointer) return;
     final raw = (event.localPosition - const Offset(radius, radius)) / radius;
     setState(() => axis = raw / math.max(1, raw.distance));
-    if (axis.distance < .14) {
-      ticker.stop();
-      distance = 0;
-    } else if (!ticker.isActive) {
-      last = Duration.zero;
-      ticker.start();
-    }
+    _syncTicker();
   }
 
   void lift(PointerEvent event) {
     if (event.pointer == dash) setState(() => dash = null);
     if (event.pointer != stick) return;
-    ticker.stop();
     setState(() {
       stick = null;
       axis = Offset.zero;
-      distance = 0;
     });
+    _syncTicker();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = widget.home.t;
     final board = widget.board;
+    final activeAxis = _activeAxis;
     final control = IconButton.styleFrom(
       backgroundColor: Colors.white.withValues(alpha: .88),
       foregroundColor: ink,
@@ -145,7 +231,11 @@ class _TileGameState extends State<_TileGame>
       elevation: 2,
       shadowColor: const Color(0x3362496c),
     );
-    return Scaffold(
+    return Focus(
+      autofocus: true,
+      includeSemantics: false,
+      onKeyEvent: _handleKey,
+      child: Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
           builder: (_, box) {
@@ -181,7 +271,7 @@ class _TileGameState extends State<_TileGame>
                     feet: hits.keys.toSet(),
                   ),
                 ),
-                _yuno(center, 44 * scale, distance, tilt: axis.dx * .12),
+                _yuno(center, 44 * scale, distance, tilt: activeAxis.dx * .12),
                 Positioned(
                   top: 12,
                   left: 12,
@@ -234,95 +324,138 @@ class _TileGameState extends State<_TileGame>
                     ],
                   ),
                 ),
-                Positioned(
-                  bottom: 24,
-                  left: size.width * .06,
-                  child: Semantics(
-                    label: t('移动摇杆', 'Joystick', 'スティック'),
-                    child: Listener(
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: (e) {
-                        stick ??= e.pointer;
-                        steer(e);
-                      },
-                      onPointerMove: steer,
-                      onPointerUp: lift,
-                      onPointerCancel: lift,
+                if (isDesktopPlatform)
+                  Positioned(
+                    bottom: 18,
+                    left: 16,
+                    right: 16,
+                    child: Center(
                       child: Container(
-                        alignment: Alignment.center,
-                        height: radius * 2,
-                        width: radius * 2,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: ink.withValues(alpha: .1),
-                          border: Border.all(color: Colors.white, width: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
                         ),
-                        child: Transform.translate(
-                          offset: axis * 34,
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: cream,
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x4d62496c),
-                                  blurRadius: 9,
-                                  offset: Offset(0, 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .88),
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x1f62496c),
+                              blurRadius: 8,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          t(
+                            'WASD / 方向键移动 · Shift 冲刺 · Space 慢走 · R 重来 · Esc 退出',
+                            'WASD / Arrows move · Shift sprint · Space walk · R restart · Esc exit',
+                            'WASD / 矢印で移動 · Shift ダッシュ · Space 歩く · R リセット · Esc 終了',
+                          ),
+                          style: const TextStyle(
+                            color: softInk,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else ...[
+                  Positioned(
+                    bottom: 24,
+                    left: size.width * .06,
+                    child: Semantics(
+                      label: t('移动摇杆', 'Joystick', 'スティック'),
+                      child: Listener(
+                        behavior: HitTestBehavior.opaque,
+                        onPointerDown: (e) {
+                          stick ??= e.pointer;
+                          steer(e);
+                        },
+                        onPointerMove: steer,
+                        onPointerUp: lift,
+                        onPointerCancel: lift,
+                        child: Container(
+                          alignment: Alignment.center,
+                          height: radius * 2,
+                          width: radius * 2,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: ink.withValues(alpha: .1),
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: Transform.translate(
+                            offset: axis * 34,
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: cream,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 3,
                                 ),
-                              ],
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x4d62496c),
+                                    blurRadius: 9,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                Positioned(
-                  bottom: 36,
-                  right: size.width * .06,
-                  child: Semantics(
-                    label: t('冲刺', 'Sprint', 'ダッシュ'),
-                    child: Listener(
-                      onPointerDown: (e) => setState(() => dash ??= e.pointer),
-                      onPointerUp: lift,
-                      onPointerCancel: lift,
-                      child: Transform.scale(
-                        scale: dash == null ? 1 : .95,
-                        child: Container(
-                          width: 80,
-                          height: 80,
-                          decoration: BoxDecoration(
-                            color: dash == null
-                                ? const Color(0xd9ffffff)
-                                : peach,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 3),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x3062496c),
-                                blurRadius: 10,
-                                offset: Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            Icons.keyboard_double_arrow_right_rounded,
-                            size: 42,
-                            color: dash == null ? ink : Colors.white,
+                  Positioned(
+                    bottom: 36,
+                    right: size.width * .06,
+                    child: Semantics(
+                      label: t('冲刺', 'Sprint', 'ダッシュ'),
+                      child: Listener(
+                        onPointerDown: (e) => setState(() => dash ??= e.pointer),
+                        onPointerUp: lift,
+                        onPointerCancel: lift,
+                        child: Transform.scale(
+                          scale: dash == null ? 1 : .95,
+                          child: Container(
+                            width: 80,
+                            height: 80,
+                            decoration: BoxDecoration(
+                              color: dash == null
+                                  ? const Color(0xd9ffffff)
+                                  : peach,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 3),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x3062496c),
+                                  blurRadius: 10,
+                                  offset: Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              Icons.keyboard_double_arrow_right_rounded,
+                              size: 42,
+                              color: dash == null ? ink : Colors.white,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
             );
           },
         ),
       ),
+    ),
     );
   }
 }

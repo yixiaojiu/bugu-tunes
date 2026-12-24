@@ -14,20 +14,33 @@ constexpr size_t kFluteLoopStart = 9600;
 constexpr size_t kFluteLoopEnd = 37440;
 constexpr size_t kFluteLoopSpan = kFluteLoopEnd - kFluteLoopStart;
 constexpr size_t kBlockFrames = 480;
+constexpr size_t kLiveBlockFrames = 240;
 constexpr size_t kBufferCount = 4;
 constexpr double kPi = 3.14159265358979323846;
 
 double TileSample(int key, int elapsed, int remaining) {
   constexpr double freq[] = {261.625, 293.665, 329.63, 349.23, 391.995,
                              440.0, 493.885, 523.25};
+  const int safe_key = std::clamp(key, 0, 7);
   const double t = static_cast<double>(elapsed) / kSampleRate;
   const double bend = std::min(t, 0.018);
-  const double phase = 2 * kPi * freq[key] * (t - 0.025 * bend * (1 - bend / 0.036));
+  const double phase =
+      2 * kPi * freq[safe_key] * (t - 0.025 * bend * (1 - bend / 0.036));
   const double wave = std::sin(phase) + 0.21 * std::sin(2 * phase) +
                       0.025 * std::sin(3 * phase);
   const double gain = std::min(1.0, t / 0.004) *
-                      (0.14 + 0.12 * std::exp(-std::max(0.0, t - 0.004) / 0.016));
+                      (0.25 + 0.12 * std::exp(-std::max(0.0, t - 0.004) / 0.016));
   return wave * gain * std::exp(std::min(0, remaining) / 576.0);
+}
+
+// Mixes overlapping tiles first and soft-limits peaks above 80% full scale.
+int16_t TilePcm(double mixed) {
+  const double peak = std::abs(mixed);
+  const double sample =
+      peak <= 0.8
+          ? mixed
+          : std::copysign(0.8 + 0.18 * std::tanh((peak - 0.8) / 0.18), mixed);
+  return static_cast<int16_t>(std::lround(sample * 32767.0));
 }
 
 // Builds a 100 ms 24 kHz mono PCM WAV buffer matching Web playClick().
@@ -140,6 +153,7 @@ void RecorderAudio::PlayClick(bool accent) {
 void RecorderAudio::Stop() {
   generation_.fetch_add(1);
   playing_.store(false);
+  live_mode_.store(false);
   completed_pending_.store(false);
   {
     std::lock_guard<std::mutex> lock(wave_mutex_);
@@ -153,6 +167,10 @@ void RecorderAudio::Stop() {
   if (worker_.joinable()) {
     worker_.join();
   }
+  {
+    std::lock_guard<std::mutex> lock(live_mu_);
+    tile_queue_.clear();
+  }
 }
 
 bool RecorderAudio::Play(const std::vector<PreviewNote>& notes,
@@ -161,7 +179,8 @@ bool RecorderAudio::Play(const std::vector<PreviewNote>& notes,
                          int offset_ms,
                          const std::string& instrument,
                          bool hold_tiles) {
-  if (!loaded_ || duration_ms <= 0 || !wave_event_) {
+  if ((!loaded_ && instrument != "music_tiles") || duration_ms <= 0 ||
+      !wave_event_) {
     return false;
   }
   Stop();
@@ -178,6 +197,211 @@ bool RecorderAudio::Play(const std::vector<PreviewNote>& notes,
   worker_ = std::thread(&RecorderAudio::WorkerLoop, this, gen, notes,
                         duration_ms, loop, instrument, hold_tiles);
   return true;
+}
+
+void RecorderAudio::StepOnTiles(const std::map<int, int>& pressed) {
+  EnqueueTileEvent({pressed, false, 0});
+}
+
+void RecorderAudio::TapTiles(const std::vector<int>& keys, int duration_ms) {
+  std::map<int, int> mapped;
+  for (size_t i = 0; i < keys.size(); ++i) {
+    mapped[static_cast<int>(i)] = keys[i];
+  }
+  EnqueueTileEvent({std::move(mapped), true, std::max(0, duration_ms)});
+}
+
+void RecorderAudio::ReleaseTiles() {
+  tiles_released_.store(true);
+  StepOnTiles({});
+}
+
+void RecorderAudio::EnqueueTileEvent(TileEvent event) {
+  if (!wave_event_) return;
+  {
+    std::lock_guard<std::mutex> lock(live_mu_);
+    if (live_mode_.load()) {
+      tile_queue_.push_back(std::move(event));
+      ::SetEvent(wave_event_);
+      return;
+    }
+  }
+  if (event.keys.empty()) return;
+  Stop();
+  {
+    std::lock_guard<std::mutex> lock(live_mu_);
+    tile_queue_.push_back(std::move(event));
+    live_mode_.store(true);
+  }
+  const uint64_t gen = generation_.fetch_add(1) + 1;
+  completed_pending_.store(false);
+  playing_.store(false);
+  ::ResetEvent(wave_event_);
+  worker_ = std::thread(&RecorderAudio::LiveTileLoop, this, gen);
+}
+
+void RecorderAudio::LiveTileLoop(uint64_t generation) {
+  WAVEFORMATEX format{};
+  format.wFormatTag = WAVE_FORMAT_PCM;
+  format.nChannels = 1;
+  format.nSamplesPerSec = kSampleRate;
+  format.wBitsPerSample = 16;
+  format.nBlockAlign = 2;
+  format.nAvgBytesPerSec = kSampleRate * 2;
+
+  HWAVEOUT out = nullptr;
+  if (::waveOutOpen(&out, WAVE_MAPPER, &format,
+                    reinterpret_cast<DWORD_PTR>(wave_event_), 0,
+                    CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+    std::lock_guard<std::mutex> lock(live_mu_);
+    tile_queue_.clear();
+    live_mode_.store(false);
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(wave_mutex_);
+    wave_out_ = out;
+  }
+
+  struct Voice {
+    int key = 0;
+    int start = 0;
+    int end = INT_MAX;
+  };
+  std::map<int, Voice> voices;
+  int time = 0;
+
+  std::vector<int16_t> buffers[kBufferCount];
+  WAVEHDR headers[kBufferCount]{};
+  for (size_t b = 0; b < kBufferCount; ++b) {
+    buffers[b].resize(kLiveBlockFrames, 0);
+    headers[b].lpData = reinterpret_cast<LPSTR>(buffers[b].data());
+    headers[b].dwBufferLength =
+        static_cast<DWORD>(kLiveBlockFrames * sizeof(int16_t));
+    headers[b].dwFlags = WHDR_DONE;
+  }
+
+  int silent_blocks = 0;
+  bool stopping = false;
+
+  auto fill_block = [&](int16_t* dst, size_t count) -> bool {
+    TileEvent change;
+    bool has_change = false;
+    {
+      std::lock_guard<std::mutex> lock(live_mu_);
+      if (!tile_queue_.empty()) {
+        change = std::move(tile_queue_.front());
+        tile_queue_.pop_front();
+        has_change = true;
+      } else if (voices.empty()) {
+        ++silent_blocks;
+        if (silent_blocks > 6) {
+          live_mode_.store(false);
+          return false;
+        }
+        std::fill(dst, dst + count, static_cast<int16_t>(0));
+        return true;
+      }
+    }
+    if (has_change) {
+      for (auto& [id, voice] : voices) {
+        if (change.keys.find(id) == change.keys.end() && voice.end == INT_MAX) {
+          voice.end = std::max(time, voice.start + 1440);
+        }
+      }
+      for (const auto& [id, key] : change.keys) {
+        const int safe_key = std::clamp(key, 0, 7);
+        auto it = voices.find(id);
+        if (change.tap || it == voices.end() || it->second.end != INT_MAX) {
+          const int end = change.duration_ms == 0
+                              ? INT_MAX
+                              : time + change.duration_ms * 24;
+          voices[id] = {safe_key, time, end};
+        }
+      }
+    }
+    if (voices.empty()) {
+      std::fill(dst, dst + count, static_cast<int16_t>(0));
+      return true;
+    }
+    silent_blocks = 0;
+    double mix[kLiveBlockFrames]{};
+    for (auto it = voices.begin(); it != voices.end();) {
+      const Voice& v = it->second;
+      if (v.end != INT_MAX && time - v.end >= 2400) {
+        it = voices.erase(it);
+        continue;
+      }
+      for (size_t i = 0; i < count; ++i) {
+        const int sample_time = time + static_cast<int>(i);
+        const int remaining =
+            v.end == INT_MAX ? 1 : (v.end - sample_time);
+        mix[i] += TileSample(v.key, sample_time - v.start, remaining);
+      }
+      ++it;
+    }
+    for (size_t i = 0; i < count; ++i) {
+      dst[i] = TilePcm(mix[i]);
+    }
+    time += static_cast<int>(count);
+    return true;
+  };
+
+  while (generation_.load() == generation) {
+    bool queued_any = false;
+    bool active_buffers = false;
+    for (size_t b = 0; b < kBufferCount; ++b) {
+      if (generation_.load() != generation) break;
+      if (headers[b].dwFlags & WHDR_DONE) {
+        if (headers[b].dwFlags & WHDR_PREPARED) {
+          ::waveOutUnprepareHeader(out, &headers[b], sizeof(WAVEHDR));
+        }
+        if (!stopping) {
+          if (fill_block(buffers[b].data(), kLiveBlockFrames)) {
+            headers[b].dwFlags = 0;
+            headers[b].dwBufferLength =
+                static_cast<DWORD>(kLiveBlockFrames * sizeof(int16_t));
+            if (::waveOutPrepareHeader(out, &headers[b], sizeof(WAVEHDR)) ==
+                MMSYSERR_NOERROR) {
+              if (::waveOutWrite(out, &headers[b], sizeof(WAVEHDR)) ==
+                  MMSYSERR_NOERROR) {
+                queued_any = true;
+                active_buffers = true;
+              }
+            }
+          } else {
+            stopping = true;
+          }
+        }
+      } else {
+        active_buffers = true;
+      }
+    }
+    if (stopping && !active_buffers) {
+      break;
+    }
+    if (!queued_any) {
+      ::WaitForSingleObject(wave_event_, 15);
+    }
+  }
+
+  ::waveOutReset(out);
+  for (size_t b = 0; b < kBufferCount; ++b) {
+    if (headers[b].dwFlags & WHDR_PREPARED) {
+      ::waveOutUnprepareHeader(out, &headers[b], sizeof(WAVEHDR));
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(wave_mutex_);
+    wave_out_ = nullptr;
+  }
+  ::waveOutClose(out);
+
+  if (generation_.load() == generation) {
+    std::lock_guard<std::mutex> lock(live_mu_);
+    tile_queue_.clear();
+    live_mode_.store(false);
+  }
 }
 
 int RecorderAudio::CurrentPositionMs(bool* just_finished) {
@@ -291,7 +515,7 @@ void RecorderAudio::WorkerLoop(uint64_t generation,
           const int end = hold_tiles ? total_frames - 2400 : n.end_ms * 24;
           mixed += TileSample(n.key, time - n.start_ms * 24, end - time);
         }
-        dst[i] = static_cast<int16_t>(std::clamp(mixed, -1.0, 1.0) * 32767);
+        dst[i] = TilePcm(mixed);
         continue;
       }
       while (note_index < notes.size() &&

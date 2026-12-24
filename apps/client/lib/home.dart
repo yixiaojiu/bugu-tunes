@@ -148,111 +148,215 @@ extension _Home on _RecorderPageState {
   }
 
   /// 与网站顶部导航风格一致的桌面端头部栏（不含管理员入口）。
-  Widget _desktopHeader(List<String> titles, List<IconData> icons) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1080),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
-        child: Row(
-          children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () => change(() => section = 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Transform.rotate(
-                    angle: -.08,
-                    child: Container(
-                      padding: const EdgeInsets.all(2.5),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(15),
-                        color: Colors.white,
-                        boxShadow: const [
-                          BoxShadow(color: keyShadow, offset: Offset(0, 3)),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.asset(
-                          'assets/yuno.webp',
-                          width: 38,
-                          height: 38,
-                          excludeFromSemantics: true,
+  Widget _desktopHeader(List<String> titles, List<IconData> icons) {
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 920;
+    final tight = width < 820;
+    final iconDensity = compact ? VisualDensity.compact : null;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1080),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
+          child: Row(
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => change(() => section = 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Transform.rotate(
+                      angle: -.08,
+                      child: Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(15),
+                          color: Colors.white,
+                          boxShadow: const [
+                            BoxShadow(color: keyShadow, offset: Offset(0, 3)),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.asset(
+                            'assets/yuno.webp',
+                            width: 38,
+                            height: 38,
+                            excludeFromSemantics: true,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    appName(context),
-                    style: const TextStyle(
-                      fontSize: 23,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -.4,
+                    const SizedBox(width: 10),
+                    Text(
+                      appName(context),
+                      style: const TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -.4,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.star_rounded, color: sunny, size: 18),
-                ],
-              ),
-            ),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: ShapeDecoration(
-                color: const Color(0xa6ffffff),
-                shape: const StadiumBorder(
-                  side: BorderSide(color: Colors.white),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.star_rounded, color: sunny, size: 18),
+                  ],
                 ),
-                shadows: const [
-                  BoxShadow(color: Color(0x14694465), offset: Offset(0, 3)),
-                ],
               ),
-              child: Row(
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: ShapeDecoration(
+                  color: const Color(0xa6ffffff),
+                  shape: const StadiumBorder(
+                    side: BorderSide(color: Colors.white),
+                  ),
+                  shadows: const [
+                    BoxShadow(color: Color(0x14694465), offset: Offset(0, 3)),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < titles.length; i++)
+                      Semantics(
+                        selected: section == i,
+                        button: true,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(24),
+                          onTap: () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            change(() => section = i);
+                            if (i == 1 && isWindowsPlatform) {
+                              unawaited(winAction('winStatus'));
+                            }
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compact ? 10 : 14,
+                              vertical: 7,
+                            ),
+                            decoration: ShapeDecoration(
+                              color: section == i ? ink : Colors.transparent,
+                              shape: const StadiumBorder(),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Badge(
+                                  isLabelVisible:
+                                      i == 3 &&
+                                      (unreadUpdate ||
+                                          unreadAnnouncements.isNotEmpty),
+                                  child: Icon(
+                                    icons[i],
+                                    size: 17,
+                                    color: section == i ? Colors.white : ink,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  titles[i],
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    color: section == i ? Colors.white : ink,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (var i = 0; i < titles.length; i++)
-                    Semantics(
-                      selected: section == i,
-                      button: true,
+                  if (updateAvailable) ...[
+                    Tooltip(
+                      message:
+                          '${t('发现新版本', 'Update available', '新バージョン')} v${catalog.release!.version}',
+                      child: Material(
+                        color: const Color(0xfffff0c8),
+                        shape: const StadiumBorder(
+                          side: BorderSide(color: Colors.white),
+                        ),
+                        child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: showRelease,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: tight ? 8 : 11,
+                              vertical: 7,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.system_update_rounded,
+                                  size: 16,
+                                  color: peachDeep,
+                                ),
+                                if (!tight) ...[
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'v${catalog.release!.version}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                      color: peachDeep,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  if (compact)
+                    IconButton(
+                      visualDensity: iconDensity,
+                      tooltip: t('弹奏指南', 'Guide', 'ガイド'),
+                      onPressed: instrumentGuide,
+                      icon: const Icon(
+                        Icons.menu_book_rounded,
+                        size: 20,
+                        color: orange,
+                      ),
+                    )
+                  else ...[
+                    Material(
+                      color: const Color(0xbfffffff),
+                      shape: const StadiumBorder(
+                        side: BorderSide(color: Colors.white),
+                      ),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(24),
-                        onTap: () {
-                          FocusManager.instance.primaryFocus?.unfocus();
-                          change(() => section = i);
-                          if (i == 1 && isWindowsPlatform) {
-                            unawaited(winAction('winStatus'));
-                          }
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 140),
+                        customBorder: const StadiumBorder(),
+                        onTap: instrumentGuide,
+                        child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
+                            horizontal: 12,
                             vertical: 7,
                           ),
-                          decoration: ShapeDecoration(
-                            color: section == i ? ink : Colors.transparent,
-                            shape: const StadiumBorder(),
-                          ),
                           child: Row(
-                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Badge(
-                                isLabelVisible: i == 3 && (unreadUpdate || unreadAnnouncements.isNotEmpty),
-                                child: Icon(
-                                  icons[i],
-                                  size: 17,
-                                  color: section == i ? Colors.white : ink,
-                                ),
+                              const Icon(
+                                Icons.menu_book_rounded,
+                                size: 16,
+                                color: orange,
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 5),
                               Text(
-                                titles[i],
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w900,
-                                  color: section == i ? Colors.white : ink,
+                                t('弹奏指南', 'Guide', 'ガイド'),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
                             ],
@@ -260,110 +364,49 @@ extension _Home on _RecorderPageState {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 6),
+                  ],
+                  IconButton(
+                    visualDensity: iconDensity,
+                    tooltip: t('公告', 'Announcements', 'お知らせ'),
+                    onPressed: showAnnouncements,
+                    icon: Badge(
+                      isLabelVisible: unreadAnnouncements.isNotEmpty,
+                      child: const Icon(
+                        Icons.notifications_none_rounded,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: iconDensity,
+                    tooltip: t('刷新曲库', 'Refresh songs', '曲一覧を更新'),
+                    onPressed: syncing ? null : () => sync(manual: true),
+                    icon: syncing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded, size: 20),
+                  ),
+                  IconButton(
+                    visualDensity: iconDensity,
+                    tooltip: t('设置', 'Settings', '設定'),
+                    onPressed: settings,
+                    icon: Badge(
+                      isLabelVisible: unreadUpdate,
+                      child: const Icon(Icons.settings_outlined, size: 20),
+                    ),
+                  ),
                 ],
               ),
-            ),
-            const Spacer(),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (updateAvailable) ...[
-                  Material(
-                    color: const Color(0xfffff0c8),
-                    shape: const StadiumBorder(
-                      side: BorderSide(color: Colors.white),
-                    ),
-                    child: InkWell(
-                      customBorder: const StadiumBorder(),
-                      onTap: showRelease,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 7,
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.system_update_rounded,
-                              size: 16,
-                              color: peachDeep,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              'v${catalog.release!.version}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w900,
-                                color: peachDeep,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                Material(
-                  color: const Color(0xbfffffff),
-                  shape: const StadiumBorder(
-                    side: BorderSide(color: Colors.white),
-                  ),
-                  child: InkWell(
-                    customBorder: const StadiumBorder(),
-                    onTap: instrumentGuide,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.menu_book_rounded,
-                            size: 16,
-                            color: orange,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            t('弹奏指南', 'Guide', 'ガイド'),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: t('刷新曲库', 'Refresh songs', '曲一覧を更新'),
-                  onPressed: syncing ? null : () => sync(manual: true),
-                  icon: syncing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded, size: 20),
-                ),
-                IconButton(
-                  tooltip: t('设置', 'Settings', '設定'),
-                  onPressed: settings,
-                  icon: Badge(
-                    isLabelVisible: unreadUpdate,
-                    child: const Icon(Icons.settings_outlined, size: 20),
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   /// 与网站 SongCard 一致的马卡龙配色卡片（用于桌面端多列曲库网格）。
   Widget songCard(

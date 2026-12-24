@@ -16,6 +16,7 @@ import 'announcement/announcement.dart';
 import 'catalog.dart';
 import 'songs.dart';
 import 'music_tiles/plan.dart';
+import 'sheet/song_export.dart';
 import 'windows_updater.dart';
 
 part 'ui.dart';

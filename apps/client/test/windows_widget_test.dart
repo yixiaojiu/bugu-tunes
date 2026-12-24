@@ -77,8 +77,8 @@ void main() {
               return {
                 'dir': dir.path,
                 'localDir': dir.path,
-                'version': '0.2.0',
-                'code': 5,
+                'version': '0.3.0',
+                'code': 6,
                 'link': null,
               };
             case 'readSession':
@@ -90,7 +90,12 @@ void main() {
             case 'silence':
             case 'awake':
             case 'share':
+            case 'tapTiles':
+            case 'stepOnTiles':
+            case 'releaseTiles':
               return null;
+            case 'saveFile':
+            case 'saveLayout':
             case 'openUrl':
             case 'openDataDir':
               return true;
@@ -126,9 +131,11 @@ void main() {
   tearDown(() async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(controls, null);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await Future<void>.delayed(const Duration(milliseconds: 80));
     if (await dir.exists()) {
-      await dir.delete(recursive: true);
+      try {
+        await dir.delete(recursive: true);
+      } catch (_) {}
     }
   });
 
@@ -170,7 +177,7 @@ void main() {
               .add(const Duration(days: 1))
               .millisecondsSinceEpoch,
           'data': [
-            for (final version in [6, 5])
+            for (final version in [7, 6])
               {
                 'id': 'win-$version',
                 'type': 'update',
@@ -186,8 +193,8 @@ void main() {
         }),
       );
       await openDesktop(tester);
-      expect(find.text('适用版本 6'), findsNothing);
-      await tester.tap(find.text('适用版本 5'));
+      expect(find.text('适用版本 7'), findsNothing);
+      await tester.tap(find.text('适用版本 6'));
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsOneWidget);
       expect(find.text('功能介绍', findRichText: true), findsOneWidget);
@@ -380,4 +387,67 @@ void main() {
     expect(reopened.bar, 2);
     expect(reopened.repeat, isTrue);
   });
+
+  testWidgets(
+    'Windows 顶部公告按钮、详情导出菜单、竖笛转地砖预览与设置使用说明',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await openDesktop(tester);
+
+      // 桌面顶部栏包含公告入口
+      expect(find.byTooltip('公告'), findsOneWidget);
+
+      // 设置页包含「曲谱使用说明」，不包含「友链」
+      await tester.tap(find.byTooltip('设置'));
+      await tester.pumpAndSettle();
+      expect(find.text('曲谱使用说明'), findsOneWidget);
+      expect(find.text('友链'), findsNothing);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      // 歌曲详情页包含导出菜单与「转成音乐地砖」，移除旧「转成地砖草稿」
+      await tester.tap(find.text('小星星').first);
+      for (var i = 0; i < 40 && find.byTooltip('导出').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('导出'), findsOneWidget);
+      await tester.tap(find.byTooltip('导出'));
+      await tester.pumpAndSettle();
+      expect(find.text('复制按键谱'), findsOneWidget);
+      expect(find.text('导出 MIDI'), findsOneWidget);
+      expect(find.text('导出谱面图片'), findsOneWidget);
+      expect(find.text('复制 JSON'), findsOneWidget);
+      expect(find.text('下载 JSON'), findsOneWidget);
+
+      // 关闭导出菜单并检查「更多」菜单
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('转成音乐地砖'), findsOneWidget);
+      expect(find.text('转成地砖草稿'), findsNothing);
+
+      // 回归测试：转成音乐地砖预览并进入「试玩」，确认正常渲染不卡死、可移动并 Esc 返回。
+      await tester.tap(find.text('转成音乐地砖'));
+      await tester.pumpAndSettle();
+      expect(find.text('试玩'), findsOneWidget);
+      await tester.tap(find.text('试玩'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.textContaining('WASD'), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('试玩'), findsOneWidget);
+    },
+  );
 }
