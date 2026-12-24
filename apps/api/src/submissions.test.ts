@@ -227,6 +227,10 @@ describe("投稿、审核与并发事务", () => {
       regOther.cookie,
     );
     expect(otherDel.status).toBe(403);
+    const record = `/api/v3/my/songs/${songId}/record`;
+    const remove = { method: "DELETE" };
+    expect((await jsonRequest(app, env, record, remove)).status).toBe(401);
+    expect((await jsonRequest(app, env, record, remove, creatorCookie)).status).toBe(409);
 
     // 6. 原作者提交修订（旧版保活，重复修改原地覆盖 pending 草稿）-> 管理员过审覆盖
     const rev1 = await jsonRequest<SubmitSongResponse>(
@@ -290,6 +294,24 @@ describe("投稿、审核与并发事务", () => {
     const nowV2 = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(nowV2.data.songs[0].title).toBe("测试曲目 v2.1");
 
+    // 修订被拒不影响已上架的版本，不能直接删除整份投稿。
+    const declined = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      `/api/v3/my/songs/${songId}`,
+      { method: "PUT", body: JSON.stringify({ song: SAMPLE_SONG }) },
+      creatorCookie,
+    );
+    const rejection = await jsonRequest(
+      app,
+      env,
+      `/api/v1/admin/submissions/${declined.data.submission.id}/review`,
+      { method: "POST", body: JSON.stringify({ decision: "reject", review_note: "请再修订" }) },
+      adminCookie,
+    );
+    expect(rejection.status).toBe(200);
+    expect((await jsonRequest(app, env, record, remove, creatorCookie)).status).toBe(409);
+
     const revision = await jsonRequest<SubmitSongResponse>(
       app,
       env,
@@ -349,12 +371,90 @@ describe("投稿、审核与并发事务", () => {
       relogin.cookie,
     );
     expect(editDeleted.status).toBe(409);
+    expect((await jsonRequest(app, env, record, remove, regOther.cookie)).status).toBe(403);
+    // 第二条删除语句失败时，前面的审核记录删除也必须回滚。
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_song_delete BEFORE DELETE ON community_songs
+       BEGIN SELECT RAISE(ABORT, '模拟删除失败'); END`,
+    ).run();
+    const repo = new CommunityRepository(env.DB);
+    await expect(
+      repo.removeCreatorSong({ songId, ownerUserId: relogin.data.user.id }),
+    ).rejects.toThrow("模拟删除失败");
+    expect(await repo.listSubmissionsForAdmin("all")).toHaveLength(4);
+    await env.DB.prepare("DROP TRIGGER fail_song_delete").run();
+    expect((await jsonRequest(app, env, record, remove, relogin.cookie)).status).toBe(200);
+    expect(
+      await env.DB.prepare("SELECT id FROM community_songs WHERE id = ?").bind(songId).first(),
+    ).toBeNull();
+    for (const version of ["v1", "v3"]) {
+      const mine = await jsonRequest<CreatorSongsResponse>(
+        app,
+        env,
+        `/api/${version}/my/songs`,
+        {},
+        relogin.cookie,
+      );
+      expect(mine.data.items).toEqual([]);
+    }
+    const history = await jsonRequest<AdminSubmissionsResponse>(
+      app,
+      env,
+      "/api/v1/admin/submissions?status=all",
+      {},
+      adminCookie,
+    );
+    expect(history.data.submissions).toEqual([]);
     await env.DB.prepare("UPDATE users SET role = 'user' WHERE id = ?")
       .bind(regAdmin.data.user.id)
       .run();
     expect((await jsonRequest(app, env, "/api/v1/admin/submissions", {}, adminCookie)).status).toBe(
       403,
     );
+  });
+
+  it("撤回和未通过的投稿可删除，重新送审后禁止删除，删除后旧链接不能再改稿", async () => {
+    const { app, env } = setup();
+    const { cookie } = await jsonRequest(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ username: "投稿玩家", password: "password123" }),
+    });
+    const url = "/api/v3/my/songs";
+    const body = JSON.stringify({ song: SAMPLE_SONG });
+    const repo = new CommunityRepository(env.DB);
+    for (const action of ["withdraw", "reject"]) {
+      const created = await jsonRequest<SubmitSongResponse>(
+        app,
+        env,
+        url,
+        { method: "POST", body },
+        cookie,
+      );
+      const { id, song_id } = created.data.submission;
+      const path = `${url}/${song_id}`;
+      const remove = () => jsonRequest(app, env, `${path}/record`, { method: "DELETE" }, cookie);
+      const edit = () => jsonRequest(app, env, path, { method: "PUT", body }, cookie);
+      if (action === "reject") {
+        await repo.reviewSubmission({
+          submissionId: id,
+          decision: "reject",
+          reviewNote: "改稿",
+          now: new Date().toISOString(),
+        });
+      } else {
+        expect((await remove()).status).toBe(409);
+        await jsonRequest(app, env, path, { method: "DELETE" }, cookie);
+        expect((await edit()).status).toBe(200);
+        expect((await remove()).status).toBe(409);
+        await jsonRequest(app, env, path, { method: "DELETE" }, cookie);
+      }
+      expect((await remove()).status).toBe(200);
+      expect((await remove()).status).toBe(404);
+      expect((await edit()).status).toBe(404);
+      const mine = await jsonRequest<CreatorSongsResponse>(app, env, url, {}, cookie);
+      expect(mine.data.items).toEqual([]);
+    }
+    expect(await repo.listSubmissionsForAdmin("all")).toEqual([]);
   });
 
   it("普通账号最多同时保留 10 条待审核投稿，原地修改草稿不重复计数", async () => {

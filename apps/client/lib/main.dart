@@ -5,11 +5,13 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'announcement/announcement.dart';
 import 'catalog.dart';
 import 'songs.dart';
 import 'music_tiles/plan.dart';
@@ -20,6 +22,7 @@ part 'music_tiles/tiles.dart';
 part 'windows_store.dart';
 part 'settings.dart';
 part 'home.dart';
+part 'announcement/announcement_ui.dart';
 part 'library/library_page.dart';
 part 'library/guide_page.dart';
 part 'performance/performance_page.dart';
@@ -234,6 +237,10 @@ class _RecorderPageState extends State<RecorderPage>
   final search = TextEditingController();
   final scroll = ScrollController();
   late Catalog catalog;
+  Timer? announcementTimer;
+  List<Announcement> announcementHistory = [];
+  List<Announcement> unreadAnnouncements = [];
+  final hiddenBanners = <String>{};
   WindowsPlayerStore? winStore;
   Map<String, dynamic> winStatus = {};
   bool winAlwaysOnTop = false;
@@ -311,6 +318,7 @@ class _RecorderPageState extends State<RecorderPage>
 
   @override
   void dispose() {
+    announcementTimer?.cancel();
     changes.dispose();
     search.dispose();
     scroll.dispose();
@@ -416,6 +424,8 @@ class _RecorderPageState extends State<RecorderPage>
       if (mounted) setState(() {});
     }, clientVersion: version);
     await Future.wait([catalog.load(), api.restore()]);
+    if (!mounted) return;
+    refreshAnnouncements();
     unawaited(audio.prepare());
     if (isWindowsPlatform) await winAction('winStatus');
     await action('status');
@@ -493,6 +503,11 @@ class _RecorderPageState extends State<RecorderPage>
       unawaited(
         catalog.update(Feed.version).then((_) {
           if (mounted) refreshVersion();
+        }),
+      );
+      unawaited(
+        catalog.update(Feed.announcements).then((_) {
+          if (mounted) refreshAnnouncements();
         }),
       );
       await checks;

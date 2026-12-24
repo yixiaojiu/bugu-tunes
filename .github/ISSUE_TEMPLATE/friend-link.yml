@@ -1,0 +1,44 @@
+name: 申请友链
+description: 在布谷小调的友情链接页介绍你的网站
+title: "[友链申请] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        只需填写网站名称和地址。申请内容会公开，审核通过后将自动收录到[友情链接](https://bugu-tunes.yixiaojiu.top/friends)。
+  - type: input
+    id: name
+    attributes:
+      label: 网站名称
+      description: 最多 30 个字。
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: 网站地址
+      placeholder: https://example.com
+    validations:
+      required: true
+  - type: input
+    id: logo
+    attributes:
+      label: 网站图标
+      description: 填写可直接访问的 HTTPS 图片地址。留空时显示站名首字。
+      placeholder: https://example.com/logo.png
+  - type: input
+    id: description
+    attributes:
+      label: 网站简介
+      description: 一句话介绍你的网站，最多 50 个字。
+  - type: input
+    id: author
+    attributes:
+      label: 站长昵称
+      description: 最多 30 个字。
+  - type: input
+    id: tags
+    attributes:
+      label: 网站标签
+      description: 最多 3 个，逗号分隔，每个最多 10 个字。
+      placeholder: 音乐，工具

@@ -6,6 +6,7 @@ export const TILE_SAMPLE = "(15) [1234] 5 [71'] | 6 5 (31') - | 4 6 5 2 | [(35)(
 
 // 根据直线通过连续地砖的录屏估算，单位为毫秒/基础格（半块砖）。
 export const stepTime = { walk: 346, run: 104, sprint: 72 };
+export const DEFAULT_TILE_SPAN = 12;
 export type Movement = "auto" | keyof typeof stepTime;
 export function tileIndex(note: SheetNote) {
   return note.degree - 1 + note.octave * 7;
@@ -180,4 +181,38 @@ export function layoutTiles(plan: ReturnType<typeof planTiles>, span: number | n
     });
   }
   return { path, spots, cols: x + 4, rows: high - low + 4 };
+}
+
+/** 竖笛试转只接受原速单音路线。原生地砖的调速和投稿规则保持独立。 */
+export function planRecorderTiles(sheet: ParsedSheet, bpm: number) {
+  const limit = tileBpmLimit(sheet);
+  if (limit && bpm > limit.bpm) return "tooDense";
+
+  const plan = planTiles(sheet, bpm, "auto");
+  // 只看落点会漏掉一早一晚的相邻音。另算间隔偏差，避免快段变成忽快忽慢。
+  const beatMs = 60000 / bpm;
+  let totalError = 0;
+  for (const [i, note] of sheet.notes.entries()) {
+    const step = plan.notes[i].start;
+    if (Math.abs(step * plan.ms - note.start * beatMs) > 40) return "timing";
+    if (i === 0) continue;
+    const interval = (note.start - sheet.notes[i - 1].start) * beatMs;
+    const placed = (step - plan.notes[i - 1].start) * plan.ms;
+    const error = Math.abs(placed - interval) / interval;
+    if (error > 0.35) return "timing";
+    totalError += error;
+  }
+  if (totalError > (sheet.notes.length - 1) * 0.12) return "timing";
+
+  const board = layoutTiles(plan, DEFAULT_TILE_SPAN);
+  const occupied = new Set<number>();
+  for (const { x, y } of board.spots) {
+    const cell = y * board.cols + x;
+    occupied.add(cell);
+    occupied.add(cell + 1);
+    occupied.add(cell + board.cols);
+    occupied.add(cell + board.cols + 1);
+  }
+  if (occupied.size !== sheet.notes.length * 4) return "overlap";
+  return plan;
 }

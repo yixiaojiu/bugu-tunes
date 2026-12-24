@@ -67,6 +67,14 @@ extension _Profile on _RecorderPageState {
       children: [
         heading(t('我的', 'My library', 'マイページ'), [
           IconButton(
+            tooltip: t('公告', 'Announcements', 'お知らせ'),
+            onPressed: showAnnouncements,
+            icon: Badge(
+              isLabelVisible: unreadAnnouncements.isNotEmpty,
+              child: const Icon(Icons.notifications_none_rounded),
+            ),
+          ),
+          IconButton(
             tooltip: t('设置', 'Settings', '設定'),
             onPressed: settings,
             icon: Badge(

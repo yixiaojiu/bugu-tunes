@@ -109,7 +109,7 @@ extension _Home on _RecorderPageState {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Badge(
-                                      isLabelVisible: i == 3 && unreadUpdate,
+                                      isLabelVisible: i == 3 && (unreadUpdate || unreadAnnouncements.isNotEmpty),
                                       child: Icon(
                                         icons[i],
                                         size: 26,
@@ -239,7 +239,7 @@ extension _Home on _RecorderPageState {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Badge(
-                                isLabelVisible: i == 3 && unreadUpdate,
+                                isLabelVisible: i == 3 && (unreadUpdate || unreadAnnouncements.isNotEmpty),
                                 child: Icon(
                                   icons[i],
                                   size: 17,

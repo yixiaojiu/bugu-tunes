@@ -29,13 +29,23 @@ class _SubmissionsState extends State<_Submissions> {
     }
   }
 
-  Future<void> remove(String id, String label, String title) async {
+  Future<void> remove(
+    String id,
+    String label,
+    String title, {
+    required bool deleteRecord,
+  }) async {
     final t = h.t;
+    final warning = t(
+      '这份投稿及其所有修订和审核记录将被永久删除，无法恢复。',
+      'This submission, all revisions and review history will be permanently deleted. You can’t undo this.',
+      'この投稿とすべての修正履歴・審査記録が削除されます。元に戻せません。',
+    );
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(label),
-        content: Text(title),
+        content: Text(deleteRecord ? '$title\n\n$warning' : title),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -51,7 +61,10 @@ class _SubmissionsState extends State<_Submissions> {
     if (yes != true || !mounted) return;
     setState(() => busy = true);
     try {
-      final result = await h.api.request('DELETE', 'my/songs/$id');
+      final result = await h.api.request(
+        'DELETE',
+        deleteRecord ? 'my/songs/$id/record' : 'my/songs/$id',
+      );
       if (result['unpublished'] == true) {
         await h.catalog.setPublished(id, null);
         await h.publish();
@@ -98,7 +111,10 @@ class _SubmissionsState extends State<_Submissions> {
               ? t('修订未通过', 'Revision declined', '修正却下')
               : t('未通过', 'Declined', '却下')
         : t('已上架', 'Published', '公開中');
-    final label = live
+    final deleteRecord = !live && !pending && (deleted || rejected);
+    final label = deleteRecord
+        ? t('删除投稿', 'Delete submission', '投稿を削除')
+        : live
         ? t('下架', 'Unpublish', '公開停止')
         : t('撤回', 'Withdraw', '取り下げ');
     return Padding(
@@ -118,9 +134,9 @@ class _SubmissionsState extends State<_Submissions> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(last['review_note'] ?? ''),
           ),
-        if (!deleted)
-          Wrap(
-            children: [
+        Wrap(
+          children: [
+            if (!deleted)
               TextButton(
                 onPressed: busy
                     ? null
@@ -133,13 +149,15 @@ class _SubmissionsState extends State<_Submissions> {
                       },
                 child: Text(t('修订谱面', 'Revise', '修正')),
               ),
-              if (pending || live)
-                TextButton(
-                  onPressed: busy ? null : () => remove(id, label, title),
-                  child: Text(label),
-                ),
-            ],
-          ),
+            if (pending || live || deleteRecord)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => remove(id, label, title, deleteRecord: deleteRecord),
+                child: Text(label),
+              ),
+          ],
+        ),
       ]),
     );
   }

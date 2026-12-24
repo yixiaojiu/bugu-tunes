@@ -1,30 +1,26 @@
 import { sanitizeExportFilename, triggerBlobDownload } from "@/features/sheet/sheet-export";
 import { type Board, drawBoard, gutter } from "./tile-art";
 
-export function layoutPages(board: Board) {
-  // 相邻图片重复四小格，跨页双砖也能在一张图上看全。
-  return (
-    (1 + Math.ceil(Math.max(0, board.cols - 36) / 32)) *
-    (1 + Math.ceil(Math.max(0, board.rows - 48) / 44))
-  );
-}
-
 export function saveLayout(
   board: Board,
-  page: number,
   title: string,
   details: string,
   materials: string,
   source: string,
 ) {
-  const across = 1 + Math.ceil(Math.max(0, board.cols - 36) / 32);
-  const x = Math.min((page % across) * 32, Math.max(0, board.cols - 36));
-  const y = Math.max(0, board.rows - 48 - Math.floor(page / across) * 44);
-  const cols = Math.min(36, board.cols),
-    rows = Math.min(48, board.rows);
-  const size = 80;
-  const w = Math.max(1100, cols * 40 + 2 * gutter),
-    h = rows * 40 + 2 * gutter;
+  // 每块砖优先用 80px。长路线按整图比例分配画布，只缩放地砖区，保留标题和署名。
+  const maxPixels = 16_000_000;
+  const maxEdge = 16_384;
+  const ratio = (board.cols * 40 + 2 * gutter) / (board.rows * 40 + 2 * gutter + 256);
+  const maxWidth = Math.max(1100, Math.min(maxEdge, Math.floor(Math.sqrt(maxPixels * ratio))));
+  const maxHeight = Math.min(maxEdge, Math.floor(maxPixels / maxWidth));
+  const cell = Math.min(
+    40,
+    (maxWidth - 2 * gutter) / board.cols,
+    (maxHeight - 256 - 2 * gutter) / board.rows,
+  );
+  const w = Math.max(1100, Math.ceil(board.cols * cell) + 2 * gutter);
+  const h = Math.ceil(board.rows * cell) + 2 * gutter;
   const paper = document.createElement("canvas");
   paper.width = w;
   paper.height = h + 256;
@@ -44,9 +40,9 @@ export function saveLayout(
   c.beginPath();
   c.rect(0, 0, w, h);
   c.clip();
-  drawBoard(c, board, size, x * 40 - (w - cols * 40 - 2 * gutter) / 2, y * 40, w, h, null);
+  drawBoard(c, board, cell * 2, -(w - board.cols * cell - 2 * gutter) / 2, 0, w, h, null);
   c.restore();
   paper.toBlob((blob) => {
-    if (blob) triggerBlobDownload(blob, sanitizeExportFilename(title + "-" + (page + 1), "png"));
+    if (blob) triggerBlobDownload(blob, sanitizeExportFilename(title, "png"));
   });
 }

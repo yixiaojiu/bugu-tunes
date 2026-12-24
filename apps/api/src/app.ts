@@ -561,6 +561,20 @@ export function createApp(options: AppOptions = {}) {
     return c.json({ deleted: true, song_id: songId, unpublished: result.unpublished });
   });
 
+  app.delete("/api/v3/my/songs/:id/record", async (c) => {
+    const auth = await requireAuth(c);
+    if ("response" in auth) return auth.response;
+
+    const result = await new CommunityRepository(c.env.DB).removeCreatorSong({
+      songId: c.req.param("id"),
+      ownerUserId: auth.user.id,
+    });
+    if (!result.ok) {
+      return c.json({ error: result.error[requestLanguage(c)] }, result.status);
+    }
+    return c.json({ deleted: true });
+  });
+
   // --- 管理员审核与应急下架（需登录且 role=admin） ---
 
   app.get("/api/v1/admin/submissions", async (c) => {

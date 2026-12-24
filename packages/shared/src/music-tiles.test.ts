@@ -3,10 +3,40 @@ import {
   layoutTiles,
   parseSheet,
   parseSongJson,
+  planRecorderTiles,
   planTiles,
   TILE_SAMPLE,
   tilePosition,
 } from "./index";
+
+it("竖笛试转保留原速、音高与休止间隔，延音不重复铺砖", () => {
+  const sheet = parseSheet("A [SD] - 0 | 1", "recorder");
+  const plan = planRecorderTiles(sheet, 144);
+  if (typeof plan === "string") throw new Error(plan);
+  expect(plan.bpm).toBeCloseTo(144);
+  expect([...plan.cells]).toEqual([
+    [0, [0]],
+    [4, [1]],
+    [6, [2]],
+    [16, [0]],
+  ]);
+  expect(sheet.notes.map((note) => note.start)).toEqual([0, 1, 1.5, 4]);
+});
+
+it("仅在原速能摆放时试转，按音符间距判定而非固定 BPM 上限", () => {
+  expect(planRecorderTiles(parseSheet("[1234]"), 278)).toBe("tooDense");
+  expect(planRecorderTiles(parseSheet("1 2 3 4"), 278)).toMatchObject({ mode: "sprint" });
+  expect(planRecorderTiles(parseSheet("0 1 -"), 120)).toMatchObject({
+    counts: [1, 0, 0, 0, 0, 0, 0, 0],
+  });
+});
+
+it("试转拒绝单次明显抢拍以及多次累积的节奏偏差", () => {
+  // 等分四个音，162 BPM 下落格后部分间隔从约 93ms 变成 144ms。
+  expect(planRecorderTiles(parseSheet("[1234]"), 162)).toBe("timing");
+  // 每个间隔的偏差都小于 35%，但整体平均偏差超过 12%。
+  expect(planRecorderTiles(parseSheet("[12] [34] [56] [71]"), 180)).toBe("timing");
+});
 
 it("分拍按音符计数，高音独立延长，休止和延长不多铺砖", () => {
   const sheet = parseSheet("0 [71'] - | 1", "music_tiles");

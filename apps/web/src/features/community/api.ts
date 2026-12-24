@@ -399,6 +399,18 @@ export async function takedownMySong(songId: string) {
   return result;
 }
 
+export async function deleteMySongRecord(songId: string) {
+  await requestJson(`/api/v3/my/songs/${encodeURIComponent(songId)}/record`, {
+    method: "DELETE",
+  });
+  if (mySongsCache?.items) {
+    const items = mySongsCache.items.filter((item) => item.song_id !== songId);
+    mySongsCache = { ...mySongsCache, items, request: Promise.resolve(items) };
+  } else {
+    mySongsCache = null;
+  }
+}
+
 // --- 管理员审核 ---
 
 export async function adminListSubmissions(

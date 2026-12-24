@@ -262,8 +262,9 @@ describe("社区 API", () => {
     expect(fetch).toHaveBeenCalledTimes(5);
   });
 
-  it("注册账号从空列表开始，投稿、改稿、撤回只刷新个人缓存", async () => {
+  it("投稿、改稿、撤回只刷新个人缓存，删除投稿不重新拉取列表", async () => {
     const {
+      deleteMySongRecord,
       registerAccount,
       fetchCommunitySongs,
       fetchMySongs,
@@ -285,7 +286,9 @@ describe("社区 API", () => {
       .mockResolvedValueOnce(Response.json({ submission: { id: "v2" } }))
       .mockResolvedValueOnce(Response.json({ items: [revision] }))
       .mockResolvedValueOnce(Response.json({ unpublished: false }))
-      .mockResolvedValueOnce(Response.json({ items: [withdrawn] }));
+      .mockResolvedValueOnce(Response.json({ items: [withdrawn] }))
+      .mockResolvedValueOnce(Response.json({ error: "删除失败" }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ deleted: true }));
     vi.stubGlobal("fetch", fetch);
     await registerAccount({
       username: user.username,
@@ -300,8 +303,16 @@ describe("社区 API", () => {
     expect(await fetchMySongs(user.id)).toEqual([revision]);
     expect(await takedownMySong("abc")).toEqual({ unpublished: false });
     expect(await fetchMySongs(user.id)).toEqual([withdrawn]);
+    await expect(deleteMySongRecord("abc")).rejects.toThrow("删除失败");
+    expect(await fetchMySongs(user.id)).toEqual([withdrawn]);
+    await deleteMySongRecord("abc");
+    expect(fetch).toHaveBeenLastCalledWith(
+      "/api/v3/my/songs/abc/record",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(await fetchMySongs(user.id)).toEqual([]);
     expect(await fetchCommunitySongs()).toEqual([]);
-    expect(fetch).toHaveBeenCalledTimes(8);
+    expect(fetch).toHaveBeenCalledTimes(10);
   });
 
   it("单改蓝图码立即生效，清理个人投稿和公开曲库的旧缓存", async () => {

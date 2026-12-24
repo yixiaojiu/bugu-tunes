@@ -510,6 +510,7 @@ export class CommunityRepository {
     const songId = params.songId ?? (await this.allocateUniqueSongId());
     // 新入队和覆盖待审稿分别绑定不同的审核 ID。根据 RETURNING 判断实际写入分支，
     // 并发改稿时只有插入者需要发通知，旧页面也无法批准新内容。
+    // 修订写入时原投稿必须仍然存在，避免并发删除后重新创建。
     const insertId = generateSubmissionId();
     const replacementId = generateSubmissionId();
     const row = await this.db
@@ -521,6 +522,9 @@ export class CommunityRepository {
          SELECT ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM community_songs WHERE id = ?)
            THEN 'update' ELSE 'create' END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE NOT EXISTS (SELECT 1 FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL)
+           AND (? IS NULL OR EXISTS (
+             SELECT 1 FROM song_submissions WHERE song_id = ? AND owner_user_id = ?
+           ))
            AND (? IS NULL OR (SELECT COUNT(*) FROM song_submissions
              WHERE owner_user_id = ? AND status = 'pending' AND song_id <> ?) < ?)
          ON CONFLICT(song_id) WHERE status = 'pending' DO UPDATE SET
@@ -550,6 +554,9 @@ export class CommunityRepository {
         payload.sheet,
         now,
         songId,
+        params.songId,
+        songId,
+        ownerUserId,
         maxPending,
         ownerUserId,
         songId,
@@ -564,8 +571,11 @@ export class CommunityRepository {
     if (
       params.songId !== null &&
       (await this.db
-        .prepare("SELECT id FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL")
-        .bind(songId)
+        .prepare(
+          `SELECT 1 WHERE EXISTS (SELECT 1 FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL)
+             OR NOT EXISTS (SELECT 1 FROM song_submissions WHERE song_id = ?)`,
+        )
+        .bind(songId, songId)
         .first())
     ) {
       return { ok: false, status: 409, error: messages.deleted };
@@ -615,6 +625,36 @@ export class CommunityRepository {
         .bind(now, songId, songId, ownerUserId),
     ]);
     return { ok: true, unpublished: unpublished.meta.changes === 1 };
+  }
+
+  async removeCreatorSong(params: {
+    songId: string;
+    ownerUserId: string;
+  }): Promise<{ ok: true } | { ok: false; status: 403 | 404 | 409; error: LocalizedText }> {
+    const { songId, ownerUserId } = params;
+    // 整首歌没有公开版或待审稿时，才能一次删除全部修订及已下架的曲谱。
+    const [removed] = await this.db.batch([
+      this.db
+        .prepare(
+          `DELETE FROM song_submissions
+           WHERE song_id = ? AND owner_user_id = ?
+             AND NOT EXISTS (SELECT 1 FROM community_songs WHERE id = ? AND deleted_at IS NULL)
+             AND NOT EXISTS (SELECT 1 FROM song_submissions WHERE song_id = ? AND status = 'pending')`,
+        )
+        .bind(songId, ownerUserId, songId, songId),
+      this.db
+        .prepare(
+          `DELETE FROM community_songs
+           WHERE id = ? AND owner_user_id = ? AND deleted_at IS NOT NULL AND changes() > 0`,
+        )
+        .bind(songId, ownerUserId),
+    ]);
+    if (removed.meta.changes > 0) return { ok: true };
+
+    const owner = await this.findSongOwner(songId);
+    if (owner === null) return { ok: false, status: 404, error: messages.submission };
+    if (owner !== ownerUserId) return { ok: false, status: 403, error: messages.deleteRecord };
+    return { ok: false, status: 409, error: messages.activeSubmission };
   }
 
   // --- 管理员审核 ---

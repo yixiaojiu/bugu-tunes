@@ -1,5 +1,6 @@
 "use client";
 import {
+  DEFAULT_TILE_SPAN,
   layoutTiles,
   type Movement,
   type ParsedSheet,
@@ -16,7 +17,7 @@ import { copyTextToClipboard } from "@/features/sheet/sheet-export";
 import { SheetView } from "@/features/sheet/sheet-view";
 import { useLandscape } from "@/features/sheet/use-landscape";
 import { usePreview } from "@/features/sheet/use-preview";
-import { layoutPages, saveLayout } from "./tile-export";
+import { saveLayout } from "./tile-export";
 import { TileGame } from "./tile-game";
 import { soundTiles, TileFace, TileLayout } from "./tile-layout";
 
@@ -27,6 +28,7 @@ type Props = {
   author?: string;
   url?: string;
   codes?: string[];
+  recorderPlan?: ReturnType<typeof planTiles>;
   autoLandscape?: boolean;
 };
 const btn =
@@ -38,6 +40,7 @@ export function TilePlayer({
   author,
   url,
   codes,
+  recorderPlan,
   autoLandscape = false,
 }: Props) {
   const { t } = useTranslation();
@@ -51,20 +54,20 @@ export function TilePlayer({
     useLandscape(autoLandscape);
   const [width, setWidth] = useState<number | null>(null);
   const [copied, setCopied] = useState<number>();
-  const [page, setPage] = useState(0);
-  const plan = useMemo(() => planTiles(sheet, speed, movement), [sheet, speed, movement]);
+  const plan = useMemo(
+    () => recorderPlan ?? planTiles(sheet, speed, movement),
+    [recorderPlan, sheet, speed, movement],
+  );
   const slice = useMemo(() => sliceSheetByBars(sheet, null), [sheet]);
   const preview = usePreview(map ? plan : slice, map ? 60000 / plan.ms : bpm, false, "music_tiles");
-  const suggested = 12;
   const board = useMemo(
     () => ({
-      ...layoutTiles(plan, snake ? (width ?? suggested) : null),
+      ...layoutTiles(plan, snake ? (width ?? DEFAULT_TILE_SPAN) : null),
       start: t("music_tiles.start"),
       end: t("music_tiles.end"),
     }),
     [plan, width, snake, t],
   );
-  const pages = layoutPages(board);
   const details = [
     t("music_tiles.count", { count: sheet.notes.length }),
     t("music_tiles.cells", { count: plan.totalBeats }),
@@ -72,10 +75,6 @@ export function TilePlayer({
     t(`music_tiles.${plan.mode}`),
     t("music_tiles.estimate") + " " + Math.round(plan.bpm) + " BPM",
   ].join(" · ");
-  function change() {
-    preview.stop();
-    setPage(0);
-  }
   const icon =
     "grid size-10 shrink-0 place-items-center rounded-full bg-white/70 hover:bg-white active:scale-95";
   return (
@@ -246,28 +245,13 @@ export function TilePlayer({
                   <span className="mr-auto text-ink/75">
                     {t("music_tiles.count", { count: sheet.notes.length })}
                   </span>
-                  {pages > 1 && (
-                    <select
-                      className={btn}
-                      aria-label={t("music_tiles.save")}
-                      value={page}
-                      onChange={(e) => setPage(+e.target.value)}
-                    >
-                      {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
-                        <option key={p} value={p - 1}>
-                          {p} / {pages}
-                        </option>
-                      ))}
-                    </select>
-                  )}
                   <button
                     type="button"
-                    className="flex items-center gap-1 rounded-full bg-white/75 px-3 py-1.5 text-ink/80 hover:bg-white"
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white/80 px-3 text-xs font-black text-ink/75 transition hover:bg-white hover:text-ink active:scale-95"
                     onClick={() =>
                       saveLayout(
                         board,
-                        page,
-                        pages === 1 ? title : title + "   " + (page + 1) + "/" + pages,
+                        title,
                         details,
                         plan.counts
                           .map((n, i) => (n ? TILE_SYMBOLS[i] + " × " + n : ""))
@@ -369,35 +353,37 @@ export function TilePlayer({
               ×
             </button>
           </div>
-          <div className="grid grid-cols-4 gap-1.5">
-            {(["auto", "walk", "run", "sprint"] as const).map((m) => (
-              <button
-                type="button"
-                key={m}
-                aria-pressed={movement === m}
-                className="rounded-full bg-white/80 py-2 text-sm font-bold shadow-sm aria-pressed:bg-ink aria-pressed:text-white"
-                onClick={() => {
-                  change();
-                  setMovement(m);
-                }}
-              >
-                {t(`music_tiles.${m}`)}
-              </button>
-            ))}
-            <label className="col-span-4 mt-3 grid gap-2 text-left accent-ink">
-              {t("music_tiles.speed")} {speed} BPM{" "}
-              <input
-                type="range"
-                min={Math.min(20, bpm)}
-                max={Math.max(400, bpm)}
-                value={speed}
-                onChange={(e) => {
-                  change();
-                  setSpeed(+e.target.value);
-                }}
-              />
-            </label>
-          </div>
+          {!recorderPlan && (
+            <div className="grid grid-cols-4 gap-1.5">
+              {(["auto", "walk", "run", "sprint"] as const).map((m) => (
+                <button
+                  type="button"
+                  key={m}
+                  aria-pressed={movement === m}
+                  className="rounded-full bg-white/80 py-2 text-sm font-bold shadow-sm aria-pressed:bg-ink aria-pressed:text-white"
+                  onClick={() => {
+                    preview.stop();
+                    setMovement(m);
+                  }}
+                >
+                  {t(`music_tiles.${m}`)}
+                </button>
+              ))}
+              <label className="col-span-4 mt-3 grid gap-2 text-left accent-ink">
+                {t("music_tiles.speed")} {speed} BPM{" "}
+                <input
+                  type="range"
+                  min={Math.min(20, bpm)}
+                  max={Math.max(400, bpm)}
+                  value={speed}
+                  onChange={(e) => {
+                    preview.stop();
+                    setSpeed(+e.target.value);
+                  }}
+                />
+              </label>
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {[false, true].map((turn) => (
               <button
@@ -406,7 +392,7 @@ export function TilePlayer({
                 className={btn}
                 aria-pressed={snake === turn}
                 onClick={() => {
-                  change();
+                  preview.stop();
                   setSnake(turn);
                 }}
               >
@@ -419,7 +405,7 @@ export function TilePlayer({
                 aria-pressed={width === null}
                 className={btn}
                 onClick={() => {
-                  change();
+                  preview.stop();
                   setWidth(null);
                 }}
               >
@@ -428,14 +414,14 @@ export function TilePlayer({
             )}
             {snake && (
               <label className="mt-3 grid w-full gap-2 text-left accent-ink">
-                {t("music_tiles.width")} {width ?? suggested}
+                {t("music_tiles.width")} {width ?? DEFAULT_TILE_SPAN}
                 <input
                   type="range"
                   min={8}
                   max={48}
-                  value={width ?? suggested}
+                  value={width ?? DEFAULT_TILE_SPAN}
                   onChange={(e) => {
-                    change();
+                    preview.stop();
                     setWidth(+e.target.value);
                   }}
                 />

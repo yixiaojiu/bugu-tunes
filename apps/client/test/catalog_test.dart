@@ -64,6 +64,52 @@ void main() {
     );
     await catalog.load();
   });
+  test('公告走静态地址，版本区间含端点，已读和清单重启后复用', () async {
+    payload = [
+      {
+        'id': 'notice',
+        'title': '公告',
+        'content': '正文',
+        'type': 'event',
+        'priority': 'normal',
+        'publishedAt': '2026-12-22T00:00:00Z',
+        'expiresAt': '2026-12-23T00:00:00Z',
+        'targets': [
+          {'platform': 'windows', 'minVersionCode': 2, 'maxVersionCode': 3},
+        ],
+        'translations': {
+          'ja': {'title': 'お知らせ', 'content': '本文'},
+        },
+      },
+    ];
+    final source = Catalog(
+      dir,
+      origin: catalog.origin,
+      api: 'http://127.0.0.1:1',
+    );
+    await Future.wait([
+      source.update(Feed.announcements),
+      source.update(Feed.announcements),
+    ]);
+    final item = source.announcements.single;
+    expect(item.appliesTo('android', 2), isFalse);
+    expect([1, 2, 3, 4].where((code) => item.appliesTo('windows', code)), [
+      2,
+      3,
+    ]);
+    expect(item.expired(DateTime.utc(2026, 12, 23)), isTrue);
+    expect(item.text('ja').title, 'お知らせ');
+    expect(item.text('en').title, '公告');
+    await source.markAnnouncementRead(item.id);
+    await catalog.load();
+    await catalog.update(Feed.announcements);
+    expect(
+      catalog.readAnnouncements,
+      contains(catalog.announcements.single.id),
+    );
+    expect(paths, ['/announcements.json']);
+  });
+
   tearDown(() async {
     debugDefaultTargetPlatformOverride = null;
     await server.close(force: true);
