@@ -7,6 +7,20 @@ import 'package:bugu_tunes/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('地砖转换按密度、单次和累计节奏偏差判定', () {
+    Song sample(String sheet, int bpm) => Song({
+      'id': 'test', 'published_at': '', 'title': 'test', 'sheet': sheet, 'bpm': bpm,
+    });
+    expect(tileBpmLimit(sample('1 | [1234]', 278)), (bpm: 208, bar: 2));
+    expect(planRecorderTiles(sample('[1234]', 278)).error, ConversionError.tooDense);
+    expect(planRecorderTiles(sample('[1234]', 162)).error, ConversionError.timing);
+    expect(planRecorderTiles(sample('[12] [34] [56] [71]', 180)).error, ConversionError.timing);
+    expect(planRecorderTiles(sample('1 2 3 4', 278)).plan!.mode, Movement.sprint);
+    expect(tileVelocity(const Offset(.1, 0), false), Offset.zero);
+    expect(tileVelocity(const Offset(.02, .4), false), Offset(0, 1 / 346));
+    expect(tileVelocity(const Offset(1, 1), true).distance, closeTo(1 / 72, 1e-9));
+  });
+
   final songs = readSongs(
     jsonDecode(File('test/fixtures/songs.json').readAsStringSync()),
   );
@@ -31,6 +45,11 @@ void main() {
     });
     final pair = read({...input, 'sheet': "(15) [(31')(26)] - 0"});
     final pairedPlan = TilePlan(pair, 144, Movement.auto);
+    final pairBoard = TileBoard(pairedPlan, tileSpan);
+    final start = pairBoard.pointAt(0);
+    expect(pairBoard.tilesUnderfoot(start).values, [0, 4]);
+    expect(pairBoard.tilesUnderfoot(start + const Offset(-1, 0)).values, [0]);
+    expect(pairBoard.tilesUnderfoot(start + const Offset(0, 3)), isEmpty);
     expect(pair.notes, [
       [0, 0, 1],
       [4, 0, 1],

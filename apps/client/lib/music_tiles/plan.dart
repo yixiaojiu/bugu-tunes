@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show Offset;
 
 import '../songs.dart';
 
@@ -8,6 +9,43 @@ enum Movement { auto, walk, run, sprint }
 
 const stepTime = {Movement.walk: 346, Movement.run: 104, Movement.sprint: 72};
 
+({
+  List<({double beat, List<int> keys})> groups,
+  double density,
+  double denseBeat,
+})
+_groupTiles(Song song) {
+  final groups = <({double beat, List<int> keys})>[];
+  for (final note in song.notes) {
+    final beat = note[1].toDouble(), key = note[0].toInt();
+    if (groups.isEmpty || groups.last.beat != beat) {
+      groups.add((beat: beat, keys: [key]));
+    } else {
+      groups.last.keys.add(key);
+    }
+  }
+  double density = 0, denseBeat = 0;
+  for (int i = 1; i < groups.length; i++) {
+    final a = groups[i - 1], b = groups[i];
+    final required = math.max(a.keys.length, b.keys.length) / (b.beat - a.beat);
+    if (required > density) {
+      density = required;
+      denseBeat = b.beat;
+    }
+  }
+  return (groups: groups, density: density, denseBeat: denseBeat);
+}
+
+({int bpm, int bar})? tileBpmLimit(Song song) {
+  final grouped = _groupTiles(song);
+  if (grouped.density == 0) return null;
+  final max = 60000 / (grouped.density * stepTime[Movement.sprint]!);
+  return (
+    bpm: double.parse(max.toStringAsFixed(8)).floor(),
+    bar: song.bars.lastIndexWhere((start) => start <= grouped.denseBeat) + 1,
+  );
+}
+
 class TilePlan {
   final counts = List<int>.filled(8, 0);
   final cells = <int, List<int>>{};
@@ -16,24 +54,9 @@ class TilePlan {
   late final int ms, length;
   late final double bpm;
   TilePlan(Song song, int tempo, Movement movement) {
-    final groups = <({double beat, List<int> keys})>[];
+    final (:groups, :density, denseBeat: _) = _groupTiles(song);
     for (final note in song.notes) {
-      final beat = note[1].toDouble(), key = note[0].toInt();
-      if (groups.isEmpty || groups.last.beat != beat) {
-        groups.add((beat: beat, keys: [key]));
-      } else {
-        groups.last.keys.add(key);
-      }
-      counts[key]++;
-    }
-    // 单音最小间距为半砖，双音同时占两列，前后至少留整砖。
-    double density = 0;
-    for (int i = 1; i < groups.length; i++) {
-      final a = groups[i - 1], b = groups[i];
-      density = math.max(
-        density,
-        math.max(a.keys.length, b.keys.length) / (b.beat - a.beat),
-      );
+      counts[note.first.toInt()]++;
     }
     final beat = 60000 / tempo;
     var selected = movement;
@@ -156,6 +179,31 @@ class TileBoard {
     rows = high - low + 4;
   }
 
+  Offset pointAt(double step) {
+    final index = step.floor();
+    final a = position(index), b = position(index + 1);
+    return Offset(
+      a.x + (b.x - a.x) * (step - index),
+      a.y + (b.y - a.y) * (step - index),
+    );
+  }
+
+  Map<int, int> tilesUnderfoot(Offset foot) {
+    final hits = <int, int>{};
+    for (final spot in spots) {
+      final along = spot.across ? foot.dy - spot.y : foot.dx - spot.x;
+      if (along < 0 || along >= 2) continue;
+      // 只在横向留脚掌宽度，走在砖缝上可同时踩中两块砖。
+      final across = spot.across ? foot.dx - spot.x : foot.dy - spot.y;
+      for (final (side, key) in spot.tiles.indexed) {
+        if ((across - (side * 2 + 1)).abs() < 1.4) {
+          hits[spot.step * 2 + side] = key;
+        }
+      }
+    }
+    return hits;
+  }
+
   ({int x, int y, bool across}) position(int step) {
     int lo = 0, hi = path.length - 1;
     while (hi - lo > 1) {
@@ -173,4 +221,56 @@ class TileBoard {
       across: a.x == b.x,
     );
   }
+}
+
+Offset tileVelocity(Offset stick, bool sprint) {
+  final length = stick.distance;
+  if (length < .14) return Offset.zero;
+  final mode = sprint
+      ? Movement.sprint
+      : length < .65
+      ? Movement.walk
+      : Movement.run;
+  final direction = Offset(
+    stick.dx.abs() < length * .15 ? 0 : stick.dx,
+    stick.dy.abs() < length * .15 ? 0 : stick.dy,
+  );
+  return direction / (direction.distance * stepTime[mode]!);
+}
+
+const tileSpan = 12;
+
+enum ConversionError { tooDense, timing, overlap }
+
+({TilePlan? plan, ConversionError? error}) planRecorderTiles(Song song) {
+  final limit = tileBpmLimit(song);
+  if (limit != null && song.bpm > limit.bpm) {
+    return (plan: null, error: ConversionError.tooDense);
+  }
+  final plan = TilePlan(song, song.bpm, Movement.auto);
+  final beatMs = 60000 / song.bpm;
+  final steps = plan.cells.keys.toList();
+  double total = 0;
+  const timing = (plan: null, error: ConversionError.timing);
+  // 同时检查每个起音和相邻间隔，避免短音一早一晚。
+  for (final (i, step) in steps.indexed) {
+    final beat = song.notes[i][1];
+    if ((step * plan.ms - beat * beatMs).abs() > 40) return timing;
+    if (i == 0) continue;
+    final interval = (beat - song.notes[i - 1][1]) * beatMs;
+    final error = ((step - steps[i - 1]) * plan.ms - interval).abs() / interval;
+    if (error > .35) return timing;
+    total += error;
+  }
+  if (total > (song.notes.length - 1) * .12) return timing;
+  final board = TileBoard(plan, tileSpan);
+  final occupied = <int>{};
+  for (final spot in board.spots) {
+    final cell = spot.y * board.cols + spot.x;
+    occupied.addAll([cell, cell + 1, cell + board.cols, cell + board.cols + 1]);
+  }
+  if (occupied.length != song.notes.length * 4) {
+    return (plan: null, error: ConversionError.overlap);
+  }
+  return (plan: plan, error: null);
 }

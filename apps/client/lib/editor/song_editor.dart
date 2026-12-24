@@ -11,6 +11,7 @@ class _Editor extends StatefulWidget {
 
 class _EditorState extends State<_Editor> {
   _RecorderPageState get h => widget.home;
+  final codes = <TextEditingController>[];
   final fields = <String, TextEditingController>{};
   TextEditingController get sheet => fields['sheet']!;
   bool get tiles => instrument == Instrument.musicTiles;
@@ -41,15 +42,15 @@ class _EditorState extends State<_Editor> {
             : data?[k]?.toString() ?? (k == 'bpm' ? '100' : ''),
       );
     }
-    fields['blueprint_codes'] = TextEditingController(
-      text: (data?['blueprint_codes'] as List?)?.join('\n'),
-    );
+    for (final code in data?['blueprint_codes'] as List? ?? ['']) {
+      codes.add(TextEditingController(text: code));
+    }
     sheet.text = displaySheet(sheet.text, letters);
   }
 
   @override
   void dispose() {
-    for (final field in fields.values) {
+    for (final field in [...fields.values, ...codes]) {
       field.dispose();
     }
     h.audio.stop();
@@ -57,7 +58,7 @@ class _EditorState extends State<_Editor> {
   }
 
   void changed() => setState(() {
-    h.audio.stop();
+    if (!tiles || h.audio.position.value >= 0) h.audio.stop();
     dirty = true;
     error = null;
   });
@@ -125,12 +126,11 @@ class _EditorState extends State<_Editor> {
       'title': value('title'),
       'instrument': instrument.id,
       'sheet': displaySheet(value('sheet'), false),
-      if (tiles && value('blueprint_codes').isNotEmpty)
-        'blueprint_codes': value('blueprint_codes')
-            .split('\n')
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty)
-            .toList(),
+      if (tiles)
+        'blueprint_codes': [
+          for (final code in codes)
+            if (code.text.trim().isNotEmpty) code.text.trim(),
+        ],
       'bpm': int.tryParse(value('bpm')),
       if (level != null) 'difficulty': level,
       for (final k in ['subtitle', 'author', 'author_url', 'notes'])
@@ -142,6 +142,22 @@ class _EditorState extends State<_Editor> {
     }),
     DateTime.now(),
   );
+
+  String inputError(String field) {
+    final t = h.t;
+    return switch (field) {
+      'author_url' => value('author').isEmpty
+          ? t('填写作者主页时，请同时填写作者名字。', 'Add the author’s name with their link.', '作者のリンクには作者名も入力してください。')
+          : t('请填写以 https:// 或 http:// 开头的完整作者主页链接。', 'Enter a full author URL starting with https:// or http://.', '作者のURLは https:// または http:// から入力してください。'),
+      'blueprint_codes' => t('蓝图码不能包含空格，多个蓝图码请分开添加。', 'Add each blueprint code separately without spaces.', '設計図コードは空白を入れず、1件ずつ追加してください。'),
+      'tags' => t('标签之间用逗号分隔，请删掉多余的逗号。', 'Remove extra commas between tags.', 'タグの余分なカンマを削除してください。'),
+      'title / sheet / bpm' || 'title / bpm' => value('title').isEmpty
+          ? t('请填写曲名。', 'Enter a title.', '曲名を入力してください。')
+          : t('速度请填写正整数。', 'Enter a positive whole number for BPM.', '速度は正の整数で入力してください。'),
+      'sheet' => t('请至少写一个音符。', 'Enter at least one note.', '音符を1つ以上入力してください。'),
+      _ => t('请检查谱面中的「$field」。', 'Check “$field” in the score.', '楽譜の「$field」を確認してください。'),
+    };
+  }
 
   Future<void> finish(String action) async {
     FocusScope.of(context).unfocus();
@@ -188,10 +204,7 @@ class _EditorState extends State<_Editor> {
       if (mounted) Navigator.pop(context, true);
     } on FormatException catch (e) {
       if (mounted) {
-        setState(
-          () => error =
-              '${t('请检查谱面', 'Check the score', '楽譜を確認してください')} · ${e.message}',
-        );
+        setState(() => error = inputError(e.message));
       }
     } catch (e) {
       if (mounted) setState(() => error = h.apiError(e));
@@ -226,7 +239,6 @@ class _EditorState extends State<_Editor> {
     child: TextField(
       controller: fields[k],
       onChanged: (_) => changed(),
-      maxLines: k == 'blueprint_codes' ? 3 : 1,
       keyboardType: k == 'bpm' ? TextInputType.number : null,
       autocorrect: false,
       style: TextStyle(
@@ -274,7 +286,8 @@ class _EditorState extends State<_Editor> {
     final t = h.t;
     Song? preview;
     String? problem;
-    if (value('sheet').isNotEmpty) {
+    final tempo = int.tryParse(value('bpm'));
+    if (value('sheet').isNotEmpty && tempo != null && tempo > 0) {
       try {
         preview = Song({
           'id': 'draft',
@@ -282,11 +295,34 @@ class _EditorState extends State<_Editor> {
           'title': value('title').isEmpty ? '♪' : value('title'),
           'author': value('author'),
           'instrument': instrument.id,
-          'bpm': int.parse(value('bpm')),
+          'bpm': tempo,
           'sheet': value('sheet'),
         });
       } on FormatException catch (e) {
-        problem = e.message;
+        problem = inputError(e.message);
+      }
+    }
+    String? tempoError;
+    if (tiles) {
+      final limit = preview == null ? null : tileBpmLimit(preview);
+      final bpm = tempo;
+      final max = limit == null ? 400 : math.min(limit.bpm, 400);
+      if (limit != null && max < 20) {
+        tempoError = t(
+          '第 ${limit.bar} 小节附近即使 20 BPM 也摆不下，请把音符分到多拍。',
+          'Bar ${limit.bar} is too dense even at 20 BPM. Spread the notes over more beats.',
+          '第${limit.bar}小節付近は20 BPMでも置けません。音符を複数の拍に分けてください。',
+        );
+      } else if (limit != null && max < 400 && bpm != null && bpm > max) {
+        tempoError = t(
+          '第 ${limit.bar} 小节附近音符太密，请降到 $max BPM 以内或拉开音符间隔。',
+          'Near bar ${limit.bar}, lower the tempo to $max BPM or less, or space the notes farther apart.',
+          '第${limit.bar}小節付近の音符が密集しています。$max BPM以下にするか、間隔を広げてください。',
+        );
+      } else if (bpm == null || bpm < 20 || bpm > max) {
+        tempoError = t('投稿速度请填写 20–$max 之间的整数（BPM）。',
+          'Enter a whole number from 20 to $max BPM to submit.',
+          '投稿するには速度を20〜$max BPMの整数で入力してください。');
       }
     }
     final symbols = [
@@ -534,14 +570,7 @@ class _EditorState extends State<_Editor> {
                                       insert(tileSymbols[i]);
                                       if (ready == true) {
                                         try {
-                                          await h.audio.play(
-                                            [
-                                              [i, 0, 680],
-                                            ],
-                                            780,
-                                            instrument: instrument,
-                                            audition: true,
-                                          );
+                                          await _tapTiles(h.audio, [i], 680);
                                         } on PlatformException {
                                           if (mounted) {
                                             h.notice(
@@ -666,15 +695,41 @@ class _EditorState extends State<_Editor> {
                                 'タグ（カンマ区切り）',
                               ),
                             ),
-                            if (tiles)
-                              field(
-                                'blueprint_codes',
-                                t(
-                                  '蓝图码（选填，每行一个）',
-                                  'Blueprint codes (optional, one per line)',
-                                  '設計図コード（任意・1行に1件）',
+                            if (tiles) ...[
+                              for (final (i, code) in codes.indexed)
+                                Padding(
+                                  key: ObjectKey(code),
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: TextField(
+                                    controller: code,
+                                    onChanged: (_) => changed(),
+                                    autocorrect: false,
+                                    decoration: InputDecoration(
+                                      fillColor: cream,
+                                      labelText: t('蓝图码 ${i+1}（选填）', 'Blueprint ${i+1} (optional)', '設計図コード ${i+1}（任意）'),
+                                      suffixIcon: codes.length > 1 ? IconButton(
+                                        tooltip: t('删除蓝图码', 'Remove code', 'コードを削除'),
+                                        icon: const Icon(Icons.close_rounded),
+                                        onPressed: () {
+                                          codes.removeAt(i).dispose();
+                                          changed();
+                                        },
+                                      ) : null,
+                                    ),
+                                  ),
+                                ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton.icon(
+                                  icon: const Icon(Icons.add_rounded),
+                                  label: Text(t('添加蓝图码', 'Add code', 'コードを追加')),
+                                  onPressed: () {
+                                    codes.add(TextEditingController());
+                                    changed();
+                                  },
                                 ),
                               ),
+                            ],
                             field('notes', t('说明', 'Notes', '説明')),
                           ],
                         ),
@@ -696,11 +751,11 @@ class _EditorState extends State<_Editor> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (error != null)
+                      if (error != null || tempoError != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Text(
-                            error!,
+                            error ?? tempoError!,
                             style: const TextStyle(
                               color: orange,
                               fontWeight: FontWeight.w700,
@@ -722,7 +777,7 @@ class _EditorState extends State<_Editor> {
                               Icons.cloud_upload_outlined,
                               size: 18,
                             ),
-                            onPressed: busy ? null : () => finish('submit'),
+                            onPressed: busy || tempoError != null ? null : () => finish('submit'),
                             label: Text(
                               tiles && widget.revision != null
                                   ? t('保存修改', 'Save changes', '変更を保存')
