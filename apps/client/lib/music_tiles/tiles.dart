@@ -192,14 +192,17 @@ class _BoardPainter extends CustomPainter {
     this.end, {
     this.scale = 1,
     this.press,
+    this.feet = const {},
     this.origin = Offset.zero,
   });
   final TileBoard board;
   final int active;
-  final String start, end;
+  final String? start;
+  final String end;
   final double scale;
   static const cell = 48.0;
   final Offset origin;
+  final Set<int> feet;
   final ({int step, int? side})? press;
   final spots = <({int step, Offset pos, bool across, List<int> tiles})>[];
 
@@ -227,6 +230,7 @@ class _BoardPainter extends CustomPainter {
   void paint(Canvas c, Size size) {
     spots.clear();
     c.save();
+    c.clipRect(Offset.zero & size);
     c.drawRect(
       Offset.zero & size,
       Paint()
@@ -301,6 +305,7 @@ class _BoardPainter extends CustomPainter {
       spots.add((step: step, pos: pos, across: across, tiles: ordered));
       for (final (side, tile) in ordered.indexed) {
         final down =
+            feet.contains(step * 2 + side) ||
             step == press?.step && (press?.side == null || press?.side == side);
         c.save();
         c.translate(
@@ -329,6 +334,8 @@ class _BoardPainter extends CustomPainter {
     for (final (i, p) in path.indexed) {
       final px = pad + p.x * grid, py = pad + p.y * grid;
       if (i == 0 || i == path.length - 1) {
+        final label = i == 0 ? start : end;
+        if (label == null) continue;
         final cy = py + (i == 0 || path[i - 1].y < p.y ? 1 : -1) * (grid + 17);
         c.drawRRect(
           RRect.fromRectAndRadius(
@@ -337,14 +344,7 @@ class _BoardPainter extends CustomPainter {
           ),
           Paint()..color = Color(i == 0 ? 0xffffdbbc : 0xffe8dcf5),
         );
-        _drawLabel(
-          c,
-          i == 0 ? start : end,
-          px,
-          cy,
-          12,
-          const Color(0xff564263),
-        );
+        _drawLabel(c, label, px, cy, 12, const Color(0xff564263));
       } else if (i.isOdd) {
         final x = px + grid * 3,
             y = py + (p.y < path[i - 1].y ? -1 : 1) * (grid * 2 + 9);
@@ -359,12 +359,6 @@ class _BoardPainter extends CustomPainter {
         );
       }
     }
-    if (active >= 0) {
-      final p = board.position(active),
-          pos = Offset(pad + p.x * grid, pad + p.y * grid);
-      c.drawCircle(pos, 7, Paint()..color = Colors.white);
-      c.drawCircle(pos, 5, Paint()..color = orange);
-    }
     c.restore();
   }
 
@@ -372,14 +366,32 @@ class _BoardPainter extends CustomPainter {
   bool shouldRepaint(_BoardPainter oldDelegate) => true;
 }
 
+Future<void> _tapTiles(PreviewAudio audio, List<int> keys, int duration, {bool hold = false}) {
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return controls.invokeMethod<void>('tapTiles', {
+      'keys': keys,
+      'duration': hold ? 0 : duration,
+    });
+  }
+  return audio.play(
+    [for (final key in keys) [key, 0, duration]],
+    duration + 100,
+    holdTiles: hold,
+    instrument: Instrument.musicTiles,
+    audition: true,
+  );
+}
+
 class _TilePlayer extends StatefulWidget {
   const _TilePlayer(
     this.home,
     this.song, {
     this.fullscreen = false,
+    this.recorderPlan,
     this.onFullscreen,
   });
   final bool fullscreen;
+  final TilePlan? recorderPlan;
   final VoidCallback? onFullscreen;
   final _RecorderPageState home;
   final Song song;
@@ -393,8 +405,7 @@ class _TilePlayerState extends State<_TilePlayer> {
   final transform = TransformationController();
   bool score = false, snake = true;
   int? width;
-  int page = 0;
-  static const suggested = 12;
+
   bool alignStart = true;
   ({int step, int? side})? press;
   final fingers = <int>{};
@@ -428,10 +439,8 @@ class _TilePlayerState extends State<_TilePlayer> {
 
   Movement movement = Movement.auto;
   late int speed = song.bpm;
-  late TilePlan plan = TilePlan(song, speed, movement);
-  late TileBoard map = TileBoard(plan, snake ? (width ?? suggested) : null);
-  int get across => 1 + (math.max(0, map.cols - 36) / 32).ceil();
-  int get pages => across * (1 + (math.max(0, map.rows - 48) / 44).ceil());
+  late TilePlan plan = widget.recorderPlan ?? TilePlan(song, speed, movement);
+  late TileBoard map = TileBoard(plan, snake ? (width ?? tileSpan) : null);
   String get start => home.t("起点", "Start", "スタート");
   String get end => home.t("终点", "End", "ゴール");
   String mode(Movement m) => switch (m) {
@@ -470,10 +479,9 @@ class _TilePlayerState extends State<_TilePlayer> {
     transform.value = Matrix4.identity();
     setState(() {
       change();
-      plan = TilePlan(song, speed, movement);
-      map = TileBoard(plan, snake ? (width ?? suggested) : null);
+      plan = widget.recorderPlan ?? TilePlan(song, speed, movement);
+      map = TileBoard(plan, snake ? (width ?? tileSpan) : null);
       alignStart = true;
-      page = 0;
     });
   }
 
@@ -498,22 +506,16 @@ class _TilePlayerState extends State<_TilePlayer> {
   Future<void> export() async {
     final t = home.t;
     final recorder = ui.PictureRecorder(), c = Canvas(recorder);
-    final x = math.min(page % across * 32, math.max(0, map.cols - 36));
-    final y = math.max(0, map.rows - 48 - page ~/ across * 44);
-    final boardWidth = math.min(36, map.cols) * 24 + 72;
-    final w = math.max(840, boardWidth), h = math.min(48, map.rows) * 24 + 72;
-    final ratio = math.min(2.0, 1600 / w);
-    c.scale(ratio);
+    // 只缩放地图。标题、材料和署名保持可读，整张 PNG 不超过 1600 万像素。
+    const maxEdge = 16384, pixels = 16000000, header = 184;
+    final boardWidth = map.cols * 24 + 72, boardHeight = map.rows * 24 + 72;
+    final aspect = boardWidth / boardHeight;
+    final w = math.min(boardWidth * 2, math.sqrt(pixels * aspect).floor()).clamp(900, maxEdge);
+    final maxHeight = math.min(maxEdge, pixels ~/ w) - header;
+    final ratio = math.min(w / boardWidth, maxHeight / boardHeight).clamp(0.0, 2.0);
+    final h = (boardHeight * ratio).ceil();
     c.drawColor(cream, BlendMode.src);
-    _drawLabel(
-      c,
-      "${song.title}    ${page + 1}/$pages",
-      w / 2,
-      31,
-      24,
-      ink,
-      maxWidth: w - 32,
-    );
+    _drawLabel(c, song.title, w / 2, 31, 24, ink, maxWidth: w - 32);
     _drawLabel(
       c,
       "${snake ? t('折返', 'Zigzag', '折り返し') : t('直线', 'Straight', '直線')} · $details",
@@ -545,14 +547,12 @@ class _TilePlayerState extends State<_TilePlayer> {
       -1,
       start,
       end,
-      origin: Offset((w - boardWidth) / 2 - x * 24, -y * 24.0),
+      scale: ratio,
+      origin: Offset((w - boardWidth * ratio) / 2, 0),
     ).paint(c, size);
     c.restore();
     final picture = recorder.endRecording();
-    final image = await picture.toImage(
-      (w * ratio).ceil(),
-      ((h + 184) * ratio).ceil(),
-    );
+    final image = await picture.toImage(w, h + header);
     picture.dispose();
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
@@ -575,15 +575,7 @@ class _TilePlayerState extends State<_TilePlayer> {
   Future<void> audition(List<int> keys, {bool hold = false}) async {
     final duration = hold ? 60 : 450;
     try {
-      await home.audio.play(
-        [
-          for (final key in keys) [key, 0, duration],
-        ],
-        duration + 100,
-        holdTiles: hold,
-        instrument: Instrument.musicTiles,
-        audition: true,
-      );
+      await _tapTiles(home.audio, keys, duration, hold: hold);
     } on PlatformException {
       if (mounted) {
         home.notice(home.t("无法试听", "Playback unavailable", "再生できません"));
@@ -591,8 +583,30 @@ class _TilePlayerState extends State<_TilePlayer> {
     }
   }
 
-  Widget board(int step) => LayoutBuilder(
+  Future<void> tryTiles() async {
+    releaseTiles();
+    await home.audio.stop();
+    if (!mounted) return;
+    if (!widget.fullscreen) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => _TileGame(home, map, song.title)),
+    );
+    home.audio.stop();
+    if (!widget.fullscreen) {
+      SystemChrome.setPreferredOrientations([]);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+  }
+
+  Widget board(double progress) => LayoutBuilder(
     builder: (context, box) {
+      final step = progress.floor();
       final boardWidth = map.cols * 24 + 72;
       final fit = math
           .min(box.maxWidth / boardWidth, box.maxHeight / boardHeight)
@@ -678,7 +692,19 @@ class _TilePlayerState extends State<_TilePlayer> {
               onPointerUp: lift,
               onPointerCancel: lift,
               onPointerSignal: (_) => releaseTiles(),
-              child: CustomPaint(size: size, painter: painter),
+              child: Stack(
+                children: [
+                  CustomPaint(size: size, painter: painter),
+                  if (step >= 0)
+                    _yuno(
+                      origin +
+                          (const Offset(36, 36) + map.pointAt(progress) * 24) *
+                              fit,
+                      44 * fit,
+                      progress,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -749,11 +775,11 @@ class _TilePlayerState extends State<_TilePlayer> {
                     Row(
                       children: [
                         Text(
-                          "${t('目标列长', 'Column', '列の長さ')} ${width ?? suggested}",
+                          "${t('目标列长', 'Column', '列の長さ')} ${width ?? tileSpan}",
                         ),
                         Expanded(
                           child: Slider(
-                            value: (width ?? suggested).toDouble(),
+                            value: (width ?? tileSpan).toDouble(),
                             min: 8,
                             max: 48,
                             divisions: 40,
@@ -792,14 +818,49 @@ class _TilePlayerState extends State<_TilePlayer> {
 
   Widget get layout => ValueListenableBuilder(
     valueListenable: home.audio.position,
-    builder: (_, int ms, child) =>
-        board(ms < 0 || ms >= plan.length * plan.ms ? -1 : ms ~/ plan.ms),
+    builder: (_, int ms, child) => board(
+      ms < 0 || ms >= plan.length * plan.ms
+          ? -1
+          : math.min(ms / plan.ms, plan.length - 1.0),
+    ),
   );
 
   @override
   Widget build(BuildContext context) {
     final t = home.t;
     final count = song.notes.length;
+    final trial = !score && defaultTargetPlatform == TargetPlatform.android;
+    final narrow = trial && MediaQuery.sizeOf(context).width < 500;
+    final buttons = <Widget>[
+      if (trial) ...[
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: ink,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+          ),
+          onPressed: tryTiles,
+          icon: const Icon(Icons.sports_esports_outlined),
+          label: Text(t('试玩', 'Try', '試遊')),
+        ),
+        const SizedBox(width: 8),
+      ],
+      ValueListenableBuilder(
+        valueListenable: home.audio.position,
+        builder: (_, int ms, child) => FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: peach,
+            foregroundColor: ink,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+          ),
+          icon: Icon(ms < 0 ? Icons.play_arrow_rounded : Icons.stop_rounded),
+          label: Text(
+            ms >= 0 ? t("停止", "Stop", "停止") : t("试听", "Listen", "試聴"),
+          ),
+          onPressed: ms >= 0 ? home.audio.stop : play,
+        ),
+      ),
+    ];
     return Column(
       children: [
         Row(
@@ -826,7 +887,7 @@ class _TilePlayerState extends State<_TilePlayer> {
                   onChanged: (next) => update(() => score = next),
                 ),
               ),
-            if (!score)
+            if (!score && widget.recorderPlan == null)
               IconButton(
                 tooltip: t("摆放设置", "Layout settings", "配置設定"),
                 onPressed: settings,
@@ -838,25 +899,11 @@ class _TilePlayerState extends State<_TilePlayer> {
                 onPressed: widget.onFullscreen,
                 icon: const Icon(Icons.fullscreen_rounded),
               ),
-            ValueListenableBuilder(
-              valueListenable: home.audio.position,
-              builder: (_, int ms, child) => FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: peach,
-                  foregroundColor: ink,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
-                icon: Icon(
-                  ms < 0 ? Icons.play_arrow_rounded : Icons.stop_rounded,
-                ),
-                label: Text(
-                  ms >= 0 ? t("停止", "Stop", "停止") : t("试听", "Listen", "試聴"),
-                ),
-                onPressed: ms >= 0 ? home.audio.stop : play,
-              ),
-            ),
+            if (!narrow) ...buttons,
           ],
         ),
+        if (narrow)
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
         const SizedBox(height: 8),
         if (widget.fullscreen && !score)
           Expanded(child: layout)
@@ -888,18 +935,6 @@ class _TilePlayerState extends State<_TilePlayer> {
                               ),
                             ),
                           ),
-                          if (pages > 1)
-                            DropdownButton<int>(
-                              value: page,
-                              items: [
-                                for (int i = 0; i < pages; i++)
-                                  DropdownMenuItem(
-                                    value: i,
-                                    child: Text("${i + 1}/$pages"),
-                                  ),
-                              ],
-                              onChanged: (v) => setState(() => page = v!),
-                            ),
                           TextButton.icon(
                             icon: const Icon(Icons.file_download_outlined),
                             label: Text(t("保存", "Save", "保存")),

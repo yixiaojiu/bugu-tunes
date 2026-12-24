@@ -15,7 +15,38 @@ class _SongPageState extends State<_SongPage> {
   bool get readOnly => mode == PlayerMode.sheet;
   bool fullscreen = false;
   _RecorderPageState get home => widget.home;
-  Song get song => widget.song;
+  Song? converted;
+  TilePlan? recorderPlan;
+  Song get song => converted ?? widget.song;
+
+  void convert() {
+    final t = home.t;
+    final (:plan, :error) = planRecorderTiles(widget.song);
+    if (error != null) {
+      home.notice(switch (error) {
+        ConversionError.tooDense => t('音符太密，冲刺也跟不上，无法转换', 'Too fast for tiles even at a sprint.', '音符が密集し、ダッシュでも追いつけません'),
+        ConversionError.timing => t('转成地砖后节奏偏差太大，无法转换', 'Tiles would change the rhythm too much.', 'タイルにするとリズムが大きくずれるため変換できません'),
+        ConversionError.overlap => t('转弯处地砖会重叠，无法转换', 'Tiles would overlap at a turn.', '曲がり角でタイルが重なるため変換できません'),
+      });
+      return;
+    }
+    home.audio.stop();
+    ModalRoute.of(context)!.addLocalHistoryEntry(LocalHistoryEntry(
+      onRemove: () {
+        home.audio.stop();
+        if (!mounted) return;
+        setState(() {
+          converted = null;
+          recorderPlan = null;
+        });
+      },
+    ));
+    setState(() {
+      converted = Song({...widget.song.data, 'instrument': 'music_tiles'});
+      recorderPlan = plan;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -148,6 +179,7 @@ class _SongPageState extends State<_SongPage> {
           );
     final meta = [
       home.instrumentName(song.instrument),
+      if (converted != null) t('由竖笛转换', 'From recorder', 'リコーダーから変換'),
       '${song.bpm} BPM',
       t(
         '${song.bars.length} 小节',
@@ -182,10 +214,12 @@ class _SongPageState extends State<_SongPage> {
                 )
               : null,
           titleSpacing: 0,
-          title: fullscreen || compact
+          title: converted != null
+              ? Text(t('音乐地砖', 'Music tiles', '音楽タイル'))
+              : fullscreen || compact
               ? Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis)
               : null,
-          actions: fullscreen
+          actions: converted != null ? const [] : fullscreen
               ? [notation, const SizedBox(width: 12)]
               : [
                   if (song.instrument != Instrument.musicTiles)
@@ -213,8 +247,8 @@ class _SongPageState extends State<_SongPage> {
                     tooltip: t('更多', 'More', 'その他'),
                     icon: const Icon(Icons.more_horiz_rounded),
                     onSelected: (value) async {
-                      if (value == 'draft') {
-                        await home.edit(initial: {...song.payload, 'instrument': 'music_tiles'});
+                      if (value == 'convert') {
+                        convert();
                         return;
                       }
                       if (value == 'info') {
@@ -242,8 +276,8 @@ class _SongPageState extends State<_SongPage> {
                       ),
                       if (song.instrument == Instrument.recorder)
                         PopupMenuItem(
-                          value: 'draft',
-                          child: Text(t("转成地砖草稿", "Make a tile draft", "タイル譜に変換")),
+                          value: 'convert',
+                          child: Text(t("转成音乐地砖", "Convert to music tiles", "タイル譜に変換")),
                         ),
                       PopupMenuItem(
                         value: 'share',
@@ -333,6 +367,7 @@ class _SongPageState extends State<_SongPage> {
                     Expanded(
                       child: song.instrument == Instrument.musicTiles
                           ? _TilePlayer(home, song,
+                              recorderPlan: recorderPlan,
                               fullscreen: fullscreen,
                               onFullscreen: enterFullscreen,
                             )

@@ -17,6 +17,8 @@ void main() {
   String? openedUrl;
   late int previewDuration;
   late List previewKeys;
+  late Map pressed;
+  late Size pngSize;
   String? link;
   setUp(() {
     dir = Directory.systemTemp.createTempSync('bugu-ui');
@@ -68,6 +70,17 @@ void main() {
         case 'silence':
         case 'releaseTiles':
         case 'awake':
+          return null;
+        case 'saveLayout':
+          final png = ByteData.sublistView(a as Uint8List);
+          pngSize = Size(png.getUint32(16).toDouble(), png.getUint32(20).toDouble());
+          return true;
+        case 'tapTiles':
+          previewKeys = a['keys'];
+          previewDuration = a['duration'];
+          return null;
+        case 'stepOnTiles':
+          pressed = a;
           return null;
         case 'preview':
           previewDuration = a['duration'];
@@ -497,6 +510,36 @@ void main() {
     );
   });
 
+  testWidgets('地砖超速禁投稿，减速恢复，蓝图码可逐项增删', (tester) async {
+    await open(tester, size: const Size(400, 1600));
+    for (final label in ['创作', '自己写谱', '音乐地砖']) {
+      await tap(tester, label);
+    }
+    await tester.enterText(find.byType(TextField).at(2), '1 | [1234]');
+    await tester.enterText(find.byType(TextField).at(1), '209');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('第 2 小节附近音符太密'), findsOneWidget);
+    final submit = find.widgetWithText(TextButton, '提交审核');
+    expect(tester.widget<TextButton>(submit).onPressed, isNull);
+    await tester.enterText(find.byType(TextField).at(1), '208');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextButton>(submit).onPressed, isNotNull);
+    await tap(tester, '添加蓝图码');
+    expect(find.byTooltip('删除蓝图码'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('删除蓝图码').first);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('删除蓝图码'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, '测试');
+    final code = find.widgetWithText(TextField, '蓝图码 1（选填）');
+    await tester.enterText(code, 'A B');
+    await tap(tester, '保存到本机');
+    expect(find.textContaining('蓝图码不能包含空格'), findsOneWidget);
+    await tester.enterText(code, 'A');
+    await tester.enterText(find.widgetWithText(TextField, '作者主页'), 'https://example.com');
+    await tap(tester, '保存到本机');
+    expect(find.textContaining('请同时填写作者名字'), findsOneWidget);
+  });
+
   testWidgets('地砖写谱在分拍内连续录入双音，允许退格重选高音', (tester) async {
     await open(tester, size: const Size(360, 780));
     for (final label in [
@@ -516,6 +559,8 @@ void main() {
     ]) {
       await tap(tester, label);
     }
+    expect(calls.where((c) => c == 'tapTiles'), hasLength(5));
+    expect(previewDuration, 680);
     expect(find.text("[(15)(31')]"), findsOneWidget);
     await tap(tester, '试听');
     expect(find.textContaining('4 块地砖'), findsOneWidget);
@@ -709,6 +754,51 @@ void main() {
     expect(calls, isNot(contains('enable')));
   });
 
+  testWidgets('竖笛试转只打开地砖预览，返回保留原曲', (tester) async {
+    final file = File('${dir.path}/builtin.json');
+    final cache = jsonDecode(file.readAsStringSync());
+    final song = cache['data']['songs'][0];
+    song['sheet'] = '1 2 3 4';
+    song['bpm'] = 278;
+    file.writeAsStringSync(jsonEncode(cache));
+    link = song['id'];
+    await open(tester);
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tap(tester, '转成音乐地砖');
+    expect(find.textContaining('由竖笛转换'), findsOneWidget);
+    expect(find.text('试玩'), findsOneWidget);
+    expect(find.byTooltip('摆放设置'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('看谱'), findsOneWidget);
+    expect(find.text('试玩'), findsNothing);
+  });
+
+  testWidgets('长路线导出一张高清 PNG，保留像素预算', (tester) async {
+    final file = File('${dir.path}/community.json');
+    final cache = jsonDecode(file.readAsStringSync());
+    cache['data']['songs'] = [
+      {
+        'id': 'tile1234',
+        'published_at': '2030-01-01',
+        'instrument': 'music_tiles',
+        'title': '长图测试',
+        'sheet': List.filled(100, '1 0 0 0').join(' | '),
+        'bpm': 144,
+      },
+    ];
+    file.writeAsStringSync(jsonEncode(cache));
+    link = 'tile1234';
+    await open(tester);
+    final save = tester.widget<TextButton>(find.widgetWithText(TextButton, '保存'));
+    await tester.runAsync(save.onPressed! as Future<void> Function());
+    expect(calls.where((c) => c == 'saveLayout'), hasLength(1));
+    expect(pngSize.longestSide, inInclusiveRange(8193, 16384));
+    expect(pngSize.width * pngSize.height, lessThanOrEqualTo(16000000));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('地砖独立于演奏面板，支持蓝图、试听、数字谱和高音', (tester) async {
     final file = File('${dir.path}/community.json');
     final cache = jsonDecode(file.readAsStringSync());
@@ -729,6 +819,21 @@ void main() {
     expect(prefs['song'], isNot('tile1234'));
     expect(find.text('自动演奏'), findsNothing);
     expect(find.textContaining('5 块地砖'), findsOneWidget);
+    await tap(tester, "试玩");
+    final stick = await tester.startGesture(tester.getCenter(find.bySemanticsLabel('移动摇杆')));
+    await stick.moveBy(const Offset(0, -50));
+    await tester.pump();
+    for (int i = 0; i < 14; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await stick.up();
+    expect(pressed.values, [6, 4]);
+    expect(calls.where((c) => c == 'stepOnTiles'), hasLength(1));
+    await tester.tap(find.byTooltip('回到起点'));
+    await tester.pumpAndSettle();
+    expect(pressed, isEmpty);
+    await tester.tap(find.byTooltip('退出试玩'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('摆放设置'));
     await tester.pumpAndSettle();
     expect(find.text('冲刺'), findsOneWidget);
@@ -746,10 +851,8 @@ void main() {
     );
     final held = await tester.startGesture(seam);
     await tester.pump(const Duration(seconds: 2));
-    expect(previewKeys, [
-      [6, 0, 60],
-      [4, 0, 60],
-    ]);
+    expect(previewKeys, [6, 4]);
+    expect(previewDuration, 0);
     expect(calls, isNot(contains('releaseTiles')));
     await held.up();
     await tester.pumpAndSettle();
@@ -757,9 +860,7 @@ void main() {
     final drag = await tester.startGesture(seam + const Offset(16, 0));
     await drag.moveBy(const Offset(14, 0));
     await tester.pump();
-    expect(previewKeys, [
-      [4, 0, 60],
-    ]);
+    expect(previewKeys, [4]);
     expect(calls.where((c) => c == 'releaseTiles'), hasLength(2));
     await drag.up();
     await tester.pumpAndSettle();

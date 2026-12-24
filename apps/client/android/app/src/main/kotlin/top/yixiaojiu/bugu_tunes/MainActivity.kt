@@ -87,18 +87,26 @@ class MainActivity : FlutterActivity() {
                         loader.getLookupKeyForAsset("assets/guitar.wav")) { controls.invokeMethod("position", it) }
                     result.success(null)
                 }
-                "preview" -> {
+                "preview", "tapTiles" -> {
                     if (service?.playing == true) {
                         result.error("busy","Playback in progress",null)
                         return@setMethodCallHandler
                     }
-                    audio!!.play(call.argument<List<List<Number>>>("notes")!!,call.argument<Int>("duration")!!,
-                        call.argument<Boolean>("loop")!!,call.argument<Int>("offset")!!,
-                        call.argument<String>("instrument")!!, call.argument<Boolean>("holdTiles")!!)
+                    if (call.method == "tapTiles") {
+                        audio!!.tapTiles(call.argument<List<Int>>("keys")!!, call.argument<Int>("duration")!!)
+                    } else {
+                        audio!!.play(call.argument<List<List<Number>>>("notes")!!, call.argument<Int>("duration")!!,
+                            call.argument<Boolean>("loop")!!, call.argument<Int>("offset")!!,
+                            call.argument<String>("instrument")!!)
+                    }
+                    result.success(null)
+                }
+                "stepOnTiles" -> {
+                    if (service?.playing != true) audio!!.stepOnTiles(call.arguments as Map<Int, Int>)
                     result.success(null)
                 }
                 "releaseTiles" -> {
-                    audio!!.releaseTiles()
+                    audio!!.stepOnTiles(emptyMap())
                     result.success(null)
                 }
                 "silence" -> {

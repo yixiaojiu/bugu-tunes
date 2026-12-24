@@ -10,6 +10,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'announcement/announcement.dart';
 import 'catalog.dart';
@@ -19,6 +20,7 @@ import 'windows_updater.dart';
 
 part 'ui.dart';
 part 'music_tiles/tiles.dart';
+part 'music_tiles/game.dart';
 part 'windows_store.dart';
 part 'settings.dart';
 part 'home.dart';

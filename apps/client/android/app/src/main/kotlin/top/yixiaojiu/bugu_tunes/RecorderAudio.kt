@@ -9,6 +9,7 @@ import android.os.Looper
 import java.io.DataInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.LinkedBlockingQueue
 import kotlin.math.roundToInt
 
 // 和网页共用 24 kHz 单声道采样。仅竖笛循环 0.40–1.56 秒的延音。
@@ -21,8 +22,16 @@ internal class RecorderAudio(assets: AssetManager, recorder: String, guitar: Str
         val bend = minOf(t, 0.018)
         val phase = 2 * Math.PI * tileFrequencies[key] * (t - 0.025 * bend * (1 - bend / 0.036))
         val wave = Math.sin(phase) + 0.21 * Math.sin(2 * phase) + 0.025 * Math.sin(3 * phase)
-        val gain = minOf(1.0, t / 0.004) * (0.14 + 0.12 * Math.exp(-maxOf(0.0, t - 0.004) / 0.016))
+        val gain = minOf(1.0, t / 0.004) * (0.25 + 0.12 * Math.exp(-maxOf(0.0, t - 0.004) / 0.016))
         return wave * gain * Math.exp(minOf(0, remaining) / 576.0)
+    }
+
+    // 双音与尾音先混合，只对超过 80% 满幅的峰值做软限幅。
+    private fun tilePcm(mixed: Double): Short {
+        val peak = Math.abs(mixed)
+        val sample = if (peak <= 0.8) mixed else
+            Math.copySign(0.8 + 0.18 * Math.tanh((peak - 0.8) / 0.18), mixed)
+        return (sample * 32767).roundToInt().toShort()
     }
 
     private val chords = load(assets, guitar, 67200)
@@ -31,12 +40,6 @@ internal class RecorderAudio(assets: AssetManager, recorder: String, guitar: Str
     private var position = 0
     private var length = 0
     private var repeat = false
-    @Volatile private var tilesReleased = false
-
-    fun releaseTiles() {
-        tilesReleased = true
-    }
-
     private val tick = object : Runnable {
         override fun run() {
             val track = active ?: return
@@ -61,21 +64,7 @@ internal class RecorderAudio(assets: AssetManager, recorder: String, guitar: Str
         return pcm
     }
 
-    fun stop() {
-        handler.removeCallbacks(tick)
-        active?.let {
-            active = null
-            it.pause()
-            it.flush()
-            progress(-1)
-        }
-    }
-
-    fun play(notes: List<List<Number>>, duration: Int, loop: Boolean, offset: Int, instrument: String, holdTiles: Boolean) {
-        val guitar = instrument == "guitar"
-        val tiles = instrument == "music_tiles"
-        stop()
-        val track = AudioTrack.Builder()
+    private fun newTrack() = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(24000)
@@ -85,37 +74,124 @@ internal class RecorderAudio(assets: AssetManager, recorder: String, guitar: Str
             .setBufferSizeInBytes(maxOf(4800, AudioTrack.getMinBufferSize(24000,
                 AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)))
             .build()
+
+    // 试玩以砖号跟踪持续音，手动点砖每次重新起音。按序消费，避免快速按下又松开时漏音。
+    private class TileEvent(val keys: Map<Int, Int>, val tap: Boolean, val durationMs: Int)
+    @Volatile private var session: LinkedBlockingQueue<TileEvent>? = null
+    private class Voice(val key: Int, val start: Int, var end: Int)
+
+    fun stepOnTiles(pressed: Map<Int, Int>) = enqueue(TileEvent(pressed, false, 0))
+
+    fun tapTiles(keys: List<Int>, durationMs: Int) =
+        enqueue(TileEvent(keys.withIndex().associate { it.index to it.value }, true, durationMs))
+
+    private fun enqueue(event: TileEvent) {
+        val current = session
+        if (current != null) {
+            current.add(event)
+            return
+        }
+        if (event.keys.isEmpty()) return
+        if (active != null) stop()
+        val queue = LinkedBlockingQueue<TileEvent>()
+        queue.add(event)
+        session = queue
+        Thread({
+            val track = newTrack()
+            try {
+                val block = ShortArray(240)
+                val mix = DoubleArray(block.size)
+                val voices = mutableMapOf<Int, Voice>()
+                var time = 0
+                while (session === queue) {
+                    // 尾音写完让 AudioTrack 播完缓冲区，等待下一次触控时不再写静音块。
+                    if (voices.isEmpty() && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.stop()
+                    }
+                    val change = if (voices.isEmpty()) queue.take() else queue.poll()
+                    if (session !== queue) break
+                    if (change != null) {
+                        for ((id, voice) in voices) {
+                            if (id !in change.keys && voice.end == Int.MAX_VALUE) {
+                                voice.end = maxOf(time, voice.start + 1440)
+                            }
+                        }
+                        for ((id, key) in change.keys) {
+                            if (change.tap || voices[id]?.end != Int.MAX_VALUE) {
+                                val end = if (change.durationMs == 0) Int.MAX_VALUE else time + change.durationMs * 24
+                                voices[id] = Voice(key, time, end)
+                            }
+                        }
+                    }
+                    if (voices.isEmpty()) continue
+                    if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+                    val live = voices.values.iterator()
+                    mix.fill(0.0)
+                    while (live.hasNext()) {
+                        val v = live.next()
+                        if (time - v.end >= 2400) {
+                            live.remove()
+                            continue
+                        }
+                        for (i in block.indices) {
+                            mix[i] += tileSample(v.key, time + i - v.start, v.end - time - i)
+                        }
+                    }
+                    for (i in block.indices) block[i] = tilePcm(mix[i])
+                    val written = track.write(block, 0, block.size)
+                    if (written <= 0) break
+                    time += written
+                }
+            } finally {
+                track.release()
+            }
+        }, "tile-trial").start()
+    }
+
+    fun stop() {
+        val pending = session
+        session = null
+        pending?.add(TileEvent(emptyMap(), false, 0))
+        handler.removeCallbacks(tick)
+        active?.let {
+            active = null
+            it.pause()
+            it.flush()
+            progress(-1)
+        }
+    }
+
+    fun play(notes: List<List<Number>>, duration: Int, loop: Boolean, offset: Int, instrument: String) {
+        val guitar = instrument == "guitar"
+        val tiles = instrument == "music_tiles"
+        stop()
+        val track = newTrack()
         active = track
         length = duration * 24
-        repeat = loop || holdTiles
-        tilesReleased = false
+        repeat = loop
         position = offset
         track.play()
         handler.post(tick)
         val initialFrames = length
         Thread({
             val block = ShortArray(480)
-            // 按住期间连续合成，松开后保留短按的最短音长和 100ms 尾音。
-            var frames = if (holdTiles) Int.MAX_VALUE else initialFrames
+            val frames = initialFrames
             var start = 0
             var index = 0
             while (active === track) {
-                if (holdTiles && tilesReleased && frames == Int.MAX_VALUE) {
-                    frames = maxOf(initialFrames, start + 2400)
-                }
                 val size = minOf(block.size, frames - start)
                 for (i in 0 until size) {
                     val time = start + i
                     if (tiles) {
-                        while (!holdTiles && index < notes.size && notes[index][2].toInt() * 24 + 2400 <= time) index++
+                        while (index < notes.size && notes[index][2].toInt() * 24 + 2400 <= time) index++
                         var mixed = 0.0
                         var j = index
                         while (j < notes.size && notes[j][1].toInt() * 24 <= time) {
                             val n = notes[j++]
-                            val end = if (holdTiles) frames - 2400 else n[2].toInt() * 24
+                            val end = n[2].toInt() * 24
                             mixed += tileSample(n[0].toInt(), time - n[1].toInt() * 24, end - time)
                         }
-                        block[i] = (mixed.coerceIn(-1.0, 1.0) * 32767).roundToInt().toShort()
+                        block[i] = tilePcm(mixed)
                         continue
                     }
                     while (index < notes.size && notes[index][2].toInt() * 24 <= time) index++
