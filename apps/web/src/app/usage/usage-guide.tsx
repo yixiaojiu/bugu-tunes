@@ -173,6 +173,7 @@ export function UsageGuide({ example }: { example: PublishedSong }) {
               ["tags", "string[]", false, t("usage.tags")],
               ["difficulty", "integer", false, t("usage.difficulty")],
               ["blueprint_codes", "string[]", false, t("usage.blueprints")],
+              ["ensemble", "object[]", false, t("usage.ensemble")],
               ["source", "string", false, t("usage.source")],
               ["owner_user_id · owner_username", "string", false, t("usage.owner")],
             ].map(([field, type, required, description]) => (

@@ -14,9 +14,10 @@ describe("谱面复制与导出格式化", () => {
     );
   });
 
-  it("导出 JSON 仅保留标准曲谱字段并剥离社区内部字段", () => {
+  it("导出单谱 JSON 时剥离站内 ID 和合奏关联", () => {
     const json = buildSongExportJson({
       id: "abcd1234",
+      ensemble: [{ song_id: "other123", offset_beats: -1 }],
       title: "小星星",
       bpm: 90,
       sheet: "| A A J J |",

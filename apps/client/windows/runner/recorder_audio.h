@@ -19,6 +19,15 @@ struct PreviewNote {
   int end_ms;
 };
 
+struct PreviewTrack {
+  std::vector<PreviewNote> notes;
+  bool guitar;
+  double gain;
+  size_t index = 0;
+
+  double Sample(int time, const std::vector<int16_t>& pcm, double target);
+};
+
 struct TileEvent {
   std::map<int, int> keys;
   bool tap = false;
@@ -35,12 +44,14 @@ class RecorderAudio {
                   const std::wstring& guitar_wav);
   bool IsLoaded() const { return loaded_; }
 
-  bool Play(const std::vector<PreviewNote>& notes,
+  bool Play(std::vector<PreviewTrack> tracks,
             int duration_ms,
             bool loop,
             int offset_ms,
-            const std::string& instrument,
-            bool hold_tiles = false);
+            int resume_ms,
+            bool tiles,
+            bool hold_tiles);
+  void SetVolumes(int first, int second);
   void StepOnTiles(const std::map<int, int>& pressed);
   void TapTiles(const std::vector<int>& keys, int duration_ms);
   void ReleaseTiles();
@@ -58,10 +69,11 @@ class RecorderAudio {
                       std::vector<int16_t>* out);
   void EnqueueTileEvent(TileEvent event);
   void WorkerLoop(uint64_t generation,
-                  std::vector<PreviewNote> notes,
+                  std::vector<PreviewTrack> tracks,
                   int duration_ms,
                   bool loop,
-                  const std::string& instrument,
+                  int resume_ms,
+                  bool tiles,
                   bool hold_tiles);
   void LiveTileLoop(uint64_t generation);
 
@@ -83,6 +95,8 @@ class RecorderAudio {
   std::atomic<bool> live_mode_{false};
   std::atomic<bool> completed_pending_{false};
   std::atomic<int> offset_ms_{0};
+  std::atomic<int> resume_ms_{0};
+  std::atomic<double> volumes_[2];
   std::atomic<int> length_frames_{0};
   std::atomic<bool> loop_{false};
   std::atomic<bool> tiles_released_{false};

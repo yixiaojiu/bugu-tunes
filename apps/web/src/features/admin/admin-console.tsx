@@ -15,8 +15,8 @@ import { Dialog } from "@/components/dialog";
 import {
   adminBatchApproveSubmissions,
   adminListSubmissions,
+  adminRequestChanges,
   adminReviewSubmission,
-  adminTakedownSong,
   isCommunityApiEnabled,
   loginAccount,
   logoutAccount,
@@ -25,10 +25,10 @@ import {
   useCurrentUser,
 } from "@/features/community/api";
 import { TurnstileWidget } from "@/features/community/turnstile-widget";
+import { TilePlayer } from "@/features/music-tiles/tile-player";
 import { useInstrumentSamples } from "@/features/sheet/audio";
 import { SampleNotice } from "@/features/sheet/key-pad";
 import { SheetView } from "@/features/sheet/sheet-view";
-import { TilePlayer } from "@/features/music-tiles/tile-player";
 import { usePreview } from "@/features/sheet/use-preview";
 import { AdminAnalyticsPanel } from "./admin-analytics-panel";
 
@@ -51,6 +51,16 @@ export function AdminConsole() {
   const [loginBusy, setLoginBusy] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "all">("pending");
+  const [songId, setSongId] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("song_id")?.trim();
+    if (id) {
+      setSongId(id);
+      setSearch(id);
+      setStatusFilter("all");
+    }
+  }, []);
   const [submissions, setSubmissions] = useState<AdminSubmissionItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,22 +71,25 @@ export function AdminConsole() {
   const confirmBatchRef = useRef<HTMLDialogElement>(null);
 
   const listRequest = useRef(0);
-  const loadList = useCallback(async (status: SubmissionStatus | "all") => {
-    const request = ++listRequest.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const items = await adminListSubmissions(status);
-      if (request === listRequest.current) setSubmissions(items);
-    } catch (err) {
-      if (request === listRequest.current) {
-        setSubmissions([]);
-        setError((err as Error).message);
+  const loadList = useCallback(
+    async (status: SubmissionStatus | "all") => {
+      const request = ++listRequest.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const items = await adminListSubmissions(status, songId);
+        if (request === listRequest.current) setSubmissions(items);
+      } catch (err) {
+        if (request === listRequest.current) {
+          setSubmissions([]);
+          setError((err as Error).message);
+        }
+      } finally {
+        if (request === listRequest.current) setLoading(false);
       }
-    } finally {
-      if (request === listRequest.current) setLoading(false);
-    }
-  }, []);
+    },
+    [songId],
+  );
 
   const adminId = user?.role === "admin" ? user.id : null;
   useEffect(() => {
@@ -239,23 +252,18 @@ export function AdminConsole() {
     }
   }
 
-  async function handleTakedown(songId: string) {
-    setBusyId(songId);
+  async function handleTakedown(item: AdminSubmissionItem, note: string) {
+    if (!item.current_song) return;
+    setBusyId(item.song_id);
     setError(null);
     setBatchNotice(null);
     try {
-      await adminTakedownSong(songId);
-      if (
-        statusFilter === "rejected" ||
-        submissions.some((item) => item.song_id === songId && item.status === "pending")
-      ) {
-        // 下架还会驳回待审修订，重新读取服务端生成的审核记录。
-        await loadList(statusFilter);
-      } else {
-        setSubmissions((items) =>
-          items.map((item) => (item.song_id === songId ? { ...item, current_song: null } : item)),
-        );
-      }
+      await adminRequestChanges(item.song_id, {
+        updated_at: item.current_song.updated_at,
+        review_note: note,
+      });
+      await loadList(statusFilter);
+      setBatchNotice(t("admin.returned", { title: item.current_song.title }));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -264,7 +272,7 @@ export function AdminConsole() {
   }
 
   async function handleApproveAll() {
-    const ids = submissions.filter((item) => item.status === "pending").map((item) => item.id);
+    const ids = pendingItems.map((item) => item.id);
     if (ids.length === 0) return;
     confirmBatchRef.current?.close();
     setBatchBusy(true);
@@ -296,8 +304,22 @@ export function AdminConsole() {
   }
 
   const pendingItems =
-    statusFilter === "pending" ? submissions.filter((item) => item.status === "pending") : [];
+    statusFilter === "pending"
+      ? submissions.filter((item) => item.status === "pending" && !needsCorrectionReview(item))
+      : [];
   const actionDisabled = busyId !== null || batchBusy;
+
+  function filterById(id: string, status: SubmissionStatus | "all") {
+    setBatchNotice(null);
+    setSearch(id);
+    setSongId(id);
+    setStatusFilter(status);
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("song_id", id);
+    else url.searchParams.delete("song_id");
+    window.history.replaceState(null, "", url);
+    if (id === songId && status === statusFilter) void loadList(status);
+  }
 
   return (
     <main className="mx-auto max-w-4xl px-4 pb-12">
@@ -348,10 +370,7 @@ export function AdminConsole() {
             key={tab.value}
             type="button"
             disabled={actionDisabled}
-            onClick={() => {
-              setBatchNotice(null);
-              setStatusFilter(tab.value);
-            }}
+            onClick={() => filterById("", tab.value)}
             className={`rounded-full px-4 py-1.5 text-sm font-black transition ${
               statusFilter === tab.value
                 ? "bg-peach text-white shadow-[0_3px_0_#e07f4a]"
@@ -361,6 +380,29 @@ export function AdminConsole() {
             {tab.label}
           </button>
         ))}
+        <form
+          className="flex items-center gap-2 rounded-full bg-white/70 py-1 pl-4 pr-1 text-sm font-bold ring-1 ring-white"
+          onSubmit={(event) => {
+            event.preventDefault();
+            filterById(search.trim(), "all");
+          }}
+        >
+          <input
+            type="search"
+            className="w-32 bg-transparent outline-none"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t("admin.searchId")}
+            aria-label={t("admin.searchId")}
+          />
+          <button
+            type="submit"
+            disabled={actionDisabled}
+            className="rounded-full bg-ink px-3 py-1 text-white"
+          >
+            {t("admin.search")}
+          </button>
+        </form>
         {statusFilter === "pending" && pendingItems.length > 0 && (
           <button
             type="button"
@@ -404,7 +446,14 @@ export function AdminConsole() {
               busy={batchBusy || busyId === item.id || busyId === item.song_id}
               onApprove={() => void handleReview(item.id, "approve")}
               onReject={() => void handleReview(item.id, "reject")}
-              onTakedown={() => void handleTakedown(item.song_id)}
+              onTakedown={
+                item.status === "approved" &&
+                submissions.find(
+                  (row) => row.song_id === item.song_id && row.status === "approved",
+                ) === item
+                  ? (reason) => void handleTakedown(item, reason)
+                  : undefined
+              }
             />
           ))}
         </div>
@@ -439,6 +488,10 @@ export function AdminConsole() {
   );
 }
 
+function needsCorrectionReview(item: AdminSubmissionItem) {
+  return item.status === "pending" && item.action === "update" && item.current_song === null;
+}
+
 function AdminSubmissionCard({
   item,
   note,
@@ -454,9 +507,11 @@ function AdminSubmissionCard({
   busy: boolean;
   onApprove: () => void;
   onReject: () => void;
-  onTakedown: () => void;
+  onTakedown?: (reason: string) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const changeDialog = useRef<HTMLDialogElement>(null);
+  const [reason, setReason] = useState("");
   const parsedSheet = useMemo(() => {
     try {
       return parseSheet(item.payload.sheet, item.payload.instrument);
@@ -487,6 +542,11 @@ function AdminSubmissionCard({
                   : t("admin.rejected")}
             </span>
             <h2 className="text-xl font-black">{item.payload.title}</h2>
+            {needsCorrectionReview(item) && (
+              <span className="rounded-full bg-[#ffe7ef] px-3 py-1 text-xs font-black text-[#ac345a]">
+                {t("admin.correction")}
+              </span>
+            )}
           </div>
           {item.payload.subtitle && (
             <p className="mt-0.5 text-sm font-semibold text-ink/60">{item.payload.subtitle}</p>
@@ -626,16 +686,60 @@ function AdminSubmissionCard({
         </div>
       )}
 
-      {item.current_song !== null && item.status !== "pending" && (
-        <div className="mt-3 flex justify-end">
+      {item.current_song !== null && onTakedown && (
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+          <Link
+            href={`/song?id=${encodeURIComponent(item.song_id)}`}
+            prefetch={false}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs font-bold text-ink/70 underline underline-offset-4"
+          >
+            {t("admin.viewLive")} ↗
+          </Link>
           <button
             type="button"
             disabled={busy}
-            onClick={onTakedown}
+            onClick={() => changeDialog.current?.showModal()}
             className="rounded-full bg-white px-3 py-1.5 text-xs font-black text-[#c0446b] ring-1 ring-[#f2c4d4] hover:bg-[#ffe7ef] disabled:opacity-50"
           >
             {t("admin.remove")}
           </button>
+          <Dialog ref={changeDialog}>
+            <h2 className="text-lg font-black wrap-anywhere">
+              {t("admin.confirmRemove", { title: item.current_song.title })}
+            </h2>
+            <p className="my-3 text-sm font-semibold text-ink/70">{t("admin.changeHint")}</p>
+            <textarea
+              rows={3}
+              maxLength={200}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              aria-label={t("admin.reason")}
+              placeholder={t("admin.reason")}
+              className="w-full resize-none rounded-2xl bg-white px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-peach"
+            />
+            <div className="mt-4 flex justify-center gap-3 text-sm font-black">
+              <button
+                type="button"
+                className="rounded-full bg-white px-5 py-2.5"
+                onClick={() => changeDialog.current?.close()}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                className="rounded-full bg-[#c0446b] px-5 py-2.5 text-white disabled:opacity-40"
+                disabled={busy || !reason.trim()}
+                onClick={() => {
+                  changeDialog.current?.close();
+                  onTakedown(reason.trim());
+                }}
+              >
+                {t("admin.remove")}
+              </button>
+            </div>
+          </Dialog>
         </div>
       )}
     </article>

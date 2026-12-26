@@ -33,72 +33,34 @@ bool get isDesktopPlatform =>
     defaultTargetPlatform == TargetPlatform.macOS ||
     defaultTargetPlatform == TargetPlatform.linux;
 
-/// 与网站 decorations.tsx 一致的顶部彩旗装饰条（用于桌面端宽屏顶部）。
 class BuntingBar extends StatelessWidget {
   const BuntingBar({super.key});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 18,
-    width: double.infinity,
-    child: CustomPaint(painter: _BuntingPainter()),
-  );
-}
-
-class _BuntingPainter extends CustomPainter {
-  static const _colors = [
-    Color(0xffff8fb1),
-    Color(0xffffd25e),
-    Color(0xff7cc2ff),
-    Color(0xff7fd6a4),
-    Color(0xffff9f68),
-    Color(0xffb9a6f2),
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final linePaint = Paint()
-      ..color = const Color(0x99c9a48f)
-      ..strokeWidth = 1.4;
-    canvas.drawLine(Offset(0, 1.5), Offset(size.width, 1.5), linePaint);
-
-    const step = 42.0;
-    const width = 18.0;
-    const height = 14.0;
-    var index = 0;
-    for (var x = 14.0; x < size.width - 10; x += step) {
-      final paint = Paint()
-        ..color = _colors[index % _colors.length].withValues(alpha: .88);
-      final path = Path()
-        ..moveTo(x - width / 2, 2)
-        ..lineTo(x + width / 2, 2)
-        ..lineTo(x + (index.isEven ? 1.5 : -1.5), height + 2)
-        ..close();
-      canvas.drawPath(path, paint);
-      index++;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  Widget build(BuildContext context) =>
+      const CustomPaint(size: Size.fromHeight(40), painter: _BuntingPainter());
 }
 
 /// 与网站 song-card.tsx 一致的乐器徽章配色。
-Widget instrumentBadge(Instrument instrument, String label) {
+Widget instrumentBadge(
+  Instrument instrument,
+  String label, {
+  bool large = false,
+}) {
   final (bg, fg) = switch (instrument) {
     Instrument.guitar => (const Color(0xffffefd6), const Color(0xff9b5518)),
     Instrument.musicTiles => (const Color(0xffdcf5e8), const Color(0xff226959)),
     Instrument.recorder => (const Color(0xffe3f2ff), const Color(0xff286399)),
   };
   return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    padding: EdgeInsets.symmetric(horizontal: large ? 10 : 8, vertical: 2),
     decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
     child: Text(
       label,
       style: TextStyle(
-        fontSize: 11,
-        height: 1.25,
-        fontWeight: FontWeight.w800,
+        fontSize: large ? 14 : 12,
+        height: large ? 20 / 14 : 16 / 12,
+        fontWeight: FontWeight.w700,
         color: fg,
       ),
     ),
@@ -117,54 +79,15 @@ const noteColors = [
 ];
 const solfege = ['do', 're', 'mi', 'fa', 'sol', 'la', 'ti'];
 
-/// 难度 1–3 用三颗星表示，配色与网站 StarIcon 一致。
-Widget stars(int level, {double size = 15}) => Row(
-  mainAxisSize: MainAxisSize.min,
-  children: [
-    for (var i = 1; i <= 3; i++)
-      Icon(
-        Icons.star_rounded,
-        size: size,
-        color: i <= level ? sunny : const Color(0xfff3e3d6),
-      ),
-  ],
-);
+Widget stars(int level, {double size = 15}) => _scoreStars(level, size);
 
-/// 与网站相同的暖色渐变底：左上奶油、右上淡紫，自上而下由桃粉过渡到淡紫。
 class Backdrop extends StatelessWidget {
-  const Backdrop({super.key, required this.child});
+  const Backdrop({super.key, required this.child, this.fullscreen = false});
   final Widget child;
-
+  final bool fullscreen;
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xffffe9dc), Color(0xffffe1ea), Color(0xffece4ff)],
-        stops: [0, .45, 1],
-      ),
-    ),
-    child: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(-.7, -1),
-          radius: 1.1,
-          colors: [Color(0xe6ffe9c8), Color(0x00ffe9c8)],
-        ),
-      ),
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(.8, -.6),
-            radius: .9,
-            colors: [Color(0xccd6cdff), Color(0x00d6cdff)],
-          ),
-        ),
-        child: child,
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _PageBackground(fullscreen), child: child);
 }
 
 enum Tone { peach, white, danger }
@@ -206,11 +129,9 @@ class _ChunkyState extends State<Chunky> {
     return Semantics(
       button: true,
       enabled: enabled,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? (_) => setState(() => down = true) : null,
-        onTapUp: enabled ? (_) => setState(() => down = false) : null,
-        onTapCancel: enabled ? () => setState(() => down = false) : null,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onHighlightChanged: (pressed) => setState(() => down = pressed),
         onTap: widget.onPressed,
         child: Opacity(
           opacity: enabled ? 1 : .45,
@@ -370,7 +291,8 @@ class RoundKey extends StatelessWidget {
     return Semantics(
       button: true,
       label: '$label $caption',
-      child: GestureDetector(
+      child: InkWell(
+        customBorder: const CircleBorder(),
         onTap: onTap,
         child: AspectRatio(
           aspectRatio: 1,
@@ -427,3 +349,899 @@ class RoundKey extends StatelessWidget {
     );
   }
 }
+
+Widget _pageLink(
+  String label,
+  VoidCallback onTap, {
+  IconData? icon,
+  bool compact = false,
+  bool highlight = false,
+}) {
+  final small = compact || highlight;
+  final color = highlight ? const Color(0xffd46f38) : ink.withValues(alpha: .7);
+  return Material(
+    color: compact
+        ? Colors.white
+        : highlight
+        ? const Color(0xbfffffff)
+        : const Color(0x99ffffff),
+    shape: StadiumBorder(
+      side: BorderSide(
+        strokeAlign: BorderSide.strokeAlignOutside,
+        color: compact
+            ? keyShadow
+            : highlight
+            ? peach.withValues(alpha: .45)
+            : Colors.white,
+      ),
+    ),
+    child: InkWell(
+      customBorder: const StadiumBorder(),
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 12,
+          vertical: compact ? 4 : 6,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            if (icon != null) Icon(icon, size: small ? 14 : 16, color: color),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                strutStyle: StrutStyle(
+                  fontSize: small ? 12 : 14,
+                  height: small ? 16 / 12 : 20 / 14,
+                  forceStrutHeight: true,
+                ),
+                style: TextStyle(
+                  fontSize: small ? 12 : 14,
+                  height: small ? 16 / 12 : 20 / 14,
+                  fontWeight: small ? FontWeight.w900 : FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Widget _roundAction(
+  IconData icon, {
+  String? label,
+  Color color = const Color(0xa64b3a55),
+  Color background = const Color(0xccffffff),
+  VoidCallback? onTap,
+}) {
+  final content = SizedBox(
+    height: 40,
+    child: Padding(
+      padding: EdgeInsets.symmetric(horizontal: label == null ? 10 : 12),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          Icon(icon, size: label == null ? 20 : 16, color: color),
+          if (label != null)
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  height: 16 / 12,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+  return Material(
+    color: background,
+    shape: const StadiumBorder(),
+    child: onTap == null
+        ? content
+        : InkWell(
+            onTap: onTap,
+            customBorder: const StadiumBorder(),
+            child: content,
+          ),
+  );
+}
+
+Widget _sheetTag(
+  String label,
+  Color background, [
+  Color color = const Color(0xb34b3a55),
+]) => Container(
+  decoration: ShapeDecoration(color: background, shape: const StadiumBorder()),
+  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+  child: Text(label, style: TextStyle(color: color)),
+);
+
+/// 曲谱、输入方式和播放器共用的白色胶囊选择器。
+class _PillTabs extends StatelessWidget {
+  const _PillTabs({
+    required this.labels,
+    required this.selected,
+    required this.onChanged,
+    required this.compact,
+    this.notation = false,
+    this.hints,
+  });
+  final List<String> labels;
+  final List<String>? hints;
+  final int selected;
+  final bool compact, notation;
+  final ValueChanged<int>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final stretch = !compact && !notation;
+    final size = compact ? (notation ? 11.0 : 12.0) : (notation ? 14.0 : 16.0);
+    Widget item(int i) {
+      final active = selected == i;
+      final child = Semantics(
+        selected: active,
+        button: true,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onChanged == null ? null : () => onChanged!(i),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? (notation ? 8 : 10) : (notation ? 12 : 8),
+              vertical: compact ? 4 : (notation ? 6 : 8),
+            ),
+            decoration: BoxDecoration(
+              color: active ? Colors.white : Colors.transparent,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: keyShadow,
+                        offset: Offset(
+                          0,
+                          stretch
+                              ? 3
+                              : compact && notation
+                              ? 1
+                              : 2,
+                        ),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    labels[i],
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: active
+                          ? ink
+                          : ink.withValues(
+                              alpha: notation
+                                  ? .45
+                                  : compact
+                                  ? .55
+                                  : .60,
+                            ),
+                      fontSize: size,
+                      letterSpacing: notation && !compact ? .7 : 0,
+                      height:
+                          (compact
+                              ? 16
+                              : notation
+                              ? 20
+                              : 24) /
+                          size,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                if (hints != null)
+                  Text(
+                    hints![i],
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: ink.withValues(alpha: .5),
+                      fontSize: 12,
+                      height: 16 / 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return stretch ? Expanded(child: child) : child;
+    }
+
+    return Container(
+      padding: EdgeInsets.all(
+        compact
+            ? 2
+            : notation
+            ? 4
+            : 6,
+      ),
+      decoration: BoxDecoration(
+        color: compact
+            ? const Color(0xe6fff8ef)
+            : Colors.white.withValues(alpha: .5),
+        borderRadius: BorderRadius.circular(28),
+        border: compact
+            ? null
+            : Border.all(
+                color: Colors.white,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              ),
+      ),
+      child: Row(
+        mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
+        spacing: compact && notation
+            ? 2
+            : stretch
+            ? 6
+            : 4,
+        children: [for (var i = 0; i < labels.length; i++) item(i)],
+      ),
+    );
+  }
+}
+
+Widget _scoreStars(int count, double size) =>
+    CustomPaint(size: Size(3 * size, size), painter: _ScoreStars(count));
+
+class _ScoreStars extends CustomPainter {
+  const _ScoreStars(this.count);
+  final int count;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final star = Path()
+      ..moveTo(12, 2.8)
+      ..lineTo(14.6, 8.4)
+      ..lineTo(20.7, 9.1)
+      ..lineTo(16.2, 13.3)
+      ..lineTo(17.4, 19.3)
+      ..lineTo(12, 16.3)
+      ..lineTo(6.6, 19.3)
+      ..lineTo(7.8, 13.3)
+      ..lineTo(3.3, 9.1)
+      ..lineTo(9.4, 8.4)
+      ..close();
+    canvas.save();
+    canvas.scale(size.height / 24);
+    for (var i = 0; i < (size.width / size.height).round(); i++) {
+      canvas.drawPath(
+        star,
+        Paint()..color = i < count ? sunny : const Color(0xfff3e3d6),
+      );
+      canvas.drawPath(
+        star,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 1.4
+          ..color = i < count
+              ? const Color(0xfff2a93b)
+              : const Color(0xffe6cfbd),
+      );
+      canvas.translate(24, 0);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ScoreStars oldDelegate) => count != oldDelegate.count;
+}
+
+class _BuntingPainter extends CustomPainter {
+  const _BuntingPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawLine(
+      const Offset(0, 8.5),
+      Offset(size.width, 8.5),
+      Paint()..color = const Color(0xffc9a48f),
+    );
+    final unit = math.min(18.0, (size.width - 16) / 24);
+    final flag = Path()
+      ..moveTo(1, 0)
+      ..lineTo(17, 0)
+      ..lineTo(9, 20)
+      ..close();
+    for (var i = 0; i < 24; i++) {
+      canvas.save();
+      canvas.translate(8 + (size.width - 16 - unit) * i / 23 + unit / 2, 8);
+      canvas.rotate(i.isEven ? .052 : -.052);
+      canvas.scale(unit / 18);
+      canvas.translate(-9, 0);
+      canvas.drawPath(
+        flag,
+        Paint()..color = const [sakura, sunny, sky, mint, peach, lilac][i % 6],
+      );
+      canvas.drawPath(
+        flag,
+        Paint()
+          ..color = const Color(0x99ffffff)
+          ..style = PaintingStyle.stroke,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BuntingPainter oldDelegate) => false;
+}
+
+class _PageBackground extends CustomPainter {
+  const _PageBackground(this.fullscreen);
+  final bool fullscreen;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xffffe9dc), Color(0xffffe1ea), Color(0xffece4ff)],
+          stops: [0, .45, 1],
+        ).createShader(rect),
+    );
+    if (fullscreen) return;
+    // CSS circle 的半径以圆心到最远角的距离为准。
+    final w = size.width, h = size.height;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset(.9 * w, .2 * h),
+          Offset(.9 * w, .8 * h).distance * .40,
+          const [Color(0xccd6cdff), Color(0x00d6cdff)],
+        ),
+    );
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          Offset(.15 * w, 0),
+          Offset(.85 * w, h).distance * .45,
+          const [Color(0xe6ffe9c8), Color(0x00ffe9c8)],
+        ),
+    );
+    final sparkle = Path()
+      ..moveTo(0, -1)
+      ..quadraticBezierTo(.1, -.1, 1, 0)
+      ..quadraticBezierTo(.1, .1, 0, 1)
+      ..quadraticBezierTo(-.1, .1, -1, 0)
+      ..quadraticBezierTo(-.1, -.1, 0, -1);
+    for (final (x, y, r) in const [
+      (.06, .18, 7.0),
+      (.88, .12, 9.0),
+      (.72, .38, 5.0),
+      (.14, .62, 6.0),
+      (.93, .70, 7.0),
+      (.4, .08, 5.0),
+    ]) {
+      canvas.save();
+      canvas.translate(x * w + r, y * h + r);
+      canvas.scale(r);
+      canvas.drawPath(sparkle, Paint()..color = Colors.white70);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PageBackground oldDelegate) =>
+      fullscreen != oldDelegate.fullscreen;
+}
+
+/// 首页难度和「我的曲谱」使用同一组深色选中态。
+class _FilterTabs extends StatelessWidget {
+  const _FilterTabs({
+    required this.labels,
+    required this.selected,
+    required this.onChanged,
+  });
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final font = width < 390 ? 12.0 : 14.0;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: const ShapeDecoration(
+        color: Color(0x99ffffff),
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: Colors.white,
+            strokeAlign: BorderSide.strokeAlignOutside,
+          ),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (index, name) in labels.indexed)
+            Semantics(
+              button: true,
+              selected: selected == index,
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: () => onChanged(index),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  decoration: ShapeDecoration(
+                    color: selected == index ? ink : Colors.transparent,
+                    shape: const StadiumBorder(),
+                  ),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: width < 360
+                        ? 6
+                        : width < 640
+                        ? 8
+                        : 16,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    name,
+                    style: TextStyle(
+                      color: selected == index
+                          ? Colors.white
+                          : const Color(0xb34b3a55),
+                      fontSize: font,
+                      height: (font == 12 ? 16 : 20) / font,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SelectPill extends StatelessWidget {
+  const _SelectPill({
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    this.selectionLabel,
+    this.icon,
+    this.embedded = false,
+  });
+  final String label;
+  final String value;
+  final Map<String, String> options;
+  final String? selectionLabel;
+  final ValueChanged<String> onChanged;
+  final IconData? icon;
+  final bool embedded;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 640;
+    final iconOnly = icon != null && width < (isDesktopPlatform ? 920 : 365);
+    return PopupMenuButton<String>(
+      tooltip: label,
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      borderRadius: BorderRadius.circular(24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      elevation: 5,
+      shadowColor: ink.withValues(alpha: .25),
+      onSelected: onChanged,
+      itemBuilder: (_) => [
+        for (final entry in options.entries)
+          PopupMenuItem(
+            value: entry.key,
+            height: 44,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    entry.value,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (entry.key == value)
+                  const Icon(Icons.check_rounded, size: 18, color: peachDeep),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        height: embedded || icon != null ? 34 : 40,
+        constraints: BoxConstraints(maxWidth: embedded && compact ? 124 : 194),
+        padding: EdgeInsets.symmetric(horizontal: compact || iconOnly ? 9 : 14),
+        decoration: embedded
+            ? null
+            : const ShapeDecoration(
+                color: Color(0xb3ffffff),
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: Colors.white,
+                    strokeAlign: BorderSide.strokeAlignOutside,
+                  ),
+                ),
+              ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            if (icon != null)
+              Icon(icon, size: 16, color: const Color(0xb34b3a55)),
+            if (!iconOnly) ...[
+              Flexible(
+                child: Text(
+                  selectionLabel ?? options[value]!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: compact ? 12 : 14,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xcc4b3a55),
+                  ),
+                ),
+              ),
+              const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: Color(0xa64b3a55),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _softPanel(
+  Widget child, {
+  EdgeInsetsGeometry padding = const EdgeInsets.all(20),
+}) => Container(
+  padding: padding,
+  decoration: BoxDecoration(
+    color: const Color(0x99ffffff),
+    borderRadius: BorderRadius.circular(24),
+    border: Border.all(
+      color: Colors.white,
+      strokeAlign: BorderSide.strokeAlignOutside,
+    ),
+  ),
+  child: child,
+);
+
+Widget _toolLink(
+  String label,
+  VoidCallback onTap, {
+  IconData? icon,
+  bool primary = false,
+}) => Material(
+  color: primary ? ink : const Color(0xb3ffffff),
+  shape: StadiumBorder(
+    side: primary
+        ? BorderSide.none
+        : const BorderSide(
+            color: Colors.white,
+            strokeAlign: BorderSide.strokeAlignOutside,
+          ),
+  ),
+  child: InkWell(
+    customBorder: const StadiumBorder(),
+    onTap: onTap,
+    child: Builder(
+      builder: (context) {
+        final width = MediaQuery.sizeOf(context).width;
+        final color = primary ? Colors.white : ink;
+        return Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: width < 640 ? 10 : 16,
+            vertical: 8,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 6,
+            children: [
+              if (icon != null) Icon(icon, color: color, size: 16),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: width < 390 ? 12 : 14,
+                    height: width < 390 ? 16 / 12 : 20 / 14,
+                    color: color,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  ),
+);
+
+const _subheading = TextStyle(
+  fontSize: 16,
+  height: 1.5,
+  fontWeight: FontWeight.w900,
+);
+const _fieldLabel = TextStyle(
+  fontSize: 12,
+  height: 16 / 12,
+  fontWeight: FontWeight.w800,
+  color: Color(0xa64b3a55),
+);
+
+InputDecoration _textInput({
+  String? hint,
+  Widget? suffix,
+  bool invalid = false,
+}) {
+  final border = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(16),
+    borderSide: BorderSide(color: invalid ? danger : keyShadow),
+  );
+  return InputDecoration(
+    isDense: true,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    fillColor: Colors.white,
+    filled: true,
+    hintText: hint,
+    hintStyle: const TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+      color: Color(0x804b3a55),
+    ),
+    enabledBorder: border,
+    border: border,
+    focusedBorder: border.copyWith(
+      borderSide: const BorderSide(color: peach, width: 2),
+    ),
+    suffixIcon: suffix,
+  );
+}
+
+/// 二级页的彩旗与返回入口随页面一起滚动，正文保持与 Web 一致的留白。
+class _PageIntro extends StatelessWidget {
+  const _PageIntro({
+    required this.title,
+    required this.back,
+    required this.onBack,
+    this.description,
+    this.action,
+    this.badge,
+  });
+  final String title, back;
+  final String? description;
+  final VoidCallback onBack;
+  final Widget? action, badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 640;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [_pageLink(back, onBack), ?action],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: wide ? 36 : 30,
+                height: wide ? 40 / 36 : 1.2,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            ?badge,
+          ],
+        ),
+        if (description != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            description!,
+            style: const TextStyle(
+              fontSize: 16,
+              height: 1.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0x994b3a55),
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+}
+
+Widget _stepHeading(int step, String title, {String? tag}) => Row(
+  mainAxisSize: MainAxisSize.min,
+  spacing: 8,
+  children: [
+    Container(
+      width: 24,
+      height: 24,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(shape: BoxShape.circle, color: peach),
+      child: Text(
+        '$step',
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w900,
+          color: Colors.white,
+        ),
+      ),
+    ),
+    Flexible(
+      child: Text(
+        title,
+        style: tag == null ? _subheading : _subheading.copyWith(fontSize: 18),
+      ),
+    ),
+    if (tag != null) pill(tag, color: cream),
+  ],
+);
+
+class _InstrumentPicker extends StatelessWidget {
+  const _InstrumentPicker(
+    this.home,
+    this.value,
+    this.onChanged, {
+    this.importing = false,
+  });
+  final _RecorderPageState home;
+  final Instrument value;
+  final ValueChanged<Instrument> onChanged;
+  final bool importing;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: importing
+        ? const EdgeInsets.only(bottom: 4)
+        : const EdgeInsets.all(4),
+    decoration: importing
+        ? null
+        : const ShapeDecoration(
+            color: Color(0xe6fff8ef),
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: keyShadow,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              ),
+            ),
+          ),
+    child: Row(
+      spacing: importing ? 6 : 0,
+      children: [
+        for (final item in Instrument.values)
+          Expanded(
+            child: Semantics(
+              selected: value == item,
+              button: true,
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: () => onChanged(item),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  height: importing ? 44 : 40,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: importing && value == item
+                        ? peach
+                        : importing || value == item
+                        ? Colors.white
+                        : Colors.transparent,
+                    shadows: importing || value == item
+                        ? [
+                            BoxShadow(
+                              color: importing && value == item
+                                  ? peachDeep
+                                  : keyShadow,
+                              offset: Offset(0, importing ? 4 : 1),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      home.instrumentName(item),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        color: importing && value == item
+                            ? Colors.white
+                            : value == item || importing
+                            ? ink
+                            : const Color(0x8c4b3a55),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+Widget _scrollPage(List<Widget> children, {double maxWidth = 768}) => Backdrop(
+  child: Scaffold(
+    backgroundColor: Colors.transparent,
+    body: SafeArea(
+      child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        child: Column(
+          children: [
+            const BuntingBar(),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 36),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  ),
+);
+
+const _supportingText = TextStyle(
+  fontSize: 14,
+  height: 20 / 14,
+  fontWeight: FontWeight.w700,
+  color: Color(0x994b3a55),
+);

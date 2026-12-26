@@ -169,18 +169,25 @@ export function layoutTiles(plan: ReturnType<typeof planTiles>, span: number | n
   }
   let side = 0;
   const spots = [];
+  // 粗网格有四种起点。只统计居中单音，不为对齐改变落点和节奏。
+  const aligned = [0, 0, 0, 0];
   for (const [step, tiles] of cells) {
     const p = tilePosition(path, step);
     side = tiles.length === 2 ? -1 : cells.has(step - 1) ? -side : cells.has(step + 1) ? -1 : 0;
-    spots.push({
-      step,
-      x: p.x - 1 + (p.across ? side : 0),
-      y: p.y - 1 + (p.across ? 0 : side),
-      across: p.across,
-      tiles,
-    });
+    const x = p.x - 1 + (p.across ? side : 0);
+    const y = p.y - 1 + (p.across ? 0 : side);
+    if (side === 0) aligned[(x % 2) + 2 * (y % 2)]++;
+    spots.push({ step, x, y, across: p.across, tiles });
   }
-  return { path, spots, cols: x + 4, rows: high - low + 4 };
+  const origin = aligned.indexOf(Math.max(...aligned));
+  return {
+    path,
+    spots,
+    cols: x + 4,
+    rows: high - low + 4,
+    gridX: origin % 2,
+    gridY: Math.floor(origin / 2),
+  };
 }
 
 /** 竖笛试转只接受原速单音路线。原生地砖的调速和投稿规则保持独立。 */

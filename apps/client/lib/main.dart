@@ -14,6 +14,8 @@ import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'announcement/announcement.dart';
 import 'catalog.dart';
+import 'diagnostics.dart';
+import 'ensemble/ensemble.dart';
 import 'songs.dart';
 import 'music_tiles/plan.dart';
 import 'sheet/song_export.dart';
@@ -34,6 +36,10 @@ part 'performance/guide.dart';
 part 'sheet/song_page.dart';
 part 'sheet/sheet_view.dart';
 part 'sheet/preview.dart';
+part 'sheet/practice_pad.dart';
+part 'ensemble/ensemble_page.dart';
+part 'ensemble/ensemble_sheet.dart';
+part 'ensemble/song_picker.dart';
 part 'editor/creation_page.dart';
 part 'editor/song_editor.dart';
 part 'account/profile_page.dart';
@@ -44,7 +50,20 @@ part 'account/turnstile.dart';
 
 const controls = MethodChannel('top.yixiaojiu.bugu_tunes/recorder');
 
-void main() => runApp(const BuguTunes());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (details) {
+    diagnostic?.call(
+      'flutter ${diagnosticError(details.exception, details.stack)}',
+    );
+    FlutterError.presentError(details);
+  };
+  ui.PlatformDispatcher.instance.onError = (error, stack) {
+    diagnostic?.call('uncaught ${diagnosticError(error, stack)}');
+    return false;
+  };
+  runApp(const BuguTunes());
+}
 
 String appName(BuildContext context) =>
     switch (Localizations.localeOf(context).languageCode) {
@@ -118,7 +137,12 @@ final theme = ThemeData(
   textButtonTheme: TextButtonThemeData(
     style: TextButton.styleFrom(
       foregroundColor: orange,
-      textStyle: const TextStyle(fontWeight: FontWeight.w800),
+      textStyle: const TextStyle(
+        fontFamily: 'Nunito',
+        fontSize: 14,
+        height: 20 / 14,
+        fontWeight: FontWeight.w800,
+      ),
     ),
   ),
   filledButtonTheme: FilledButtonThemeData(
@@ -126,7 +150,12 @@ final theme = ThemeData(
       backgroundColor: peach,
       foregroundColor: Colors.white,
       minimumSize: const Size(48, 48),
-      textStyle: const TextStyle(fontWeight: FontWeight.w900),
+      textStyle: const TextStyle(
+        fontFamily: 'Nunito',
+        fontSize: 14,
+        height: 20 / 14,
+        fontWeight: FontWeight.w900,
+      ),
     ),
   ),
   inputDecorationTheme: InputDecorationTheme(
@@ -238,6 +267,8 @@ class _RecorderPageState extends State<RecorderPage>
     with WidgetsBindingObserver {
   final changes = ValueNotifier<int>(0);
   final search = TextEditingController();
+  final favoriteSearch = TextEditingController();
+  String favoriteSort = 'saved';
   final scroll = ScrollController();
   late Catalog catalog;
   Timer? announcementTimer;
@@ -246,14 +277,23 @@ class _RecorderPageState extends State<RecorderPage>
   final hiddenBanners = <String>{};
   WindowsPlayerStore? winStore;
   Map<String, dynamic> winStatus = {};
+  WindowsDiagnostics? windowsLogs;
+  bool exportingLogs = false;
   bool winAlwaysOnTop = false;
   late String version;
   late int code;
   Map<String, dynamic> player = {};
   List<Song> songs = [];
+  Map<String, Map<String, EnsemblePartner>> partners = {};
   int section = 0;
+  int myTab = 0;
   String source = 'all';
   Instrument? instrumentFilter;
+  bool ensembleOnly = false;
+  bool blueprintOnly = false;
+  bool favoritesOnly = false;
+  LibrarySort librarySort = LibrarySort.recommended;
+  int libraryLimit = 24;
   String? tag;
   int? difficulty;
   bool expanded = false;
@@ -304,10 +344,7 @@ class _RecorderPageState extends State<RecorderPage>
           if (ready) apply(Map<String, dynamic>.from(call.arguments as Map));
         case 'winStateChanged':
           if (mounted) {
-            setState(
-              () =>
-                  winStatus = Map<String, dynamic>.from(call.arguments as Map),
-            );
+            applyWinStatus(Map<String, dynamic>.from(call.arguments as Map));
           }
         case 'openSong':
           link = call.arguments as String;
@@ -324,8 +361,10 @@ class _RecorderPageState extends State<RecorderPage>
     announcementTimer?.cancel();
     changes.dispose();
     search.dispose();
+    favoriteSearch.dispose();
     scroll.dispose();
     controls.setMethodCallHandler(null);
+    diagnostic = null;
     audio.position.dispose();
     audio.ready.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -347,6 +386,19 @@ class _RecorderPageState extends State<RecorderPage>
 
   void apply(Map<String, dynamic> value) {
     if (!mounted) return;
+    if (player['song'] != value['song']) {
+      diagnostic?.call(
+        'playback.selection bpm=${value["bpm"]} bar=${value["bar"]}',
+      );
+    }
+    if (!isWindowsPlatform &&
+        (player['connected'] != value['connected'] ||
+            player['floating'] != value['floating'])) {
+      diagnostic?.call(
+        'accessibility.status connected=${value["connected"]} '
+        'floating=${value["floating"]}',
+      );
+    }
     widget.onLanguage(value['language'] as String);
     setState(() => player = value);
     changes.value++;
@@ -373,6 +425,24 @@ class _RecorderPageState extends State<RecorderPage>
     apply(result!);
   }
 
+  void applyWinStatus(Map<String, dynamic> next) {
+    const fields = [
+      'phase',
+      'stopReason',
+      'inputEnabled',
+      'hotkeyRegistered',
+      'gameRunning',
+      'integrityOk',
+    ];
+    if (fields.any((key) => next[key] != winStatus[key])) {
+      diagnostic?.call(
+        'playback ${[for (final k in fields) "$k=${next[k]}"].join(" ")} '
+        'bpm=${player["bpm"]} sent=${next["sentEvents"]} driftMs=${next["maxDriftMs"]}',
+      );
+    }
+    setState(() => winStatus = next);
+  }
+
   Future<void> winAction(String method, [Object? args]) async {
     if (!isWindowsPlatform) return;
     final result = await controls.invokeMapMethod<String, dynamic>(
@@ -380,7 +450,7 @@ class _RecorderPageState extends State<RecorderPage>
       args,
     );
     if (result != null && mounted) {
-      setState(() => winStatus = result);
+      applyWinStatus(result);
     }
   }
 
@@ -390,6 +460,9 @@ class _RecorderPageState extends State<RecorderPage>
     if (song == null) return;
     final rawBar = (player['bar'] as int? ?? 0).clamp(0, song.bars.length - 1);
     final bpm = (player['bpm'] as int? ?? song.bpm).clamp(1, 600);
+    diagnostic?.call(
+      'playback.track instrument=${song.instrument.name} bpm=$bpm bar=$rawBar',
+    );
     await winAction('winSetTrack', {
       'instrument': song.instrument.name,
       'bpm': bpm,
@@ -413,7 +486,28 @@ class _RecorderPageState extends State<RecorderPage>
     version = info['version'];
     code = info['code'];
     link ??= info['link'];
+    if (!mounted) return;
     final dataDir = Directory(info['dir']);
+    if (isWindowsPlatform) {
+      windowsLogs = WindowsDiagnostics(dataDir);
+      diagnostic = windowsLogs!.write;
+    } else if (defaultTargetPlatform == TargetPlatform.android) {
+      diagnostic = (event) {
+        unawaited(
+          controls.invokeMethod<void>('writeDiagnostic', event).catchError((
+            Object _,
+          ) {
+            // 日志通道本身的错误不能再交回全局异常记录，避免循环。
+          }),
+        );
+      };
+    }
+    final size = View.of(context).display.size;
+    diagnostic?.call(
+      'app.start version=$version+$code os=${defaultTargetPlatform.name} '
+      '${defaultTargetPlatform == TargetPlatform.android ? info["androidVersion"] : Platform.operatingSystemVersion} model=${info["model"]} '
+      'screen=${size.width.round()}x${size.height.round()}',
+    );
     if (isWindowsPlatform) {
       winStore = WindowsPlayerStore(dataDir);
       await winStore!.load();
@@ -446,6 +540,7 @@ class _RecorderPageState extends State<RecorderPage>
 
   Future<void> writePanel() async {
     final allSongs = catalog.songs;
+    final pairs = ensemblePartners(allSongs, catalog.ensemblePicks);
     final next = allSongs
         .where((s) => s.instrument != Instrument.musicTiles)
         .toList();
@@ -485,10 +580,14 @@ class _RecorderPageState extends State<RecorderPage>
             });
       if (!mounted) return;
       songs = allSongs;
+      partners = pairs;
       apply(state!);
       if (isWindowsPlatform) unawaited(syncWinTrack());
     } else if (mounted) {
-      setState(() => songs = allSongs);
+      setState(() {
+        songs = allSongs;
+        partners = pairs;
+      });
       changes.value++;
     }
   }

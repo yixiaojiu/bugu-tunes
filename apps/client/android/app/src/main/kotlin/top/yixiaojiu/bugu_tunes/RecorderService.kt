@@ -38,6 +38,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     val player by lazy { PlayerStore(this) }
     private val prefs get() = player.prefs
+    private fun log(event: String) = Diagnostics.write(player.dir, event)
     fun text(zh: String, en: String, ja: String) = when (player.language()) {
         "ja" -> ja
         "en" -> en
@@ -73,6 +74,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
 
     override fun onServiceConnected() {
         connected = this
+        log("accessibility.connected")
         onConnectionChanged?.invoke()
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -88,6 +90,11 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         if (playingId != null) checkTarget()
     }
 
+    private fun blocked(reason: String): Int? {
+        log("playback.blocked reason=$reason")
+        return null
+    }
+
     @Suppress("DEPRECATION")
     private fun targetWindow(point: KeyPoint): Int? {
         // Android 按从上到下的顺序返回窗口。只读取焦点窗口根节点的包名。
@@ -95,15 +102,22 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         try {
             val focused = visible.firstOrNull {
                 it.isFocused && it.type == AccessibilityWindowInfo.TYPE_APPLICATION
-            } ?: return null
+            } ?: return blocked("no_focus")
             val bounds = Rect()
             val touch = visible.firstOrNull {
                 it.getBoundsInScreen(bounds)
                 bounds.contains(point.x.toInt(), point.y.toInt())
             }
-            val root = focused.root ?: return null
+            val root = focused.root ?: return blocked("missing_root")
             try {
-                return playableWindow(targetPackages, root.packageName, focused.id, touch?.id, playingId)
+                val target = root.packageName
+                val id = playableWindow(targetPackages, target, focused.id, touch?.id, playingId)
+                if (id == null) return blocked(when {
+                    target?.toString() !in targetPackages -> "unsupported_package"
+                    focused.id != touch?.id -> "key_covered"
+                    else -> "window_changed"
+                })
+                return id
             } finally {
                 root.recycle()
             }
@@ -152,10 +166,12 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         // 刷新率变化也会触发 onDisplayChanged，只有画面尺寸或方向变化才重建。
         if (panel?.screen == current) return
         // 切出横屏应用经常伴随转屏。保留曲目进度，回到原方向后仍需手动继续。
+        if (playing) log("playback.pause reason=display_changed")
         cancelTiming()
         panel?.close()
         if (player.songs.isEmpty()) player.readSongs()
         panel = RecorderPanel(this, current)
+        log("overlay.shown screen=${current.width}x${current.height}")
     }
 
     fun refreshLibrary() {
@@ -173,16 +189,19 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     }
 
     fun hidePanel() {
+        if (panel != null) log("overlay.hidden playing=$playing")
         resetPlayback()
         panel?.close()
         panel = null
     }
 
     override fun onInterrupt() {
+        log("accessibility.interrupted")
         if (playingId != null) pause()
     }
 
     override fun onDestroy() {
+        log("accessibility.disconnected")
         hidePanel()
         if (connected === this) {
             displays.unregisterDisplayListener(this)
@@ -207,12 +226,14 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     }
 
     fun stop() {
+        log("playback.stop")
         resetPlayback()
         panel?.idle()
     }
 
     fun pause(reason: String = text("已暂停","Paused","一時停止中")) {
         cancelTiming()
+        log("playback.pause reason=$reason")
         panel?.paused(reason)
     }
 
@@ -223,7 +244,10 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     fun endTempoEdit(score: Score?) {
         editingTempo = false
         val song = performance ?: return
-        if (score != null) song.score = score
+        if (score != null) {
+            song.score = score
+            log("playback.tempo bpm=${prefs.getInt("bpm", 0)}")
+        }
         if (waitingForRelease) {
             waitingForRelease = false
             sendNext(song, SystemClock.uptimeMillis())
@@ -248,6 +272,8 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         // 暂停时可能重新校准或调速，继续只沿用下一音的位置。
         val song = Performance(source.screen, keys, score, id)
         if (resuming) song.next = requireNotNull(performance).next
+        val action = if (switching) "switch" else if (resuming) "resume" else "start"
+        log("playback.request action=$action bpm=${prefs.getInt("bpm", 0)} notes=${score.notes.size}")
         val window = targetWindow(song.point)
         if (switching || window == null) cancelTiming()
         if (switching) performance = null
@@ -259,6 +285,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         MainActivity.audio?.stop()
         performance = song
         playingId = window
+        log("playback.accepted")
         val countdown = if (switching) 0 else 3
         val start = SystemClock.uptimeMillis() + countdown * 1000L
         val first = song.score.notes[song.next].start
@@ -336,6 +363,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         } else {
             cancelTiming()
             performance = null
+            log("playback.completed")
             panel?.idle(text("已演奏完","Finished","演奏完了"))
         }
     }

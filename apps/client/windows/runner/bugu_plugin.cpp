@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <thread>
+#include <utility>
 
 #include "turnstile_dialog.h"
 #include "utils.h"
@@ -169,6 +170,9 @@ int SaveBytesWithDialog(HWND hwnd,
   if (ext_utf8 == "mid") {
     ext = L"mid";
     filter = L"MIDI (*.mid)\0*.mid\0";
+  } else if (ext_utf8 == "txt") {
+    ext = L"txt";
+    filter = L"Text (*.txt)\0*.txt\0";
   } else if (ext_utf8 == "json") {
     ext = L"json";
     filter = L"JSON (*.json)\0*.json\0";
@@ -499,6 +503,14 @@ void BuguPlugin::HandleMethodCall(
       version_name.resize(plus);
     }
     flutter::EncodableMap info;
+    wchar_t model[128]{};
+    DWORD model_size = sizeof(model);
+    if (::RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\BIOS",
+                       L"SystemProductName", RRF_RT_REG_SZ, nullptr, model,
+                       &model_size) == ERROR_SUCCESS) {
+      info[flutter::EncodableValue("model")] =
+          flutter::EncodableValue(Utf8FromUtf16(model));
+    }
     info[flutter::EncodableValue("dir")] =
         flutter::EncodableValue(Utf8FromUtf16(data_dir_.c_str()));
     info[flutter::EncodableValue("localDir")] =
@@ -555,41 +567,45 @@ void BuguPlugin::HandleMethodCall(
       result->Error("args", "Invalid preview arguments");
       return;
     }
-    std::vector<PreviewNote> notes;
-    if (const auto* list_val = MapLookup(*args, "notes")) {
-      if (const auto* list = std::get_if<flutter::EncodableList>(list_val)) {
-        for (const auto& item : *list) {
-          if (const auto* tuple = std::get_if<flutter::EncodableList>(&item)) {
-            if (tuple->size() >= 3) {
-              notes.push_back({AsInt((*tuple)[0]), AsInt((*tuple)[1]),
-                               AsInt((*tuple)[2])});
-            }
-          }
-        }
+    using flutter::EncodableList;
+    using flutter::EncodableMap;
+    using flutter::EncodableValue;
+    std::vector<PreviewTrack> tracks;
+    bool tiles = false;
+    for (const auto& value : std::get<EncodableList>(args->at(EncodableValue("tracks")))) {
+      const auto& part = std::get<EncodableMap>(value);
+      const auto& instrument = std::get<std::string>(part.at(EncodableValue("instrument")));
+      tiles = instrument == "music_tiles";
+      PreviewTrack track{{}, instrument == "guitar",
+                         AsInt(part.at(EncodableValue("volume"))) / 100.0};
+      for (const auto& item : std::get<EncodableList>(part.at(EncodableValue("notes")))) {
+        const auto& tuple = std::get<EncodableList>(item);
+        track.notes.push_back({AsInt(tuple[0]), AsInt(tuple[1]), AsInt(tuple[2])});
       }
+      tracks.push_back(std::move(track));
     }
-    const int duration =
-        MapLookup(*args, "duration") ? AsInt(*MapLookup(*args, "duration")) : 0;
-    const bool loop =
-        MapLookup(*args, "loop") ? AsBool(*MapLookup(*args, "loop")) : false;
-    const int offset =
-        MapLookup(*args, "offset") ? AsInt(*MapLookup(*args, "offset")) : 0;
-    const auto* inst_val = MapLookup(*args, "instrument");
-    const std::string instrument = inst_val ? AsString(*inst_val) : "recorder";
-
-    if (instrument != "music_tiles" && !audio_->IsLoaded()) {
+    if (!tiles && !audio_->IsLoaded()) {
       const std::wstring base =
           ExecutableDir() + L"\\data\\flutter_assets\\assets\\";
       audio_->LoadAssets(base + L"recorder.wav", base + L"guitar.wav");
     }
-    const auto* hold_val = MapLookup(*args, "holdTiles");
-    const bool hold_tiles = hold_val ? AsBool(*hold_val) : false;
-    if (audio_->Play(notes, duration, loop, offset, instrument, hold_tiles)) {
+    if (audio_->Play(std::move(tracks), AsInt(args->at(EncodableValue("duration"))),
+                     AsBool(args->at(EncodableValue("loop"))),
+                     AsInt(args->at(EncodableValue("offset"))),
+                     AsInt(args->at(EncodableValue("resumeMs"))), tiles,
+                     AsBool(args->at(EncodableValue("holdTiles"))))) {
       last_audio_playing_ = true;
       result->Success();
     } else {
       result->Error("audio", "Audio playback failed");
     }
+    return;
+  }
+
+  if (method == "previewVolumes") {
+    const auto& volumes = std::get<flutter::EncodableList>(*call.arguments());
+    audio_->SetVolumes(AsInt(volumes[0]), AsInt(volumes[1]));
+    result->Success();
     return;
   }
 

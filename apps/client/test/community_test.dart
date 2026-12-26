@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bugu_tunes/main.dart';
+import 'package:bugu_tunes/diagnostics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -112,6 +113,24 @@ void main() {
       'DELETE /api/v3/my/songs/abc/record',
       'GET /api/v3/my/songs',
     ]);
+  });
+  test('请求诊断不包含凭据、响应内容或谱面 ID', () async {
+    final logs = <String>[];
+    diagnostic = logs.add;
+    addTearDown(() => diagnostic = null);
+    await api.request('POST', 'auth/login', {
+      'username': 'secret_user',
+      'password': 'secret_password',
+      'turnstile_token': 'secret_token',
+    });
+    expired = true;
+    await expectLater(api.request('PUT', 'my/songs/secret_id', {
+      'song': {'sheet': 'secret_sheet'},
+    }), throwsA(isA<HttpException>()));
+    expect(logs.first, startsWith('http POST auth/login status=200 ms='));
+    expect(logs.last, startsWith('http PUT my/songs status=401 ms='));
+    expect(logs.join(), isNot(contains('secret')));
+    expect(logs.join(), isNot(contains('expired')));
   });
   test('服务端返回 401 后清除会话和个人缓存', () async {
     await api.request('POST', 'auth/login', {'username': 'C'});

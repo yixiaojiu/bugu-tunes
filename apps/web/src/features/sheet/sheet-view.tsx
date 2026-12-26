@@ -257,7 +257,7 @@ export function SheetView({
 }
 
 /** 一个音或和弦的标注：主标注按 keyLabel 和乐器显示，非紧凑时下方附上次要标注。 */
-function NoteLabel({
+export function NoteLabel({
   symbol,
   keyLabel,
   instrument,

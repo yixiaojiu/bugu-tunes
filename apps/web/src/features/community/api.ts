@@ -14,6 +14,8 @@ import type {
   LoginRequest,
   PublicSongsResponse,
   RegisterRequest,
+  RequestChanges,
+  SongReportRequest,
   SubmissionStatus,
   SubmitSongRequest,
   ReviseSongResponse,
@@ -129,13 +131,20 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 // 只同步已发布版本。曲库中缺失的歌，只有在该快照生成后上架才能补入。
 function syncPublishedSongs(cache: CachedSongsEntry, items: CreatorSongItem[]) {
   const songs = new Map(cache.songs.map((song) => [song.id, song]));
-  for (const { song_id, song, deleted } of items) {
+  for (const { song_id, song, deleted, latest_submission } of items) {
+    const current = songs.get(song_id);
     if (deleted) {
       songs.delete(song_id);
     } else if (song !== null) {
-      const current = songs.get(song_id);
       const version = current ? current.updated_at : cache.generatedAt;
       if (song.updated_at > version) songs.set(song_id, song);
+    } else if (
+      current &&
+      latest_submission?.action === "update" &&
+      (latest_submission.reviewed_at ?? latest_submission.created_at) >= current.updated_at
+    ) {
+      // 退回或重投时没有公开版，旧投稿快照不能移除后来重新通过的新版本。
+      songs.delete(song_id);
     }
   }
   cache.songs = [...songs.values()];
@@ -413,12 +422,21 @@ export async function deleteMySongRecord(songId: string) {
 
 // --- 管理员审核 ---
 
+export async function reportSong(payload: SongReportRequest): Promise<void> {
+  await requestJson("/api/v1/song-reports", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function adminListSubmissions(
   status: SubmissionStatus | "all",
+  songId?: string,
 ): Promise<AdminSubmissionItem[]> {
-  const data = await requestJson<AdminSubmissionsResponse>(
-    `/api/v1/admin/submissions?status=${encodeURIComponent(status)}`,
-  );
+  const params = new URLSearchParams({ status });
+  if (songId) params.set("song_id", songId);
+  const data = await requestJson<AdminSubmissionsResponse>(`/api/v1/admin/submissions?${params}`);
   return data.submissions;
 }
 
@@ -441,9 +459,11 @@ export async function adminReviewSubmission(
   return result;
 }
 
-export async function adminTakedownSong(songId: string): Promise<void> {
-  await requestJson<{ deleted: boolean }>(`/api/v1/admin/songs/${encodeURIComponent(songId)}`, {
-    method: "DELETE",
+export async function adminRequestChanges(songId: string, payload: RequestChanges): Promise<void> {
+  await requestJson(`/api/v1/admin/songs/${encodeURIComponent(songId)}/request-changes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
   mySongsCache = null;
   invalidateCommunitySongsCache();

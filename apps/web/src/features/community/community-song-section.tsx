@@ -102,6 +102,9 @@ function getCreatorStatusBadge(
     if (item.latest_submission.review_note === "作者已撤回投稿") {
       return { label: t("mine.withdrawn"), className: "bg-ink/10 text-ink/55" };
     }
+    if (item.latest_submission.action === "update") {
+      return { label: t("mine.needsChanges"), className: "bg-[#ffe7ef] text-[#c0446b]" };
+    }
     return { label: t("mine.denied"), className: "bg-[#ffe7ef] text-[#c0446b]" };
   }
   return { label: t("mine.pending"), className: "bg-[#fff2cc] text-[#9b6b00]" };

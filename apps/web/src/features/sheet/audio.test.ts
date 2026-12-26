@@ -70,11 +70,14 @@ describe("竖笛音色", () => {
         connect: vi.fn((node) => node),
       };
       const gain = { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() };
+      const connect = vi.fn();
       const context = {
         createBufferSource: () => source,
-        createGain: () => ({ gain, connect: vi.fn() }),
+        createGain: () => ({ gain, connect }),
       };
-      playTone(context as unknown as AudioContext, note.key, 1, 4);
+      const channel = {} as AudioNode;
+      playTone(context as unknown as AudioContext, note.key, 1, 4, "recorder", 0, channel);
+      expect(connect).toHaveBeenCalledWith(channel);
       expect(source.buffer).toBe(buffer);
       expect(source.start).toHaveBeenCalledWith(1, index * 1.6);
       expect(source.loop).toBe(true);
@@ -182,13 +185,16 @@ describe("吉他音色", () => {
       connect: vi.fn((node) => node),
     };
     const gain = { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() };
+    const connect = vi.fn();
     const context = {
       createBufferSource: () => source,
-      createGain: () => ({ gain, connect: vi.fn() }),
+      createGain: () => ({ gain, connect }),
     };
 
     // 第 5 个和弦（J = G），持续 1.2 秒后被下一个和弦切断
-    playTone(context as unknown as AudioContext, "J", 2, 1.2, "guitar");
+    const channel = {} as AudioNode;
+    playTone(context as unknown as AudioContext, "J", 2, 1.2, "guitar", 0, channel);
+    expect(connect).toHaveBeenCalledWith(channel);
     expect(source.buffer).toBe(buffer);
     expect(source.loop).toBe(false);
     expect(source.start).toHaveBeenCalledWith(2, 4 * 2.8, 2.8);

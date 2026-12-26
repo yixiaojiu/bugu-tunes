@@ -3,6 +3,38 @@ import 'dart:convert';
 const noteLetters = 'ASDFJKL';
 const noteDigits = '1234567';
 const guitarChords = ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'G7'];
+const maxEnsembleLinks = 8;
+const maxOffsetBeats = 64;
+
+Map<String, double> ensembleLinks(Map<String, dynamic> data) {
+  final result = <String, double>{};
+  if (!data.containsKey('ensemble')) return result;
+  final links = data['ensemble'];
+  if (data['instrument'] == 'music_tiles' ||
+      links is! List ||
+      links.length > maxEnsembleLinks) {
+    throw const FormatException('ensemble');
+  }
+  for (final link in links) {
+    if (link is! Map<String, dynamic> ||
+        link.keys.any((key) => key != 'song_id' && key != 'offset_beats')) {
+      throw const FormatException('ensemble');
+    }
+    final id = link['song_id'];
+    final offset = link.containsKey('offset_beats') ? link['offset_beats'] : 0;
+    if (id is! String ||
+        !RegExp(r'^[a-z0-9]{8}$').hasMatch(id) ||
+        id == data['id'] ||
+        result.containsKey(id) ||
+        offset is! num ||
+        offset.abs() > maxOffsetBeats ||
+        offset % .5 != 0) {
+      throw const FormatException('ensemble');
+    }
+    result[id] = offset.toDouble();
+  }
+  return result;
+}
 
 enum Instrument {
   recorder,
@@ -35,6 +67,7 @@ typedef SheetStep = ({String symbol, int? noteIndex});
 
 class Song {
   final Map<String, dynamic> data;
+  final Map<String, double> ensemble;
   final Instrument instrument;
   final List<List<List<SheetStep>>> measures = [];
   final String id, title, author, subtitle, published;
@@ -46,7 +79,8 @@ class Song {
   int beats = 0;
 
   Song(this.data)
-    : instrument = Instrument.parse(data['instrument']),
+    : ensemble = ensembleLinks(data),
+      instrument = Instrument.parse(data['instrument']),
       id = data['id'] as String,
       title = (data['title'] as String).trim(),
       author = data['author'] as String? ?? '',
@@ -132,13 +166,20 @@ class Song {
         'id',
         'owner_username',
         'owner_user_id',
+        'source',
       ].contains(k),
     );
   String get owner => data['owner_username'] ?? '';
+  // 早期由玩家贡献的收录曲只有来源与署名。站内投稿另有账号。
+  bool get fromPlayer => data['source'] == 'player' || owner.isNotEmpty;
+  String get submitter =>
+      data['source'] == 'player' && owner.isEmpty ? author : owner;
   int? get difficulty => data['difficulty'];
   int rank(String query) {
     final q = query.trim().toLowerCase();
-    if (q.isEmpty || q == title.toLowerCase()) return 0;
+    if (q.isEmpty || q == title.toLowerCase() || q == id.toLowerCase()) {
+      return 0;
+    }
     final info = [
       author,
       owner,
@@ -187,6 +228,7 @@ Map<String, dynamic> parseImport(String input, DateTime now) {
     'bpm',
     'instrument',
     'blueprint_codes',
+    'ensemble',
     'author',
     'author_url',
     'subtitle',
@@ -288,4 +330,36 @@ List<Song> searchSongs(Iterable<Song> songs, String query) {
     if (rank >= 0) ranked[rank].add(song);
   }
   return ranked.expand((items) => items).toList();
+}
+
+enum LibrarySort { recommended, published, updated, difficulty, bpm }
+
+List<Song> orderLibrary(
+  List<Song> songs,
+  LibrarySort sort,
+  String query,
+  DateTime now,
+) {
+  final Comparator<Song> compare;
+  switch (sort) {
+    case LibrarySort.recommended:
+      return query.trim().isEmpty ? dailySongs(songs, now) : songs;
+    case LibrarySort.published:
+      compare = (a, b) => b.published.compareTo(a.published);
+    case LibrarySort.updated:
+      compare = (a, b) => (b.data['updated_at'] as String).compareTo(
+        a.data['updated_at'] as String,
+      );
+    case LibrarySort.difficulty:
+      compare = (a, b) => (a.difficulty ?? 4).compareTo(b.difficulty ?? 4);
+    case LibrarySort.bpm:
+      compare = (a, b) => a.bpm.compareTo(b.bpm);
+  }
+  // Dart 的 List.sort 不保证稳定，同值时保留搜索结果原有的顺序。
+  final ordered = songs.indexed.toList();
+  ordered.sort((left, right) {
+    final result = compare(left.$2, right.$2);
+    return result != 0 ? result : left.$1.compareTo(right.$1);
+  });
+  return [for (final entry in ordered) entry.$2];
 }

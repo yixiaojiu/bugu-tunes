@@ -4,6 +4,7 @@
 #include <climits>
 #include <cmath>
 #include <fstream>
+#include <utility>
 
 namespace {
 
@@ -33,8 +34,8 @@ double TileSample(int key, int elapsed, int remaining) {
   return wave * gain * std::exp(std::min(0, remaining) / 576.0);
 }
 
-// Mixes overlapping tiles first and soft-limits peaks above 80% full scale.
-int16_t TilePcm(double mixed) {
+// Soft-limit overlapping tiles and ensemble voices above 80% full scale.
+int16_t MixedPcm(double mixed) {
   const double peak = std::abs(mixed);
   const double sample =
       peak <= 0.8
@@ -173,13 +174,36 @@ void RecorderAudio::Stop() {
   }
 }
 
-bool RecorderAudio::Play(const std::vector<PreviewNote>& notes,
+double PreviewTrack::Sample(int time, const std::vector<int16_t>& pcm,
+                            double target) {
+  gain += (target - gain) / 240.0;
+  while (index < notes.size() && notes[index].end_ms * 24 <= time) ++index;
+  if (index == notes.size() || time < notes[index].start_ms * 24) return 0.0;
+  const auto& note = notes[index];
+  const auto key = static_cast<size_t>(note.key);
+  size_t cursor = static_cast<size_t>(time - note.start_ms * 24);
+  if (!guitar && cursor >= kFluteLoopEnd) {
+    cursor = kFluteLoopStart + (cursor - kFluteLoopStart) % kFluteLoopSpan;
+  }
+  const auto sample = pcm[key * (guitar ? kGuitarFrames : kFluteFrames) + cursor];
+  const int fade = std::min(guitar ? 360 : 1920, (note.end_ms - note.start_ms) * 6);
+  return sample * gain *
+         std::min(1.0, static_cast<double>(note.end_ms * 24 - time) / fade);
+}
+
+void RecorderAudio::SetVolumes(int first, int second) {
+  volumes_[0].store(first / 100.0);
+  volumes_[1].store(second / 100.0);
+}
+
+bool RecorderAudio::Play(std::vector<PreviewTrack> tracks,
                          int duration_ms,
                          bool loop,
                          int offset_ms,
-                         const std::string& instrument,
+                         int resume_ms,
+                         bool tiles,
                          bool hold_tiles) {
-  if ((!loaded_ && instrument != "music_tiles") || duration_ms <= 0 ||
+  if ((!loaded_ && !tiles) || duration_ms <= 0 ||
       !wave_event_) {
     return false;
   }
@@ -187,6 +211,8 @@ bool RecorderAudio::Play(const std::vector<PreviewNote>& notes,
 
   const uint64_t gen = generation_.fetch_add(1) + 1;
   offset_ms_.store(offset_ms);
+  resume_ms_.store(resume_ms);
+  for (size_t i = 0; i < tracks.size(); ++i) volumes_[i].store(tracks[i].gain);
   length_frames_.store(duration_ms * 24);
   loop_.store(loop || hold_tiles);
   tiles_released_.store(false);
@@ -194,8 +220,8 @@ bool RecorderAudio::Play(const std::vector<PreviewNote>& notes,
   playing_.store(true);
 
   ::ResetEvent(wave_event_);
-  worker_ = std::thread(&RecorderAudio::WorkerLoop, this, gen, notes,
-                        duration_ms, loop, instrument, hold_tiles);
+  worker_ = std::thread(&RecorderAudio::WorkerLoop, this, gen, std::move(tracks),
+                        duration_ms, loop, resume_ms, tiles, hold_tiles);
   return true;
 }
 
@@ -341,7 +367,7 @@ void RecorderAudio::LiveTileLoop(uint64_t generation) {
       ++it;
     }
     for (size_t i = 0; i < count; ++i) {
-      dst[i] = TilePcm(mix[i]);
+      dst[i] = MixedPcm(mix[i]);
     }
     time += static_cast<int>(count);
     return true;
@@ -426,20 +452,22 @@ int RecorderAudio::CurrentPositionMs(bool* just_finished) {
   {
     std::lock_guard<std::mutex> lock(wave_mutex_);
     if (!wave_out_) {
-      return offset_ms_.load();
+      return offset_ms_.load() + resume_ms_.load();
     }
     if (::waveOutGetPosition(wave_out_, &mm, sizeof(mm)) != MMSYSERR_NOERROR) {
-      return offset_ms_.load();
+      return offset_ms_.load() + resume_ms_.load();
     }
   }
+  const int resume = resume_ms_.load();
   int64_t frame = 0;
   if (mm.wType == TIME_SAMPLES) {
     frame = static_cast<int64_t>(mm.u.sample);
   } else if (mm.wType == TIME_BYTES) {
     frame = static_cast<int64_t>(mm.u.cb / sizeof(int16_t));
   } else {
-    return offset_ms_.load();
+    return offset_ms_.load() + resume_ms_.load();
   }
+  frame += resume * 24;
   if (!loop_.load() && frame >= length) {
     playing_.store(false);
     completed_pending_.store(false);
@@ -452,13 +480,13 @@ int RecorderAudio::CurrentPositionMs(bool* just_finished) {
 }
 
 void RecorderAudio::WorkerLoop(uint64_t generation,
-                               std::vector<PreviewNote> notes,
+                               std::vector<PreviewTrack> tracks,
                                int duration_ms,
                                bool loop,
-                               const std::string& instrument,
+                               int resume_ms,
+                               bool tiles,
                                bool hold_tiles) {
-  const bool guitar = instrument == "guitar";
-  const bool tiles = instrument == "music_tiles";
+  const auto& notes = tracks.front().notes;
   WAVEFORMATEX format{};
   format.wFormatTag = WAVE_FORMAT_PCM;
   format.nChannels = 1;
@@ -491,7 +519,7 @@ void RecorderAudio::WorkerLoop(uint64_t generation,
   }
 
   int total_frames = hold_tiles ? INT_MAX : duration_ms * 24;
-  int start = 0;
+  int start = resume_ms * 24;
   size_t note_index = 0;
   bool eos = false;
 
@@ -515,49 +543,24 @@ void RecorderAudio::WorkerLoop(uint64_t generation,
           const int end = hold_tiles ? total_frames - 2400 : n.end_ms * 24;
           mixed += TileSample(n.key, time - n.start_ms * 24, end - time);
         }
-        dst[i] = TilePcm(mixed);
+        dst[i] = MixedPcm(mixed);
         continue;
       }
-      while (note_index < notes.size() &&
-             notes[note_index].end_ms * 24 <= time) {
-        ++note_index;
+      double mixed = 0.0;
+      for (size_t p = 0; p < tracks.size(); ++p) {
+        auto& part = tracks[p];
+        mixed += part.Sample(time, part.guitar ? chords_ : flute_,
+                             volumes_[p].load(std::memory_order_relaxed));
       }
-      if (note_index >= notes.size() ||
-          time < notes[note_index].start_ms * 24) {
-        dst[i] = 0;
-      } else {
-        const auto& note = notes[note_index];
-        const int key = std::clamp(note.key, 0, 6);
-        const int elapsed = time - note.start_ms * 24;
-        int16_t sample = 0;
-        if (guitar) {
-          if (elapsed >= 0 && static_cast<size_t>(elapsed) < kGuitarFrames) {
-            sample = chords_[static_cast<size_t>(key) * kGuitarFrames +
-                             static_cast<size_t>(elapsed)];
-          }
-        } else {
-          const size_t cursor =
-              static_cast<size_t>(elapsed) < kFluteLoopEnd
-                  ? static_cast<size_t>(elapsed)
-                  : kFluteLoopStart +
-                        (static_cast<size_t>(elapsed) - kFluteLoopStart) %
-                            kFluteLoopSpan;
-          sample = flute_[static_cast<size_t>(key) * kFluteFrames + cursor];
-        }
-        const int dur_ms = std::max(1, note.end_ms - note.start_ms);
-        const int fade = std::min(guitar ? 360 : 1920, dur_ms * 6);
-        const int remaining = note.end_ms * 24 - time;
-        const double gain =
-            fade > 0 ? std::min(1.0, static_cast<double>(remaining) / fade)
-                     : 1.0;
-        dst[i] = static_cast<int16_t>(std::lround(sample * gain));
-      }
+      dst[i] = tracks.size() == 1 ? static_cast<int16_t>(std::lround(mixed))
+                                  : MixedPcm(mixed / 32767.0);
     }
     start += static_cast<int>(size);
     if (start >= total_frames) {
       if (loop) {
         start = 0;
         note_index = 0;
+        for (auto& part : tracks) part.index = 0;
       } else {
         eos = true;
       }

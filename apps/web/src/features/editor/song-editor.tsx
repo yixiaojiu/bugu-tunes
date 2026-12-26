@@ -2,11 +2,13 @@
 
 import {
   type CreatorSongItem,
+  type EnsembleLink,
   errorMessage,
   type Language,
   normalizeSheetToDigits,
   type SongPayload,
   SUBMISSION_LIMITS,
+  submissionQualityErrors,
   TILE_SAMPLE,
   TILE_SYMBOLS,
   tileBpmError,
@@ -43,6 +45,7 @@ import {
   parseTagInput,
   type TextSelectionEdit,
 } from "@/features/editor/sheet-editor-utils";
+import { LinksField } from "@/features/ensemble/links-field";
 import {
   findImportedSong,
   saveLocalSong,
@@ -66,6 +69,7 @@ import {
   resolveInstrument,
   sliceSheetByBars,
 } from "@/features/sheet/notation";
+import { buildSongExportJson } from "@/features/sheet/sheet-export";
 import { SheetView } from "@/features/sheet/sheet-view";
 import { usePreview } from "@/features/sheet/use-preview";
 import { usePageTitle } from "@/i18n/provider";
@@ -126,6 +130,8 @@ export function SongEditor() {
   const [title, setTitle] = useState("");
   const [bpmText, setBpmText] = useState("100");
   const [codes, setCodes] = useState([{ id: 0, value: "" }]);
+  const [ensemble, setEnsemble] = useState<EnsembleLink[]>([]);
+  const [picking, setPicking] = useState(false);
   const nextCodeId = useRef(1);
   const lastCode = useRef<HTMLInputElement>(null);
   const [difficulty, setDifficulty] = useState<1 | 2 | 3 | null>(null);
@@ -164,6 +170,7 @@ export function SongEditor() {
       song.instrument === "music_tiles" ? "number" : resolvedKeyLabel,
     );
     setCodes((song.blueprint_codes ?? [""]).map((value) => ({ id: nextCodeId.current++, value })));
+    setEnsemble(song.ensemble ?? []);
     setInstrument(resolveInstrument(song.instrument));
     setTitle(song.title);
     setBpmText(String(song.bpm));
@@ -180,7 +187,14 @@ export function SongEditor() {
       end: displaySheet.length,
     };
     setMoreOpen(
-      Boolean(song.subtitle || song.author || song.author_url || song.notes || song.tags?.length),
+      Boolean(
+        song.subtitle ||
+          song.author ||
+          song.author_url ||
+          song.notes ||
+          song.tags?.length ||
+          song.ensemble?.length,
+      ),
     );
   }, []);
 
@@ -352,6 +366,10 @@ export function SongEditor() {
     return tileBpmLimit(parsedPreview.sheet);
   }, [instrument, parsedPreview.sheet]);
   const bpmError = instrument === "music_tiles" ? tileBpmError(parsedBpm, tileLimit) : null;
+  const qualityErrors = useMemo(
+    () => (parsedPreview.sheet ? submissionQualityErrors(parsedPreview.sheet, instrument) : []),
+    [parsedPreview.sheet, instrument],
+  );
   const needsSpacing = tileLimit !== null && tileLimit.bpm < SUBMISSION_LIMITS.bpmMin;
 
   function buildRecord(): Record<string, unknown> {
@@ -366,6 +384,7 @@ export function SongEditor() {
       title,
       bpm: parsedBpm,
       sheet: normalizedSheet,
+      ...(instrument !== "music_tiles" && ensemble.length ? { ensemble } : {}),
       ...(instrument === "music_tiles" && blueprintCodes.length
         ? { blueprint_codes: blueprintCodes }
         : {}),
@@ -390,7 +409,7 @@ export function SongEditor() {
   async function handleCopyJson() {
     try {
       const validated = validateSongRecord(buildRecord());
-      await navigator.clipboard.writeText(JSON.stringify(validated, null, 2));
+      await navigator.clipboard.writeText(buildSongExportJson(validated));
       setSubmitError(null);
       setCopiedJson(true);
     } catch (validateError) {
@@ -408,7 +427,15 @@ export function SongEditor() {
     let validatedSong: ReturnType<typeof validateSubmissionSong>;
     try {
       const record = buildRecord();
-      if (record.author === undefined && !(isCommunityEdit && instrument === "music_tiles")) {
+      // 仅清空已有的关联时发送 []，普通修订不携带这个字段。
+      if (
+        instrument !== "music_tiles" &&
+        !ensemble.length &&
+        (communityItem?.song?.ensemble?.length ||
+          communityItem?.latest_submission?.payload.ensemble?.length)
+      )
+        record.ensemble = [];
+      if (record.author === undefined && !isCommunityEdit) {
         record.author = currentUser.username;
       }
       validatedSong = validateSubmissionSong(record);
@@ -768,7 +795,7 @@ export function SongEditor() {
           className="mt-4 rounded-2xl bg-cream/70 p-3"
         >
           <summary className="cursor-pointer select-none text-xs font-black text-ink/65">
-            {t("editor.more")}
+            {t(instrument === "music_tiles" ? "editor.more" : "ensemble.more")}
           </summary>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div>
@@ -836,6 +863,20 @@ export function SongEditor() {
                 className={INPUT_CLASS}
               />
             </div>
+            {moreOpen && instrument !== "music_tiles" && (
+              <LinksField
+                base={{
+                  id: communityId ?? editId ?? undefined,
+                  title,
+                  instrument,
+                  bpm: previewBpm,
+                }}
+                links={ensemble}
+                onChange={setEnsemble}
+                picking={picking}
+                setPicking={setPicking}
+              />
+            )}
           </div>
         </details>
       </section>
@@ -1090,6 +1131,7 @@ export function SongEditor() {
             sheet={parsedPreview.sheet}
             instrument={instrument}
             bpm={previewBpm}
+            picking={picking}
             keyLabel={keyLabel}
           />
         )}
@@ -1148,6 +1190,16 @@ export function SongEditor() {
           ↑
         </button>
       )}
+      {(apiEnabled || isCommunityEdit) && qualityErrors.length > 0 && (
+        <div
+          role="status"
+          className="mb-3 rounded-2xl bg-[#fff7e9] px-4 py-2.5 text-sm font-bold leading-6 text-[#925026]"
+        >
+          {qualityErrors.map((message) => (
+            <p key={message.en}>{message[language]}</p>
+          ))}
+        </div>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {isCommunityEdit ? (
           <button
@@ -1155,6 +1207,7 @@ export function SongEditor() {
             onClick={() => void handleSubmitCommunity()}
             disabled={
               bpmError !== null ||
+              qualityErrors.length > 0 ||
               !authLoaded ||
               submittingCommunity ||
               (showVerification && !turnstileToken) ||
@@ -1163,11 +1216,7 @@ export function SongEditor() {
             }
             className={PRIMARY_BUTTON}
           >
-            {submittingCommunity
-              ? t("editor.submitting")
-              : instrument === "music_tiles"
-                ? t("music_tiles.saveChanges")
-                : t("editor.submitRevision")}
+            {submittingCommunity ? t("editor.submitting") : t("editor.saveChanges")}
           </button>
         ) : (
           <>
@@ -1185,6 +1234,7 @@ export function SongEditor() {
                 onClick={() => void handleSubmitCommunity()}
                 disabled={
                   bpmError !== null ||
+                  qualityErrors.length > 0 ||
                   !authLoaded ||
                   submittingCommunity ||
                   (showVerification && !turnstileToken) ||
@@ -1238,17 +1288,24 @@ export function SongEditor() {
         )}
         <h3 className="text-xl font-black">
           {submittedReceipt?.mode === "published"
-            ? t("music_tiles.updated")
+            ? t("editor.updated")
             : submittedReceipt?.mode === "update"
               ? t("editor.revised")
               : t("editor.submitted")}
         </h3>
         <p className="mt-2 text-sm font-semibold text-ink/65 wrap-anywhere">
           {submittedReceipt &&
-            t(submittedReceipt.mode === "published" ? "music_tiles.receipt" : "editor.receipt", {
-              title: submittedReceipt.title,
-              minutes: PUBLIC_CACHE_MINUTES,
-            })}
+            t(
+              submittedReceipt.mode === "published"
+                ? instrument === "music_tiles"
+                  ? "music_tiles.receipt"
+                  : "ensemble.receipt"
+                : "editor.receipt",
+              {
+                title: submittedReceipt.title,
+                minutes: PUBLIC_CACHE_MINUTES,
+              },
+            )}
         </p>
         <div className="mt-5 flex justify-center gap-2">
           <button
@@ -1326,11 +1383,13 @@ function NotationQuickGuide({ keyLabel }: { keyLabel: KeyLabel }) {
 /** 编辑器内置的实时试听预览：支持直接点小节选段试听，方便边写边校对。 */
 function EditorPreviewPlayer({
   sheet,
+  picking,
   instrument,
   bpm,
   keyLabel,
 }: {
   sheet: ParsedSheet;
+  picking: boolean;
   instrument: InstrumentId;
   bpm: number;
   keyLabel: KeyLabel;
@@ -1359,6 +1418,7 @@ function EditorPreviewPlayer({
   return (
     <EditorPreviewPlayerInner
       key={rangeKey}
+      picking={picking}
       sheet={sheet}
       slice={slice}
       instrument={instrument}
@@ -1375,6 +1435,7 @@ function EditorPreviewPlayer({
 
 function EditorPreviewPlayerInner({
   sheet,
+  picking,
   slice,
   instrument,
   bpm,
@@ -1386,6 +1447,7 @@ function EditorPreviewPlayerInner({
   keyLabel,
 }: {
   sheet: ParsedSheet;
+  picking: boolean;
   slice: ReturnType<typeof sliceSheetByBars>;
   instrument: InstrumentId;
   bpm: number;
@@ -1398,6 +1460,9 @@ function EditorPreviewPlayerInner({
 }) {
   const { t } = useTranslation();
   const preview = usePreview(slice, bpm, loop, instrument);
+  useEffect(() => {
+    if (picking) preview.stop();
+  }, [picking, preview.stop]);
   const samplesReady = useInstrumentSamples(instrument) === "ready";
   const hasNotes = slice.notes.length > 0;
 

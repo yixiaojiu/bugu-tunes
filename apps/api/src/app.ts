@@ -5,11 +5,14 @@ import {
   errorMessage,
   type Language,
   type LoginRequest,
+  legacySong,
   normalizeOptionalEmail,
   numericSong,
-  legacySong,
-  type Song,
   type RegisterRequest,
+  REPORT_REASONS,
+  type RequestChanges,
+  type Song,
+  type SongReportRequest,
   type SubmissionStatus,
   type SubmitSongRequest,
   type UpdateUsernameRequest,
@@ -21,7 +24,7 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { queryAdminAnalytics, recordSongsFeedVisit } from "./analytics";
-import { builtInSongs as defaultBuiltInSongs } from "./builtin-songs";
+import { builtInSongs as defaultBuiltInSongs, ensemblePicks } from "./builtin-songs";
 import {
   buildSongsListCacheKey,
   type EdgeCache,
@@ -30,7 +33,7 @@ import {
 } from "./cache";
 import { generateSessionToken, hashPassword, sha256Hex, verifyPassword } from "./crypto";
 import type { Env } from "./env";
-import { notifySubmission } from "./feishu";
+import { notifySongReport, notifySubmission } from "./feishu";
 import { messages } from "./messages";
 import { CommunityRepository } from "./repository";
 import { verifyTurnstileToken } from "./turnstile";
@@ -103,7 +106,9 @@ export function createApp(options: AppOptions = {}) {
   const now = options.now ?? (() => new Date().toISOString());
   const resolveCache = () => (options.cache !== undefined ? options.cache : getDefaultEdgeCache());
   const builtInSongs = options.builtInSongs ?? defaultBuiltInSongs;
+  const builtinInstruments = new Map(builtInSongs.map((song) => [song.id, song.instrument]));
   const app = new Hono<{ Bindings: Env }>();
+  const reporting = new Set<string>();
 
   async function purgeSongsListCache(c: Context<{ Bindings: Env }>): Promise<void> {
     const cache = resolveCache();
@@ -242,11 +247,25 @@ export function createApp(options: AppOptions = {}) {
         version === "v3" || version === "builtin-v3"
           ? source.map(numericSong)
           : source.filter((song) => song.instrument !== "music_tiles").map(legacySong);
+      if (version === "v3" && songs.some((song) => song.ensemble)) {
+        // 复用本次曲库快照，不为下架或改成地砖的关联再查数据库。
+        const available = new Set(
+          [...builtInSongs, ...songs]
+            .filter((song) => song.instrument !== "music_tiles")
+            .map((song) => song.id),
+        );
+        for (const song of songs) {
+          if (!song.ensemble) continue;
+          song.ensemble = song.ensemble.filter(({ song_id }) => available.has(song_id));
+          if (!song.ensemble.length) delete song.ensemble;
+        }
+      }
       const generatedAt = now();
-      // 仅对曲库内容算哈希，生成时间变化时仍可复用 ETag。
-      const etag = `"${(await sha256Hex(JSON.stringify(songs))).slice(0, 16)}"`;
+      const picks = version === "builtin-v3" && ensemblePicks.length ? ensemblePicks : undefined;
+      // 推荐组合变动也需要刷新客户端缓存，生成时间不参与哈希。
+      const etag = `"${(await sha256Hex(JSON.stringify(picks ? [songs, picks] : songs))).slice(0, 16)}"`;
       response = Response.json(
-        { songs, generated_at: generatedAt },
+        { songs, ensemble_picks: picks, generated_at: generatedAt },
         {
           headers: {
             "Cache-Control": "public, must-revalidate",
@@ -499,11 +518,24 @@ export function createApp(options: AppOptions = {}) {
       if (c.req.param("version") === "v1" && payload.instrument === "music_tiles") {
         return c.json({ error: "Music tiles require /api/v3/my/songs" }, 400);
       }
+      if (c.req.param("version") === "v1" && payload.ensemble !== undefined) {
+        return c.json({ error: "Ensemble links require /api/v3/my/songs" }, 400);
+      }
     } catch (error) {
       return c.json({ error: errorMessage(error as Error, requestLanguage(c)) }, 400);
     }
 
     const repo = new CommunityRepository(c.env.DB);
+    if (payload.ensemble?.length) {
+      const ids = payload.ensemble.map((link) => link.song_id);
+      const communityIds = ids.filter((id) => !builtinInstruments.has(id));
+      if (
+        ids.some((id) => id === songId || builtinInstruments.get(id) === "music_tiles") ||
+        (communityIds.length && !(await repo.areEnsembleTargetsPublished(communityIds)))
+      ) {
+        return c.json({ error: messages.ensemble[requestLanguage(c)] }, 400);
+      }
+    }
     const result = await repo.submitSong({
       songId,
       ownerUserId: auth.user.id,
@@ -575,6 +607,54 @@ export function createApp(options: AppOptions = {}) {
     return c.json({ deleted: true });
   });
 
+  app.post("/api/v1/song-reports", async (c) => {
+    const auth = await requireAuth(c);
+    if ("response" in auth) return auth.response;
+    const lang = requestLanguage(c);
+    const body = await parseJsonBody<SongReportRequest>(c);
+    if (
+      !body ||
+      typeof body.song_id !== "string" ||
+      !body.song_id ||
+      !REPORT_REASONS.includes(body.reason) ||
+      (body.description !== undefined &&
+        (typeof body.description !== "string" || body.description.length > 200))
+    ) {
+      return c.json({ error: messages.reportInvalid[lang] }, 400);
+    }
+    const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
+    if (!appId || !appSecret || !chatId) return c.json({ error: messages.reportFailed[lang] }, 503);
+    const userId = auth.user.id;
+    const cache = resolveCache();
+    const key = new URL(`/__report-limit/${userId}`, c.req.url).href;
+    if (reporting.has(userId)) return c.json({ error: messages.reportBusy[lang] }, 429);
+    reporting.add(userId);
+    try {
+      if (await cache?.match(key)) return c.json({ error: messages.reportBusy[lang] }, 429);
+      const builtin = builtInSongs.find((song) => song.id === body.song_id);
+      const song =
+        builtin ?? (await new CommunityRepository(c.env.DB).findPublishedSong(body.song_id));
+      if (!song) return c.json({ error: messages.missing[lang] }, 404);
+      // 反馈没有数据库副本，只有飞书确认收件后才能向玩家显示成功。
+      const sent = await notifySongReport(
+        { appId, appSecret, chatId },
+        song,
+        !!builtin,
+        body,
+        c.req.header("Origin") ?? c.req.url,
+        fetchImpl,
+      ).catch(() => false);
+      if (!sent) return c.json({ error: messages.reportFailed[lang] }, 503);
+      await cache?.put(
+        key,
+        new Response("", { headers: { "Cache-Control": "public, max-age=60" } }),
+      );
+      return c.json({ sent: true });
+    } finally {
+      reporting.delete(userId);
+    }
+  });
+
   // --- 管理员审核与应急下架（需登录且 role=admin） ---
 
   app.get("/api/v1/admin/submissions", async (c) => {
@@ -589,7 +669,10 @@ export function createApp(options: AppOptions = {}) {
     }
 
     const repo = new CommunityRepository(c.env.DB);
-    const submissions = await repo.listSubmissionsForAdmin(rawStatus as SubmissionStatus | "all");
+    const submissions = await repo.listSubmissionsForAdmin(
+      rawStatus as SubmissionStatus | "all",
+      c.req.query("song_id")?.trim(),
+    );
     c.header("Cache-Control", "no-store");
     return c.json({ submissions });
   });
@@ -665,6 +748,24 @@ export function createApp(options: AppOptions = {}) {
       await purgeSongsListCache(c);
     }
     return c.json({ approved_ids: approvedIds, skipped_ids: skippedIds });
+  });
+
+  app.post("/api/v1/admin/songs/:id/request-changes", async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) return auth.response;
+    const body = await parseJsonBody<RequestChanges>(c);
+    const lang = requestLanguage(c);
+    if (!body || typeof body.updated_at !== "string" || !body.updated_at)
+      return c.json({ error: messages.body[lang] }, 400);
+    if (typeof body.review_note !== "string" || !body.review_note.trim())
+      return c.json({ error: messages.changesRequired[lang] }, 400);
+    const note = body.review_note.trim();
+    if (note.length > 200) return c.json({ error: messages.noteLimit[lang] }, 400);
+    const repo = new CommunityRepository(c.env.DB);
+    const changed = await repo.requestChanges(c.req.param("id"), body.updated_at, note, now());
+    if (!changed) return c.json({ error: messages.changed[lang] }, 409);
+    await purgeSongsListCache(c);
+    return c.json({ unpublished: true });
   });
 
   app.delete("/api/v1/admin/songs/:id", async (c) => {

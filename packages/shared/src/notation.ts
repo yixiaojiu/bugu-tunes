@@ -78,6 +78,17 @@ export function getInstrumentKeySpec(instrument: InstrumentId, key: NoteKey): In
 /** 谱面上按键的标注方式：PC 版游戏按键盘字母，手机版游戏点数字或和弦按钮。 */
 export type KeyLabel = "keyboard" | "number";
 
+export interface EnsembleLink {
+  song_id: string;
+  /** 相对于当前谱面的起拍，正数为晚进入，负数为先进入。 */
+  offset_beats?: number;
+}
+
+/** 站长推荐从内置曲库下发，独立于创作者的 ensemble 字段。 */
+export interface EnsemblePick extends EnsembleLink {
+  base_id: string;
+}
+
 export interface Song {
   /** 谱面的永久标识，8 位小写字母和数字，用在 /song?id= 里；与标题无关，改标题不影响已分享的链接。 */
   id: string;
@@ -96,6 +107,8 @@ export interface Song {
   tags?: string[];
   /** 按作者提供的摆放分段顺序公开。 */
   blueprint_codes?: string[];
+  /** 作者推荐的合奏搭配，修订时传空数组表示清除。 */
+  ensemble?: EnsembleLink[];
   difficulty?: 1 | 2 | 3;
   bpm: number;
   /**
@@ -220,8 +233,10 @@ export function numericSong<T extends Pick<Song, "sheet">>(song: T): T {
   return { ...song, sheet: normalizeSheetToDigits(song.sheet) };
 }
 
-export function legacySong<T extends Pick<Song, "sheet">>(song: T): T {
-  return { ...song, sheet: normalizeSheetToLetters(song.sheet) };
+export function legacySong<T extends Pick<Song, "sheet" | "ensemble">>(song: T): T {
+  const legacy = { ...song, sheet: normalizeSheetToLetters(song.sheet) };
+  delete legacy.ensemble;
+  return legacy;
 }
 
 const BRACKET_PATTERN = /^\[([^\]]+)\]$/;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { songList } from "@/songs/song-list";
 import { type PublishedSongSummary, songSummary } from "./saved-songs";
-import { dailySongOrder, mergeSongs, PREVIEW_SIZE, searchSongs } from "./song-search";
+import { dailySongOrder, mergeSongs, orderLibrary, PREVIEW_SIZE, searchSongs } from "./song-search";
 
 const archive = songList.map(songSummary);
 const submission: PublishedSongSummary = {
@@ -100,6 +100,45 @@ describe("首页曲库轮换", () => {
 });
 
 describe("曲库搜索", () => {
+  it("完整 ID 不区分大小写，部分 ID 不误命中", () => {
+    expect(searchSongs([submission], " ONLINE01 ", {})).toEqual([submission]);
+    expect(searchSongs([submission], "online", {})).toEqual([]);
+  });
+
+  it("主动排序覆盖相关度，同值保留搜索顺序，未定难度放最后", () => {
+    const easy = {
+      ...submission,
+      id: "easy0001",
+      title: "星夜短版",
+      bpm: 120,
+      difficulty: 1 as const,
+      published_at: "2026-12-13T00:00:00.000Z",
+    };
+    const hard = {
+      ...submission,
+      id: "hard0001",
+      bpm: 120,
+      difficulty: 3 as const,
+      updated_at: "2026-12-14T00:00:00.000Z",
+    };
+    const matches = searchSongs([easy, submission, hard], "星夜", {});
+    const ordered = (sort: Parameters<typeof orderLibrary>[1]) =>
+      orderLibrary(matches, sort, "星夜", 1);
+    expect(ordered("published")).toEqual([easy, submission, hard]);
+    expect(ordered("updated")).toEqual([hard, submission, easy]);
+    expect(ordered("difficulty")).toEqual([easy, hard, submission]);
+    expect(ordered("bpm")).toEqual([submission, hard, easy]);
+    expect(ordered("default")).toEqual([submission, hard, easy]);
+  });
+
+  it("地砖摘要只记录是否附蓝图，不携带蓝图码", () => {
+    const tile = songList.find((s) => s.instrument === "music_tiles")!;
+    const summary = songSummary({ ...tile, blueprint_codes: ["test-code"] });
+    expect(summary.hasBlueprint).toBe(true);
+    expect(summary).not.toHaveProperty("blueprint_codes");
+    expect(songSummary({ ...tile, blueprint_codes: [] }).hasBlueprint).toBe(false);
+  });
+
   it("玩家投稿包括历史投稿和站内投稿，按来源筛选不依赖账号名", () => {
     const library = [submission, ...archive];
     const players = searchSongs(library, "", { source: "player" });

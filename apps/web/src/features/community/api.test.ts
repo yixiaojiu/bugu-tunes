@@ -48,6 +48,36 @@ describe("社区 API", () => {
     vi.unstubAllEnvs();
   });
 
+  it("反馈、曲谱 ID 定位和退回修改直接使用当前会话，无额外账号请求", async () => {
+    const { reportSong, adminListSubmissions, adminRequestChanges } = await import("./api");
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ sent: true }))
+      .mockResolvedValueOnce(Response.json({ submissions: [] }))
+      .mockResolvedValueOnce(Response.json({ unpublished: true }));
+    vi.stubGlobal("fetch", fetch);
+    const report = { song_id: "abc", reason: "rhythm" as const, description: "第 4 小节" };
+    await reportSong(report);
+    await adminListSubmissions("all", "abc");
+    const changes = { updated_at: "2026-12-12T00:00:00Z", review_note: "请修改节奏" };
+    await adminRequestChanges("abc", changes);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/song-reports",
+      "/api/v1/admin/submissions?status=all&song_id=abc",
+      "/api/v1/admin/songs/abc/request-changes",
+    ]);
+    expect(fetch.mock.calls[0][1]).toMatchObject({
+      method: "POST",
+      credentials: "include",
+      body: JSON.stringify(report),
+    });
+    expect(fetch.mock.calls[2][1]).toMatchObject({
+      method: "POST",
+      credentials: "include",
+      body: JSON.stringify(changes),
+    });
+  });
+
   it("语言切换仅改变已有账号请求的请求头，曲库缓存继续复用", async () => {
     const { i18n } = await import("@/i18n");
     const { fetchCommunitySongs, fetchMySongs } = await import("./api");
@@ -145,6 +175,40 @@ describe("社区 API", () => {
     await fetchMySongs(user.id, { force: true });
     expect(await findCommunitySongById(song.id)).toBeNull();
     expect(fetch.mock.calls.filter(([url]) => url === "/api/v3/songs")).toHaveLength(1);
+  });
+
+  it("作者刷新后立即隐藏退回的谱面，过期的退回记录不影响后续重新上架", async () => {
+    const { fetchCommunitySongs, fetchMySongs } = await import("./api");
+    const feed = (updated_at: string) =>
+      Response.json(
+        { songs: [{ id: "abc", updated_at }], generated_at: updated_at },
+        { headers: { Expires: "Sat, 12 Dec 2026 00:15:00 GMT" } },
+      );
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(feed("2026-12-12T00:01:00Z"))
+      .mockResolvedValueOnce(
+        Response.json({
+          items: [
+            {
+              song_id: "abc",
+              song: null,
+              deleted: false,
+              latest_submission: {
+                status: "rejected",
+                action: "update",
+                reviewed_at: "2026-12-12T00:02:00Z",
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(feed("2026-12-12T00:03:00Z"));
+    vi.stubGlobal("fetch", fetch);
+    await fetchCommunitySongs();
+    await fetchMySongs(user.id);
+    expect(await fetchCommunitySongs()).toEqual([]);
+    expect(await fetchCommunitySongs({ force: true })).toHaveLength(1);
   });
 
   it("先打开我的投稿，再读到浏览器旧曲库时补上新歌，不恢复已从新曲库下架的歌", async () => {

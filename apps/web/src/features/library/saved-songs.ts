@@ -6,7 +6,8 @@ export type SongSummary = Pick<
   "id" | "title" | "subtitle" | "author" | "instrument" | "difficulty" | "tags" | "bpm"
 > & { tileCount?: number; owner_username?: string; source?: SongSource };
 
-export type PublishedSongSummary = SongSummary & Pick<PublishedSong, "published_at" | "updated_at">;
+export type PublishedSongSummary = SongSummary &
+  Pick<PublishedSong, "published_at" | "updated_at" | "ensemble"> & { hasBlueprint?: boolean };
 
 export interface FavoriteCollection {
   id: string;
@@ -21,8 +22,16 @@ export interface FavoritesBackup {
   collections: FavoriteCollection[];
 }
 
-export function songSummary(song: PublishedSongSummary): PublishedSongSummary {
-  return { ...cardSummary(song), published_at: song.published_at, updated_at: song.updated_at };
+export function songSummary(
+  song: PublishedSong & { owner_username?: string; source?: SongSource },
+): PublishedSongSummary {
+  return {
+    ...cardSummary(song),
+    published_at: song.published_at,
+    updated_at: song.updated_at,
+    ensemble: song.ensemble,
+    hasBlueprint: Boolean(song.blueprint_codes?.length),
+  };
 }
 
 // 收藏和最近练习只存卡片字段，打开谱面时仍按 id 查找。

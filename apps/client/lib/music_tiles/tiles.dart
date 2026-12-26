@@ -1,35 +1,5 @@
 part of '../main.dart';
 
-class _InstrumentPicker extends StatelessWidget {
-  const _InstrumentPicker(this.home, this.value, this.onChanged);
-  final _RecorderPageState home;
-  final Instrument value;
-  final ValueChanged<Instrument> onChanged;
-  @override
-  Widget build(BuildContext context) => Row(
-    spacing: 5,
-    children: [
-      for (final i in Instrument.values)
-        Expanded(
-          child: TextButton(
-            style: TextButton.styleFrom(
-              backgroundColor: value == i ? ink : Colors.white,
-              foregroundColor: value == i ? Colors.white : ink,
-              padding: const EdgeInsets.all(6),
-            ),
-            onPressed: () => onChanged(i),
-            child: FittedBox(
-              child: Text(
-                home.instrumentName(i),
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ),
-        ),
-    ],
-  );
-}
-
 class _TileKeys extends StatelessWidget {
   const _TileKeys({this.onTap});
   final ValueChanged<int>? onTap;
@@ -73,6 +43,7 @@ void _drawLabel(
     text: TextSpan(
       text: text,
       style: TextStyle(
+        fontFamily: 'Nunito',
         fontWeight: FontWeight.w900,
         color: color,
         fontSize: size,
@@ -252,9 +223,10 @@ class _BoardPainter extends CustomPainter {
     final x1 = ((rect.right - pad) / grid).ceil(),
         y1 = ((rect.bottom - pad) / grid).ceil();
     for (int x = x0; x <= x1; x++) {
+      final major = x % 2 == board.gridX;
       line
-        ..color = Color(x.isEven ? 0x429784ad : 0x219784ad)
-        ..strokeWidth = x.isEven ? 1.4 : 1;
+        ..color = Color(major ? 0x429784ad : 0x219784ad)
+        ..strokeWidth = major ? 1.4 : 1;
       c.drawLine(
         Offset(pad + x * grid, rect.top),
         Offset(pad + x * grid, rect.bottom),
@@ -262,17 +234,18 @@ class _BoardPainter extends CustomPainter {
       );
     }
     for (int y = y0; y <= y1; y++) {
+      final major = y % 2 == board.gridY;
       line
-        ..color = Color(y.isEven ? 0x429784ad : 0x219784ad)
-        ..strokeWidth = y.isEven ? 1.4 : 1;
+        ..color = Color(major ? 0x429784ad : 0x219784ad)
+        ..strokeWidth = major ? 1.4 : 1;
       c.drawLine(
         Offset(rect.left, pad + y * grid),
         Offset(rect.right, pad + y * grid),
         line,
       );
-      if (y.isEven) {
+      if (major) {
         for (int x = x0; x <= x1; x++) {
-          if (x.isEven) {
+          if (x % 2 == board.gridX) {
             c.drawCircle(Offset(pad + x * grid, pad + y * grid), 1.7, line);
           }
         }
@@ -367,7 +340,12 @@ class _BoardPainter extends CustomPainter {
   bool shouldRepaint(_BoardPainter oldDelegate) => true;
 }
 
-Future<void> _tapTiles(PreviewAudio audio, List<int> keys, int duration, {bool hold = false}) {
+Future<void> _tapTiles(
+  PreviewAudio audio,
+  List<int> keys,
+  int duration, {
+  bool hold = false,
+}) {
   if (defaultTargetPlatform == TargetPlatform.android || isWindowsPlatform) {
     return controls.invokeMethod<void>('tapTiles', {
       'keys': keys,
@@ -375,7 +353,9 @@ Future<void> _tapTiles(PreviewAudio audio, List<int> keys, int duration, {bool h
     });
   }
   return audio.play(
-    [for (final key in keys) [key, 0, duration]],
+    [
+      for (final key in keys) [key, 0, duration],
+    ],
     duration + 100,
     holdTiles: hold,
     instrument: Instrument.musicTiles,
@@ -383,15 +363,28 @@ Future<void> _tapTiles(PreviewAudio audio, List<int> keys, int duration, {bool h
   );
 }
 
+extension _TileLabels on _RecorderPageState {
+  String movementLabel(Movement m) => switch (m) {
+    Movement.auto => t("自动", "Auto", "自動"),
+    Movement.walk => t("普通走", "Walk", "歩く"),
+    Movement.run => t("普通跑", "Run", "走る"),
+    Movement.sprint => t("冲刺", "Sprint", "ダッシュ"),
+  };
+}
+
 class _TilePlayer extends StatefulWidget {
   const _TilePlayer(
     this.home,
     this.song, {
+    super.key,
+    this.header,
+    this.editor = false,
     this.fullscreen = false,
     this.recorderPlan,
     this.onFullscreen,
   });
-  final bool fullscreen;
+  final Widget? header;
+  final bool editor, fullscreen;
   final TilePlan? recorderPlan;
   final VoidCallback? onFullscreen;
   final _RecorderPageState home;
@@ -444,19 +437,13 @@ class _TilePlayerState extends State<_TilePlayer> {
   late TileBoard map = TileBoard(plan, snake ? (width ?? tileSpan) : null);
   String get start => home.t("起点", "Start", "スタート");
   String get end => home.t("终点", "End", "ゴール");
-  String mode(Movement m) => switch (m) {
-    Movement.auto => home.t("自动", "Auto", "自動"),
-    Movement.walk => home.t("普通走", "Walk", "歩く"),
-    Movement.run => home.t("普通跑", "Run", "走る"),
-    Movement.sprint => home.t("冲刺", "Sprint", "ダッシュ"),
-  };
   String get details {
     final t = home.t;
     final count = song.notes.length;
     return [
       t("$count 块地砖", "$count tiles", "タイル $count 枚"),
       t("${plan.length} 格", "${plan.length} cells", "${plan.length} マス"),
-      mode(plan.mode),
+      home.movementLabel(plan.mode),
       "≈ ${plan.bpm.round()} BPM",
     ].join(" · ");
   }
@@ -511,9 +498,13 @@ class _TilePlayerState extends State<_TilePlayer> {
     const maxEdge = 16384, pixels = 16000000, header = 184;
     final boardWidth = map.cols * 24 + 72, boardHeight = map.rows * 24 + 72;
     final aspect = boardWidth / boardHeight;
-    final w = math.min(boardWidth * 2, math.sqrt(pixels * aspect).floor()).clamp(900, maxEdge);
+    final w = math
+        .min(boardWidth * 2, math.sqrt(pixels * aspect).floor())
+        .clamp(900, maxEdge);
     final maxHeight = math.min(maxEdge, pixels ~/ w) - header;
-    final ratio = math.min(w / boardWidth, maxHeight / boardHeight).clamp(0.0, 2.0);
+    final ratio = math
+        .min(w / boardWidth, maxHeight / boardHeight)
+        .clamp(0.0, 2.0);
     final h = (boardHeight * ratio).ceil();
     c.drawColor(cream, BlendMode.src);
     _drawLabel(c, song.title, w / 2, 31, 24, ink, maxWidth: w - 32);
@@ -725,7 +716,10 @@ class _TilePlayerState extends State<_TilePlayer> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
+      backgroundColor: cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (context) => StatefulBuilder(
         builder: (context, refresh) {
           void apply(VoidCallback change) {
@@ -739,28 +733,34 @@ class _TilePlayerState extends State<_TilePlayer> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    t("摆放设置", "Layout settings", "配置設定"),
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final m in Movement.values)
-                        ChoiceChip(
-                          label: Text(mode(m)),
-                          selected: movement == m,
-                          onSelected: (_) => apply(() => movement = m),
-                        ),
-                    ],
-                  ),
                   Row(
                     children: [
-                      Text("$speed BPM"),
+                      Expanded(
+                        child: Text(
+                          t("摆放设置", "Layout settings", "配置設定"),
+                          style: _subheading,
+                        ),
+                      ),
+                      Tooltip(
+                        message: t('关闭', 'Close', '閉じる'),
+                        child: _roundAction(
+                          Icons.close_rounded,
+                          onTap: () => Navigator.pop(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _FilterTabs(
+                    labels: Movement.values.map(home.movementLabel).toList(),
+                    selected: movement.index,
+                    onChanged: (i) =>
+                        apply(() => movement = Movement.values[i]),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Text("$speed BPM", style: _fieldLabel),
                       Expanded(
                         child: Slider(
                           value: speed.toDouble(),
@@ -771,13 +771,13 @@ class _TilePlayerState extends State<_TilePlayer> {
                       ),
                     ],
                   ),
-                  _SheetSwitch(
+                  _FilterTabs(
                     labels: [
                       t("直线", "Straight", "直線"),
                       t("折返", "Zigzag", "折り返し"),
                     ],
-                    second: snake,
-                    onChanged: (v) => apply(() => snake = v),
+                    selected: snake ? 1 : 0,
+                    onChanged: (i) => apply(() => snake = i == 1),
                   ),
                   if (snake)
                     Row(
@@ -798,11 +798,12 @@ class _TilePlayerState extends State<_TilePlayer> {
                           onPressed: width == null
                               ? null
                               : () => apply(() => width = null),
-                          child: Text(mode(Movement.auto)),
+                          child: Text(home.movementLabel(Movement.auto)),
                         ),
                       ],
                     ),
 
+                  const SizedBox(height: 12),
                   Text(
                     details,
                     style: const TextStyle(color: softInk, fontSize: 13),
@@ -837,218 +838,384 @@ class _TilePlayerState extends State<_TilePlayer> {
   Widget build(BuildContext context) {
     final t = home.t;
     final count = song.notes.length;
+    final full = widget.fullscreen;
     final trial =
         !score &&
         (defaultTargetPlatform == TargetPlatform.android || isWindowsPlatform);
-    final narrow = trial && MediaQuery.sizeOf(context).width < 500;
-    final buttons = <Widget>[
-      if (trial) ...[
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: ink,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-          ),
-          onPressed: tryTiles,
-          icon: const Icon(Icons.sports_esports_outlined),
-          label: Text(t('试玩', 'Try', '試遊')),
-        ),
-        const SizedBox(width: 8),
-      ],
-      ValueListenableBuilder(
-        valueListenable: home.audio.position,
-        builder: (_, int ms, child) => FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: peach,
-            foregroundColor: ink,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-          ),
-          icon: Icon(ms < 0 ? Icons.play_arrow_rounded : Icons.stop_rounded),
-          label: Text(
-            ms >= 0 ? t("停止", "Stop", "停止") : t("试听", "Listen", "試聴"),
-          ),
-          onPressed: ms >= 0 ? home.audio.stop : play,
-        ),
-      ),
-    ];
-    return Column(
+    final size = MediaQuery.sizeOf(context);
+    final narrow = size.width < 440 && !full;
+    final padding = EdgeInsets.symmetric(
+      horizontal: widget.header != null ? 16 : 0,
+    );
+    final toolbar = Row(
+      spacing: size.width >= 640 ? 8 : 4,
       children: [
-        Row(
-          children: [
-            if (widget.fullscreen) ...[
-              IconButton(
-                tooltip: t("退出全屏", "Exit fullscreen", "全画面を終了"),
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              Expanded(
-                child: Text(
-                  song.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w900),
-                ),
-              ),
-            ] else
-              Expanded(
-                child: _SheetSwitch(
-                  labels: [t("摆放图", "Layout", "配置図"), t("曲谱", "Score", "楽譜")],
-                  second: score,
-                  onChanged: (next) => update(() => score = next),
-                ),
-              ),
-            if (!score && widget.recorderPlan == null)
-              IconButton(
-                tooltip: t("摆放设置", "Layout settings", "配置設定"),
-                onPressed: settings,
-                icon: const Icon(Icons.tune_rounded),
-              ),
-            if (!widget.fullscreen && widget.onFullscreen != null)
-              IconButton(
-                tooltip: t("全屏", "Fullscreen", "全画面"),
-                onPressed: widget.onFullscreen,
-                icon: const Icon(Icons.fullscreen_rounded),
-              ),
-            if (!narrow) ...buttons,
-          ],
-        ),
-        if (narrow)
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
-        const SizedBox(height: 8),
-        if (widget.fullscreen && !score)
-          Expanded(child: layout)
-        else
+        if (full) ...[
+          Tooltip(
+            message: t('退出全屏', 'Exit fullscreen', '全画面を終了'),
+            child: _roundAction(
+              Icons.fullscreen_exit_rounded,
+              color: ink,
+              onTap: () => Navigator.pop(context),
+            ),
+          ),
           Expanded(
-            child: CustomScrollView(
-              slivers: [
-                if (!score)
-                  SliverList.list(
-                    children: [
-                      SizedBox(
-                        height: math.min(
-                          math.min(
-                            345.0,
-                            MediaQuery.sizeOf(context).height * .5,
-                          ),
-                          boardHeight * 1.3,
-                        ),
-                        child: layout,
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              t("$count 块地砖", "$count tiles", "タイル $count 枚"),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ),
-                          TextButton.icon(
-                            icon: const Icon(Icons.file_download_outlined),
-                            label: Text(t("保存", "Save", "保存")),
-                            onPressed: export,
-                          ),
-                        ],
-                      ),
-
-                      Wrap(
-                        spacing: 14,
-                        runSpacing: 6,
-                        children: [
-                          for (int i = 0; i < 8; i++)
-                            if (plan.counts[i] > 0)
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  CustomPaint(
-                                    size: const Size.square(36),
-                                    painter: _TileFace(i),
-                                  ),
-                                  Text(
-                                    " × ${plan.counts[i]}",
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                  )
-                else
-                  SliverList.builder(
-                    itemCount: song.measures.length,
-                    itemBuilder: (context, i) {
-                      final beats = song.measures[i];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: ValueListenableBuilder(
-                          valueListenable: home.audio.position,
-                          builder: (_, int ms, child) {
-                            final beat = ms * song.bpm / 60000,
-                                from = song.bars[i];
-                            final active =
-                                beat >= from && beat < from + beats.length
-                                ? song.notes.indexWhere(
-                                    (n) => beat >= n[1] && beat < n[2],
-                                  )
-                                : -1;
-                            return _Bar(
-                              beats: beats,
-                              letters: false,
-                              instrument: song.instrument,
-                              index: i,
-                              selected: false,
-                              activeNote: active < 0 ? null : active,
-                              instantHighlight: true,
-                              compact: false,
-                              onTap: null,
-                              onTilePress: (step) {
-                                final index = step.noteIndex!;
-                                audition([
-                                  song.notes[index][0].toInt(),
-                                  if (step.symbol.startsWith('('))
-                                    song.notes[index + 1][0].toInt(),
-                                ]);
-                              },
-                            );
-                          },
-                        ),
-                      );
-                    },
-                  ),
-                if (!widget.fullscreen)
-                  if (song.data['blueprint_codes'] case final List codes)
-                    SliverList.list(
-                      children: [
-                        Text(
-                          t("蓝图码", "Blueprints", "設計図コード"),
-                          style: const TextStyle(fontWeight: FontWeight.w900),
-                        ),
-                        for (final code in codes)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(code),
-                            trailing: const Icon(Icons.copy),
-                            onTap: () async {
-                              await Clipboard.setData(
-                                ClipboardData(text: code),
-                              );
-                              if (mounted) {
-                                home.notice(t("已复制", "Copied", "コピーしました"));
-                              }
-                            },
-                          ),
-                      ],
-                    ),
+            child: Text(
+              song.title,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              style: const TextStyle(fontWeight: FontWeight.w900),
+            ),
+          ),
+        ] else
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: _PillTabs(
+                  labels: [t("摆放图", "Layout", "配置図"), t("曲谱", "Score", "楽譜")],
+                  compact: size.width < 360,
+                  notation: true,
+                  selected: score ? 1 : 0,
+                  onChanged: (next) {
+                    if (score != (next == 1)) update(() => score = next == 1);
+                  },
+                ),
+              ),
+            ),
+          ),
+        if (!score && widget.recorderPlan == null)
+          Tooltip(
+            message: t("摆放设置", "Layout settings", "配置設定"),
+            child: _roundAction(
+              Icons.tune_rounded,
+              color: ink,
+              onTap: settings,
+            ),
+          ),
+        if (!full && widget.onFullscreen != null)
+          Tooltip(
+            message: t('全屏', 'Fullscreen', '全画面'),
+            child: _roundAction(
+              Icons.fullscreen_rounded,
+              color: ink,
+              onTap: widget.onFullscreen,
+            ),
+          ),
+        if (trial)
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(40, 40),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 11 : 16),
+              backgroundColor: ink,
+              foregroundColor: Colors.white,
+              textStyle: const TextStyle(
+                fontFamily: 'Nunito',
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            onPressed: tryTiles,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                if (!narrow)
+                  const Icon(Icons.sports_esports_outlined, size: 18),
+                Text(t("试玩", "Try", "試遊")),
               ],
             ),
           ),
+        ValueListenableBuilder(
+          valueListenable: home.audio.position,
+          builder: (_, int ms, _) {
+            final stop = ms >= 0;
+            final label = stop
+                ? t("停止", "Stop", "停止")
+                : t("试听", "Listen", "試聴");
+            return Tooltip(
+              message: label,
+              excludeFromSemantics: !narrow || score,
+              child: DecoratedBox(
+                decoration: const ShapeDecoration(
+                  shape: StadiumBorder(),
+                  shadows: [
+                    BoxShadow(color: Color(0xffec925c), offset: Offset(0, 2)),
+                  ],
+                ),
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(40, 40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: EdgeInsets.symmetric(horizontal: narrow ? 10 : 18),
+                    backgroundColor: const Color(0xffffad79),
+                    foregroundColor: ink,
+                    textStyle: const TextStyle(
+                      fontFamily: 'Nunito',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  onPressed: stop ? home.audio.stop : play,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      Icon(
+                        stop ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                        size: 20,
+                      ),
+                      if (!narrow || score) Text(label),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ],
+    );
+    if (full && !score) {
+      return Column(
+        children: [
+          const SizedBox(height: 6),
+          toolbar,
+          const SizedBox(height: 8),
+          Expanded(child: layout),
+        ],
+      );
+    }
+
+    final boardSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: math.min(
+            math.min(470.0, size.height * .54),
+            boardHeight * 1.3,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: Colors.white,
+              strokeAlign: BorderSide.strokeAlignOutside,
+              width: 2,
+            ),
+          ),
+          child: layout,
+        ),
+        const SizedBox(height: 12),
+        _softPanel(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      t("$count 块地砖", "$count tiles", "タイル $count 枚"),
+                      style: const TextStyle(
+                        color: Color(0xbf4b3a55),
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: .8),
+                      foregroundColor: const Color(0xbf4b3a55),
+                      minimumSize: const Size(40, 40),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                        fontFamily: 'Nunito',
+                        fontWeight: FontWeight.w900,
+                        fontSize: 12,
+                      ),
+                    ),
+                    icon: const Icon(Icons.file_download_outlined, size: 16),
+                    label: Text(t("保存", "Save", "保存")),
+                    onPressed: export,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 16,
+                runSpacing: 8,
+                children: [
+                  for (int i = 0; i < 8; i++)
+                    if (plan.counts[i] > 0)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          CustomPaint(
+                            size: const Size.square(36),
+                            painter: _TileFace(i),
+                          ),
+                          Text(
+                            '× ${plan.counts[i]}',
+                            style: const TextStyle(
+                              color: ink,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    Widget bar(int i) {
+      final beats = song.measures[i];
+      return ValueListenableBuilder(
+        valueListenable: home.audio.position,
+        builder: (_, int ms, _) {
+          final beat = ms * song.bpm / 60000, from = song.bars[i];
+          final active = beat >= from && beat < from + beats.length
+              ? song.notes.indexWhere((n) => beat >= n[1] && beat < n[2])
+              : -1;
+          return _Bar(
+            beats: beats,
+            letters: false,
+            instrument: song.instrument,
+            index: i,
+            selected: false,
+            activeNote: active < 0 ? null : active,
+            instantHighlight: true,
+            compact: false,
+            onTap: null,
+            onTilePress: (step) {
+              final index = step.noteIndex!;
+              audition([
+                song.notes[index][0].toInt(),
+                if (step.symbol.startsWith('('))
+                  song.notes[index + 1][0].toInt(),
+              ]);
+            },
+          );
+        },
+      );
+    }
+
+    final columns = size.width >= 640 ? 2 : 1;
+    final rows = (song.measures.length / columns).ceil();
+    Widget scoreRow(int row) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 10,
+        children: [
+          for (int i = row * columns; i < (row + 1) * columns; i++)
+            Expanded(
+              child: i < song.measures.length
+                  ? bar(i)
+                  : const SizedBox.shrink(),
+            ),
+        ],
+      ),
+    );
+    // 写谱页沿用外层滚动，详情页按需构建可见的小节。
+    if (widget.editor) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          toolbar,
+          const SizedBox(height: 12),
+          if (score)
+            for (int i = 0; i < rows; i++) scoreRow(i)
+          else
+            boardSection,
+        ],
+      );
+    }
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: full ? double.infinity : 1024),
+        child: CustomScrollView(
+          slivers: [
+            if (widget.header != null) SliverToBoxAdapter(child: widget.header),
+            SliverPadding(
+              padding: padding,
+              sliver: SliverList.list(
+                children: [
+                  if (full) const SizedBox(height: 6),
+                  toolbar,
+                  const SizedBox(height: 12),
+                  if (!score) boardSection,
+                ],
+              ),
+            ),
+            if (score)
+              SliverPadding(
+                padding: padding,
+                sliver: SliverList.builder(
+                  itemCount: rows,
+                  itemBuilder: (_, i) => scoreRow(i),
+                ),
+              ),
+            if (!full)
+              if (song.data['blueprint_codes'] case final List codes
+                  when codes.isNotEmpty)
+                SliverPadding(
+                  padding: padding.copyWith(top: 12),
+                  sliver: SliverToBoxAdapter(
+                    child: _softPanel(
+                      padding: const EdgeInsets.all(16),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            t('蓝图码', 'Blueprints', '設計図コード'),
+                            style: _subheading,
+                          ),
+                          for (final code in codes)
+                            Row(
+                              spacing: 12,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    code,
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ),
+                                _pageLink(
+                                  t('复制', 'Copy', 'コピー'),
+                                  () async {
+                                    await Clipboard.setData(
+                                      ClipboardData(text: code),
+                                    );
+                                    if (mounted) {
+                                      home.notice(
+                                        t('已复制', 'Copied', 'コピーしました'),
+                                      );
+                                    }
+                                  },
+                                  icon: Icons.copy_rounded,
+                                  compact: true,
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          ],
+        ),
+      ),
     );
   }
 }

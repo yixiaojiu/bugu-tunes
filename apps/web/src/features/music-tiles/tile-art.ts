@@ -170,25 +170,25 @@ export function drawBoard(
     x1 = Math.ceil((w - ox) / grid);
   const y0 = Math.floor(-oy / grid),
     y1 = Math.ceil((h - oy) / grid);
+  const majorX = x0 - Math.abs((x0 - b.gridX) % 2);
+  const majorY = y0 - Math.abs((y0 - b.gridY) % 2);
   for (let layer = 0; layer < 2; layer++) {
     c.beginPath();
-    for (let x = x0; x <= x1; x++)
-      if (Math.abs(x % 2) === layer) {
-        c.moveTo(x * grid, -oy);
-        c.lineTo(x * grid, h - oy);
-      }
-    for (let y = y0; y <= y1; y++)
-      if (Math.abs(y % 2) === layer) {
-        c.moveTo(-ox, y * grid);
-        c.lineTo(w - ox, y * grid);
-      }
+    for (let x = majorX + layer; x <= x1; x += 2) {
+      c.moveTo(x * grid, -oy);
+      c.lineTo(x * grid, h - oy);
+    }
+    for (let y = majorY + layer; y <= y1; y += 2) {
+      c.moveTo(-ox, y * grid);
+      c.lineTo(w - ox, y * grid);
+    }
     c.strokeStyle = layer ? "#9784ad21" : "#9784ad42";
     c.lineWidth = layer ? 1 : 1.4;
     c.stroke();
   }
   c.fillStyle = "#b39dbe88";
-  for (let x = Math.ceil(x0 / 2) * 2; x <= x1; x += 2)
-    for (let y = Math.ceil(y0 / 2) * 2; y <= y1; y += 2) {
+  for (let x = majorX; x <= x1; x += 2)
+    for (let y = majorY; y <= y1; y += 2) {
       c.beginPath();
       c.arc(x * grid, y * grid, 1.7, 0, 2 * Math.PI);
       c.fill();

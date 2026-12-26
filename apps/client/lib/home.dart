@@ -61,7 +61,11 @@ extension _Home on _RecorderPageState {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: desktopNav ? 1080 : 720,
+                      maxWidth: section == 0
+                          ? 1024
+                          : desktopNav
+                          ? 1080
+                          : 720,
                     ),
                     child: IndexedStack(
                       index: section,
@@ -109,7 +113,12 @@ extension _Home on _RecorderPageState {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Badge(
-                                      isLabelVisible: i == 3 && (unreadUpdate || unreadAnnouncements.isNotEmpty),
+                                      isLabelVisible:
+                                          i == 3 &&
+                                          (unreadUpdate ||
+                                              isDesktopPlatform &&
+                                                  unreadAnnouncements
+                                                      .isNotEmpty),
                                       child: Icon(
                                         icons[i],
                                         size: 26,
@@ -153,56 +162,14 @@ extension _Home on _RecorderPageState {
     final compact = width < 920;
     final tight = width < 820;
     final iconDensity = compact ? VisualDensity.compact : null;
+    final user = api.username;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1080),
+        constraints: const BoxConstraints(maxWidth: 1024),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
           child: Row(
             children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(18),
-                onTap: () => change(() => section = 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Transform.rotate(
-                      angle: -.08,
-                      child: Container(
-                        padding: const EdgeInsets.all(2.5),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(15),
-                          color: Colors.white,
-                          boxShadow: const [
-                            BoxShadow(color: keyShadow, offset: Offset(0, 3)),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.asset(
-                            'assets/yuno.webp',
-                            width: 38,
-                            height: 38,
-                            excludeFromSemantics: true,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      appName(context),
-                      style: const TextStyle(
-                        fontSize: 23,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -.4,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.star_rounded, color: sunny, size: 18),
-                  ],
-                ),
-              ),
-              const Spacer(),
               Container(
                 padding: const EdgeInsets.all(4),
                 decoration: ShapeDecoration(
@@ -271,7 +238,36 @@ extension _Home on _RecorderPageState {
                   ],
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  spacing: 8,
+                  children: [
+                    _SelectPill(
+                      label: t('语言', 'Language', '言語'),
+                      value: lang,
+                      options: languages,
+                      icon: Icons.language_rounded,
+                      onChanged: (key) => action('language', key),
+                    ),
+                    if (section != 3)
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 156),
+                          child: _toolLink(
+                            user ??
+                                t(compact ? '登录' : '创作者登录', 'Sign in', 'ログイン'),
+                            user == null
+                                ? login
+                                : () => change(() => section = 3),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -313,53 +309,6 @@ extension _Home on _RecorderPageState {
                                 ],
                               ],
                             ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  if (compact)
-                    IconButton(
-                      visualDensity: iconDensity,
-                      tooltip: t('弹奏指南', 'Guide', 'ガイド'),
-                      onPressed: instrumentGuide,
-                      icon: const Icon(
-                        Icons.menu_book_rounded,
-                        size: 20,
-                        color: orange,
-                      ),
-                    )
-                  else ...[
-                    Material(
-                      color: const Color(0xbfffffff),
-                      shape: const StadiumBorder(
-                        side: BorderSide(color: Colors.white),
-                      ),
-                      child: InkWell(
-                        customBorder: const StadiumBorder(),
-                        onTap: instrumentGuide,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 7,
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.menu_book_rounded,
-                                size: 16,
-                                color: orange,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                t('弹奏指南', 'Guide', 'ガイド'),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
                           ),
                         ),
                       ),
@@ -408,158 +357,296 @@ extension _Home on _RecorderPageState {
     );
   }
 
-  /// 与网站 SongCard 一致的马卡龙配色卡片（用于桌面端多列曲库网格）。
+  // 每一行按最高的卡片对齐。只构建视口附近的行，长标题、标签可自然换行。
+  Widget songGrid(
+    List<Song> items, {
+    int latest = 0,
+    bool manage = false,
+    ValueChanged<String>? onTag,
+  }) => _cardRows(
+    items.length,
+    (i) => songCard(
+      items[i],
+      index: i,
+      isNew: i < latest,
+      manage: manage,
+      onTag: onTag,
+    ),
+  );
+
+  Widget _cardRows(
+    int count,
+    Widget Function(int) card, {
+    int maxColumns = 3,
+  }) => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      final columns = maxColumns == 3 && constraints.crossAxisExtent >= 992
+          ? 3
+          : constraints.crossAxisExtent >= 608
+          ? 2
+          : 1;
+      return SliverList.separated(
+        itemCount: (count / columns).ceil(),
+        separatorBuilder: (_, _) => const SizedBox(height: 16),
+        itemBuilder: (_, row) {
+          if (columns == 1) return card(row);
+          return IntrinsicHeight(
+            child: Row(
+              spacing: 16,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = row * columns; i < (row + 1) * columns; i++)
+                  Expanded(
+                    child: i < count ? card(i) : const SizedBox.shrink(),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+
   Widget songCard(
     Song s, {
     required int index,
     bool isNew = false,
-    VoidCallback? tap,
+    bool manage = false,
+    ValueChanged<String>? onTag,
   }) {
     final saved = ids('favorites').contains(s.id);
-    final tint = webCardTints[index % webCardTints.length];
-    return DecoratedBox(
+    final submitter = s.submitter;
+    const muted = Color(0xa64b3a55);
+    const small = TextStyle(
+      fontSize: 12,
+      height: 16 / 12,
+      fontWeight: FontWeight.w700,
+      color: muted,
+    );
+    Widget tag(
+      String name, {
+      Color color = const Color(0xb34b3a55),
+      Color background = const Color(0xccffffff),
+    }) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: ShapeDecoration(
+        color: background,
+        shape: const StadiumBorder(),
+      ),
+      child: Text(name, style: small.copyWith(color: color)),
+    );
+    return Container(
       decoration: BoxDecoration(
-        color: tint,
+        color: webCardTints[index % webCardTints.length],
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white, width: 1.2),
+        border: Border.all(
+          color: Colors.white,
+          strokeAlign: BorderSide.strokeAlignOutside,
+        ),
         boxShadow: const [
-          BoxShadow(color: Color(0x16624f68), offset: Offset(0, 3)),
+          BoxShadow(color: Color(0x10624f68), offset: Offset(0, 3)),
         ],
       ),
       child: Material(
         type: MaterialType.transparency,
         borderRadius: BorderRadius.circular(24),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: tap ?? () => detail(s),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            InkWell(
+              onTap: () => detail(s),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
+                    Padding(
+                      padding: const EdgeInsets.only(right: 36, bottom: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          instrumentBadge(
-                            s.instrument,
-                            instrumentName(s.instrument),
+                          Text(
+                            s.title,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              height: 1.375,
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
-                          if (isNew)
-                            pill(
-                              t('最新', 'New', '新着'),
-                              color: const Color(0xffffddc7),
+                          if (s.subtitle.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              s.subtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                height: 20 / 14,
+                                color: muted,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          if (s.owner.isNotEmpty)
-                            pill(
-                              t('玩家投稿', 'Community', '投稿曲'),
-                              color: const Color(0xffdff5e8),
-                            ),
-                          if (s.local)
-                            pill(
-                              t('本机谱面', 'Local', '端末'),
-                              color: lilac.withValues(alpha: .3),
-                            ),
+                          ],
                         ],
                       ),
                     ),
-                    Material(
-                      color: const Color(0xccffffff),
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () => action('favorite', s.id),
-                        child: Padding(
-                          padding: const EdgeInsets.all(7),
-                          child: Icon(
-                            saved
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_outline_rounded,
-                            color: saved ? danger : const Color(0xffc3b3c5),
-                            size: 18,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (isNew)
+                              tag(
+                                t('最新', 'New', '新着'),
+                                color: const Color(0xff963c15),
+                                background: const Color(0xffffddc7),
+                              ),
+                            instrumentBadge(
+                              s.instrument,
+                              instrumentName(s.instrument),
+                            ),
+                            if (partners.containsKey(s.id))
+                              tag(
+                                t('♫ 合奏', '♫ Duet', '♫ 合奏'),
+                                color: const Color(0xff6e479e),
+                                background: const Color(0xffeee5ff),
+                              ),
+                            if (s.difficulty != null)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: Semantics(
+                                  label: t(
+                                    '难度 ${s.difficulty} 星',
+                                    'Level ${s.difficulty}',
+                                    '難易度 ${s.difficulty}',
+                                  ),
+                                  child: stars(s.difficulty!, size: 16),
+                                ),
+                              ),
+                            for (final name in s.tags)
+                              if (onTag == null)
+                                tag(name)
+                              else
+                                InkWell(
+                                  onTap: () => onTag(name),
+                                  customBorder: const StadiumBorder(),
+                                  child: tag(name),
+                                ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Text('${s.bpm} BPM', style: small),
+                            if (s.instrument == Instrument.musicTiles)
+                              Text(
+                                t(
+                                  '${s.notes.length} 块地砖',
+                                  '${s.notes.length} tiles',
+                                  'タイル ${s.notes.length} 枚',
+                                ),
+                                style: small,
+                              ),
+                            if (s.author.isNotEmpty && s.author != submitter)
+                              Text(
+                                t(
+                                  '整理 · ${s.author}',
+                                  'Arranged by · ${s.author}',
+                                  '編曲 · ${s.author}',
+                                ),
+                                style: small,
+                              ),
+                            if (submitter.isNotEmpty)
+                              Text(
+                                t(
+                                  '投稿 · $submitter',
+                                  'Submitted by · $submitter',
+                                  '投稿 · $submitter',
+                                ),
+                                style: small.copyWith(
+                                  color: const Color(0xff267155),
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (manage && s.local) ...[
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _pageLink(
+                                t('编辑与投稿', 'Edit & submit', '編集・投稿'),
+                                () => edit(initial: s.payload, localId: s.id),
+                                compact: true,
+                              ),
+                              _pageLink(
+                                t('分享 JSON', 'Share JSON', 'JSON 共有'),
+                                () {
+                                  controls.invokeMethod<void>(
+                                    'share',
+                                    buildSongExportJson(s),
+                                  );
+                                  if (isWindowsPlatform) {
+                                    notice(
+                                      t(
+                                        '已复制谱面 JSON',
+                                        'Score JSON copied',
+                                        '楽譜 JSON をコピーしました',
+                                      ),
+                                    );
+                                  }
+                                },
+                                compact: true,
+                              ),
+                              _pageLink(
+                                t('删除', 'Delete', '削除'),
+                                () => deleteSong(s),
+                                compact: true,
+                              ),
+                            ],
                           ),
-                        ),
-                      ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  s.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    height: 1.25,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                if (s.subtitle.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Text(
-                      s.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: softInk,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                const Spacer(),
-                if (s.tags.isNotEmpty) ...[
-                  Wrap(
-                    spacing: 5,
-                    runSpacing: 4,
-                    children: [
-                      for (final tagName in s.tags.take(3))
-                        pill(tagName, color: const Color(0xccffffff)),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Row(
-                  children: [
-                    if (s.difficulty != null) ...[
-                      stars(s.difficulty!, size: 15),
-                      const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: Text(
-                        [
-                          if ((s.owner.isNotEmpty || s.local) &&
-                              s.author.isNotEmpty)
-                            s.author,
-                          '${s.bpm} BPM',
-                          if (s.instrument == Instrument.musicTiles)
-                            t(
-                              "${s.notes.length} 块地砖",
-                              "${s.notes.length} tiles",
-                              "タイル ${s.notes.length} 枚",
-                            )
-                          else
-                            s.duration,
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: softInk,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
+            Positioned(
+              right: 12,
+              top: 12,
+              child: Tooltip(
+                message: saved
+                    ? t(
+                        '取消收藏《${s.title}》',
+                        'Remove ${s.title} from favorites',
+                        '${s.title}をお気に入りから外す',
+                      )
+                    : t(
+                        '收藏《${s.title}》',
+                        'Add ${s.title} to favorites',
+                        '${s.title}をお気に入りに追加',
+                      ),
+                child: _roundAction(
+                  saved
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_outline_rounded,
+                  color: saved
+                      ? const Color(0xffe94e7e)
+                      : ink.withValues(alpha: .5),
+                  onTap: () => action('favorite', s.id),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
