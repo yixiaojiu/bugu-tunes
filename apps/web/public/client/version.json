@@ -1,47 +1,37 @@
 {
   "android": {
-    "versionCode": 6,
-    "versionName": "0.3.0",
-    "publishedAt": "2026-12-24T18:09:51.820Z",
-    "notes": "新增音乐地砖支持与横屏摇杆试玩（悠乃沿路线试听、摆放图整图高清保存、多蓝图码编辑、竖笛转地砖预览与节奏校验）；新增公告中心、投稿删除与曲谱使用说明；优化音乐地砖多音轨混音音质。",
-    "size": 23978105,
-    "sha256": "f08de4231aaa76baaf8ea7065e6d798aeabc27517e32bee00f58c514c0fe8586",
+    "versionCode": 7,
+    "versionName": "0.4.0",
+    "publishedAt": "2026-12-26T15:04:23.874Z",
+    "notes": "新增合奏，可从曲库选择两份谱面一起试听，分别调整音量并分享合奏链接。新增横屏跟弹与节奏练习，自动演奏支持国际服。优化曲库筛选和写谱体验，支持反馈问题曲谱、投稿前检查及导出最近 3 天的诊断日志。",
+    "size": 24527339,
+    "sha256": "f512e3cd5e72148eb3cb8e22398d79689a92f4d15b2c953551ecdd580a388e12",
     "sources": [
       {
         "name": "GitHub 中国加速",
-        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.3.0/bugu-tunes-0.3.0-android-arm64.apk"
+        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.4.0/bugu-tunes-0.4.0-android-arm64.apk"
       },
       {
         "name": "GitHub",
-        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.3.0/bugu-tunes-0.3.0-android-arm64.apk"
-      },
-      {
-        "name": "百度网盘",
-        "url": "https://pan.baidu.com/s/1jTa45QKXxvX4taVuQMXFkA?pwd=y338",
-        "password": "y338"
+        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.4.0/bugu-tunes-0.4.0-android-arm64.apk"
       }
     ]
   },
   "windows": {
-    "versionCode": 6,
-    "versionName": "0.3.0",
-    "publishedAt": "2026-12-24T18:09:51.883Z",
-    "notes": "新增音乐地砖支持与键盘试玩（WASD/方向键移动、Shift 冲刺、Space 慢走，悠乃沿路线试听、整图高清保存、多蓝图码编辑与竖笛转地砖预览）；新增公告中心、投稿删除、歌曲详情多格式导出（按键谱/MIDI/谱面图/JSON）与写谱页 UI 优化。",
-    "size": 14868896,
-    "sha256": "2494046f1eb32006653082c0619af7d755fc5138aac9c3ab7293d4c0bdfc2819",
+    "versionCode": 7,
+    "versionName": "0.4.0",
+    "publishedAt": "2026-12-26T15:04:23.893Z",
+    "notes": "新增合奏，可选择两份谱面一起试听，分别调整音量并分享合奏链接。曲库支持筛选合奏、收藏和带蓝图码的谱面。优化写谱与练习界面，支持反馈问题曲谱、投稿前检查及导出最近 3 天的诊断日志。",
+    "size": 15073988,
+    "sha256": "e83d72b7750f4c50bd874c565728f53ac882269ea441b17f4c0aafd0b5e9ae24",
     "sources": [
       {
         "name": "GitHub 中国加速",
-        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.3.0/bugu-tunes-0.3.0-windows-x64.zip"
+        "url": "https://gh-proxy.com/https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.4.0/bugu-tunes-0.4.0-windows-x64.zip"
       },
       {
         "name": "GitHub",
-        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.3.0/bugu-tunes-0.3.0-windows-x64.zip"
-      },
-      {
-        "name": "百度网盘",
-        "url": "https://pan.baidu.com/s/13yMxhJLMfGrE6cnmqPuEtA?pwd=edai",
-        "password": "edai"
+        "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.4.0/bugu-tunes-0.4.0-windows-x64.zip"
       }
     ]
   }
