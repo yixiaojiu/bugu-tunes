@@ -20,6 +20,7 @@ import { FavoriteButton } from "@/features/library/favorite-button";
 import { recordRecentSong } from "@/features/library/saved-songs";
 import { TilePlayer } from "@/features/music-tiles/tile-player";
 import { isHttpUrl, parseSheet, resolveInstrument, type Song } from "@/features/sheet/notation";
+import { OpenSongMenu } from "@/features/sheet/open-song-menu";
 import { INSTRUMENT_BADGE_CLASSES } from "@/features/sheet/song-card";
 import { SongExportMenu } from "@/features/sheet/song-export-menu";
 import { SongPlayer } from "@/features/sheet/song-player";
@@ -213,6 +214,7 @@ export function SongDetail() {
             <div className="flex max-w-full flex-wrap items-center gap-2 sm:gap-2.5">
               <FavoriteButton song={song} />
               <SongExportMenu song={song} sheet={sheet} sourceUrl={sourceUrl} />
+              {sourceUrl && <OpenSongMenu id={song.id} instrument={instrument} />}
               {instrument !== "music_tiles" && (
                 <Link
                   href={`/ensemble?a=${song.id}${partners.length === 1 ? `&b=${partners[0]}` : ""}`}

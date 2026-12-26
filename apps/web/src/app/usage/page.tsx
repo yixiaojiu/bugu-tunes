@@ -7,7 +7,7 @@ import { UsageGuide } from "./usage-guide";
 
 const title = `曲谱使用说明 · ${SITE_NAME}`;
 const description =
-  "查看布谷小调公开曲谱的署名要求、v3 曲库接口、三种乐器的记谱规则和 Node.js 同步示例。";
+  "将你的应用接入布谷小调，按 ID 读取公开曲谱或同步完整曲库。查看署名规范、记谱规则和接口示例。";
 
 export const metadata: Metadata = {
   description,

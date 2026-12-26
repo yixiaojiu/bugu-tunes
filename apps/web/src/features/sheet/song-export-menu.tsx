@@ -267,7 +267,7 @@ export function SongExportMenu({
             </button>
             <div className="my-1 h-px bg-[#f0d9c8]/70" />
             <Link
-              href="/usage"
+              href="/usage#rules"
               role="menuitem"
               target="_blank"
               rel="noopener noreferrer"

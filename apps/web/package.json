@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev --port 3721",
-    "build": "node scripts/check-announcements.mjs && next build && node scripts/build-pages-worker.mjs",
+    "build": "node scripts/check-announcements.mjs && node scripts/integrations.mjs && next build && node scripts/build-pages-worker.mjs",
     "assets:android": "node scripts/export-client-assets.mjs",
     "type-check": "next typegen && tsc --noEmit",
     "test": "vitest run"

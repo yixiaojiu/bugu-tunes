@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bugu_tunes/catalog.dart' show site;
 import 'package:bugu_tunes/main.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,11 +10,13 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   late Directory dir;
   Map? savedLogs;
+  String? openedSong, openedUrl;
   late List<String> calls;
   late Map preview;
   late Map<String, dynamic> mockWinStatus;
 
   setUp(() async {
+    openedUrl = null;
     dir = await Directory.systemTemp.createTemp('bugu-win-test');
     calls = [];
     mockWinStatus = {
@@ -53,6 +56,32 @@ void main() {
       jsonEncode({
         'path': '/api/v3/songs',
         'data': {'songs': []},
+        'expires': farFuture,
+      }),
+    );
+    await File('${dir.path}/integrations.json').writeAsString(
+      jsonEncode({
+        'path': '/client/integrations.json',
+        'data': [
+          {
+            'id': 'demo',
+            'name': 'Player',
+            'homepage': 'https://example.com',
+            'instruments': ['recorder', 'music_tiles'],
+            'targets': {'windows': 'bugu-demo://import'},
+          },
+          {
+            'id': 'multi',
+            'name': 'Multi',
+            'homepage': 'https://multi.example',
+            'instruments': ['recorder'],
+            'targets': {
+              'web': 'https://multi.example/import',
+              'android': 'bugu-multi://import',
+              'windows': 'bugu-multi://import',
+            },
+          },
+        ],
         'expires': farFuture,
       }),
     );
@@ -102,8 +131,13 @@ void main() {
             case 'saveFile':
               savedLogs = call.arguments as Map;
               return true;
-            case 'saveLayout':
+            case 'openSongApp':
+              openedSong = call.arguments as String;
+              return true;
             case 'openUrl':
+              openedUrl = call.arguments as String;
+              return true;
+            case 'saveLayout':
             case 'openDataDir':
               return true;
             case 'winStatus':
@@ -541,7 +575,7 @@ void main() {
   });
 
   testWidgets(
-    'Windows 顶部公告按钮、详情导出菜单、竖笛转地砖预览与设置使用说明',
+    'Windows 顶部公告按钮、详情导出菜单、竖笛转地砖预览与设置中的开发者文档',
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
     (tester) async {
       await openDesktop(tester);
@@ -549,10 +583,13 @@ void main() {
       // 桌面顶部栏包含公告入口
       expect(find.byTooltip('公告'), findsOneWidget);
 
-      // 设置页包含「曲谱使用说明」，不包含「友链」
+      // 设置页包含「开发者文档」，不包含「友链」
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-      expect(find.text('曲谱使用说明'), findsOneWidget);
+      await tester.ensureVisible(find.text('开发者文档'));
+      await tester.tap(find.text('开发者文档'));
+      await tester.pumpAndSettle();
+      expect(openedUrl, '$site/usage');
       expect(find.text('友链'), findsNothing);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
@@ -567,6 +604,25 @@ void main() {
       }
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byTooltip('打开方式'));
+      await tester.pumpAndSettle();
+      expect(find.text('Multi'), findsOneWidget);
+      expect(find.text('Android 客户端'), findsNothing);
+      expect(
+        tester.getCenter(find.text('Windows 客户端')).dx,
+        lessThan(tester.getCenter(find.text('网页版')).dx),
+      );
+      await tester.tap(find.text('Windows 客户端'));
+      await tester.pumpAndSettle();
+      expect(
+        openedSong,
+        'bugu-multi://import?from=bugu-tunes&song_id=plgvcyls',
+      );
+      await tester.tap(find.byTooltip('打开方式'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Player'));
+      await tester.pumpAndSettle();
+      expect(openedSong, 'bugu-demo://import?from=bugu-tunes&song_id=plgvcyls');
       expect(find.byTooltip('导出'), findsOneWidget);
       await tester.tap(find.byTooltip('导出'));
       await tester.pumpAndSettle();
@@ -585,6 +641,7 @@ void main() {
       // 回归测试：转成音乐地砖预览并进入「试玩」，确认正常渲染不卡死、可移动并 Esc 返回。
       await tester.tap(find.text('转成音乐地砖'));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('打开方式'), findsNothing);
       expect(find.text('试玩'), findsOneWidget);
       await tester.tap(find.text('试玩'));
       await tester.pump();

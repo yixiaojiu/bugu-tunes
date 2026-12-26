@@ -255,6 +255,21 @@ class MainActivity : FlutterActivity() {
                     RecorderService.disablePanel(prefs)
                     result.success(player.state())
                 }
+                "openSongApp" -> {
+                    val link = call.arguments as String
+                    if (!Regex("bugu-[a-z][a-z0-9-]{1,31}://import[?]from=bugu-tunes&song_id=[a-z0-9]{8}").matches(link)) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE))
+                        result.success(true)
+                    } catch (_: ActivityNotFoundException) {
+                        result.success(false)
+                    } catch (_: SecurityException) {
+                        result.success(false)
+                    }
+                }
                 "openUrl" -> {
                     val url = Uri.parse(call.arguments as String)
                     if (url.scheme != "https" || url.host.isNullOrEmpty() || url.userInfo != null) {

@@ -12,3 +12,6 @@
 
 /client/v3/songs.json
   Cache-Control: public, max-age=900, must-revalidate
+
+/client/integrations.json
+  Cache-Control: public, max-age=900, must-revalidate

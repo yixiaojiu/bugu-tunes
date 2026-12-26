@@ -48,7 +48,7 @@ function SiteFooter() {
       <div className="mt-2 flex justify-center gap-4 font-bold text-ink/70">
         {path !== "/usage" && (
           <Link href="/usage" className="underline underline-offset-4 hover:text-ink">
-            {t("usage.title")}
+            {t("usage.developers")}
           </Link>
         )}
         {path !== "/friends" && (

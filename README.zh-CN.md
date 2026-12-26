@@ -6,9 +6,9 @@
 
 # 布谷小调
 
-**跟着按键提示，弹会《星布谷地》里的第一首竖笛曲。**
+**《星布谷地》玩家曲库，练竖笛、弹吉他，也能把旋律铺成音乐地砖。**
 
-[逛曲库](https://bugu-tunes.yixiaojiu.top) · [弹一首《小星星》](https://bugu-tunes.yixiaojiu.top/song?id=plgvcyls) · [自己写谱](https://bugu-tunes.yixiaojiu.top/create)
+[逛曲库](https://bugu-tunes.yixiaojiu.top) · [弹一首《小星星》](https://bugu-tunes.yixiaojiu.top/song?id=plgvcyls) · [自己写谱](https://bugu-tunes.yixiaojiu.top/create) · [客户端下载](https://bugu-tunes.yixiaojiu.top/download) · [开发者文档](https://bugu-tunes.yixiaojiu.top/usage)
 
 ![Next.js](https://img.shields.io/badge/Next.js-16-000?logo=nextdotjs)
 ![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
@@ -32,13 +32,20 @@
 
 点一个小节可以单独练，再点另一个小节就能选中连续区间。按键标注可以在字母（ASD）和数字（123）之间切换，触屏设备默认显示数字，浏览器会记住选择。支持屏幕常亮的设备在看谱时会保持唤醒。
 
-## 🎵 找歌和收藏
+## 🎵 找谱、合奏和音乐地砖
 
-[曲库](https://bugu-tunes.yixiaojiu.top) 合并展示内置曲目和已通过审核的站内投稿。首页先展示最新 3 首，再展示每日轮换的 9 首。可按曲名、作者、出处或标签搜索，也可以按难度和来源筛选。点击爱心即可收藏。收藏、最近练习和本机谱面保存在当前浏览器，清除网站数据后会丢失。
+- **找谱**　按曲名、整理者或标签搜索，用乐器、难度和来源缩小范围。点爱心收藏，之后可筛选「仅看收藏」。网页上的收藏、最近练习和本机谱面保存在当前浏览器。
+- **合奏**　选「仅看合奏」找到已搭配的谱面，或自己从曲库选两份谱面一起试听。可以分别调节音量，复制合奏链接分享给朋友。
+- **音乐地砖**　查看摆放图，点「试听」让悠乃沿路线走一遍，或点「试玩」自己踩响地砖。选择音乐地砖后，可以筛出带蓝图码的谱面。
+- **语言**　支持简体中文、英文和日文。网站会记住手动选择，首次访问时若浏览器偏好包含中文，则优先显示简体中文。
 
-在首页顶部或其他页面底部，可以切换 **English、简体中文、日本語**。手动选择会保存在本机，之后优先使用。未手动选择时，如果浏览器偏好中有中文，就显示简体中文。否则按偏好顺序匹配英文或日文，均不匹配时使用简体中文。切换语言不会改变网址、曲名和玩家填写的内容。
+## 📱 Android 和 Windows
 
-游戏内的竖笛只有一个八度的七个音，不能演奏半音。改编时会整段移调，把超出范围的音折回同一个八度，再把半音换成相邻的音。部分曲子只收录了副歌。
+在[客户端下载页](https://bugu-tunes.yixiaojiu.top/download)获取 Android ARM64 安装包或 Windows x64 压缩包。首次联网加载曲库后，客户端可离线查看缓存的谱面、写谱和试听。
+
+竖笛和吉他支持游戏内自动演奏。Android 通过无障碍服务和悬浮球操作，Windows 使用快捷键。音乐地砖仅支持摆放和试玩。
+
+**自动演奏可能违反游戏规则，存在账号受限或封禁风险。** 普通试听、练习和写谱无需开启自动演奏。
 
 ## ✍️ 写谱、导入和投稿
 
@@ -46,37 +53,18 @@
 - **[AI 导入](https://bugu-tunes.yixiaojiu.top/import)** 提供当前语言的提示词。把提示词和曲名发给 AI，有简谱也可以附上。只把回答里的 JSON 粘贴回来，再试听核对。
 - **投稿到公共曲库** 可以从编辑器或本机谱面页发起。投稿需要创作者账号，邮箱选填。「我的曲谱 → 我的投稿」可以查看审核状态、提交修订、撤回待审核投稿或下架已发布谱面。修订审核期间，旧版继续公开。
 - 已发布的谱面可以通过 `/song?id=xxxxxxxx` 分享。改标题不会改变 ID。本机谱面的链接只能在保存它的浏览器中打开。
-- 在[客户端下载页](https://bugu-tunes.yixiaojiu.top/download)查看 Android 版发布进度，发布后可在这里下载安装包。
-- 在非商业项目中引用公开曲谱时，请保留整理者署名、主页和原谱链接。[曲谱使用说明](https://bugu-tunes.yixiaojiu.top/usage)提供署名示例、两份曲库的接口和同步建议。
+- 发现错音、节奏错误或内容不完整时，登录后点公开曲谱详情页的小旗，选择原因并注明有问题的小节，方便审核。
+
+## 🔗 在你的应用中使用曲谱
+
+- **读取数据无需注册。** 用 [单曲接口](https://bugu-tunes.yixiaojiu.top/usage#song) 按 ID 取谱，或[同步完整曲库](https://bugu-tunes.yixiaojiu.top/usage#catalogs)。非商业项目引用时请遵守[使用规范](https://bugu-tunes.yixiaojiu.top/usage#rules)，保留[整理者署名、主页和原谱链接](https://bugu-tunes.yixiaojiu.top/usage#credit)。
+- **让玩家直接打开你的应用。** 按[应用接入指南](https://bugu-tunes.yixiaojiu.top/usage#integrations)提交 GitHub Issue。一个应用可同时登记 Web、Android 和 Windows 地址。审核通过后，玩家可在适配的公开曲谱页选择「打开方式」。[跳转链接](https://bugu-tunes.yixiaojiu.top/usage#protocol)仅携带 `from=bugu-tunes` 和 `song_id`。
 
 ## 📝 谱面格式与 JSON
 
-| 记号 | 含义 |
-| --- | --- |
-| `A S D F J K L` | do re mi fa sol la ti，空格分隔的每一块占一拍，也可以输入数字 `1–7`。 |
-| `-` | 上一个音或休止延长一拍。 |
-| `0` | 休止一拍。 |
-| `[AS]` | 方括号内平分一拍，这里 A 和 S 各半拍。 |
-| `A [-S]` | A 持续一拍半，接着弹半拍 S。 |
-| `\|` | 小节线，不占拍。 |
+导入 JSON 至少需要 `title`、`bpm` 和 `sheet`。新谱面使用数字谱，竖笛和吉他也可导入字母谱。完整说明见[数据结构](https://bugu-tunes.yixiaojiu.top/usage#fields)和[记谱规则](https://bugu-tunes.yixiaojiu.top/usage#notation)。
 
-导入时 `title`、`bpm`、`sheet` 必填，ID 由网站生成。`instrument`（`recorder`、`guitar`、`music_tiles`）、`subtitle`、`author`、`author_url`、`notes`、`tags`、`difficulty`（1–3）可选。填写主页链接时需同时提供 `author`，并使用 HTTP 或 HTTPS 地址。不需要的字段可以省略。未知字段和无效谱面记号都会报错。
-
-新谱面统一保存为数字谱，旧字母谱仍可导入。音乐地砖使用 `instrument: "music_tiles"`，`1'` 是高音 do，`[71']` 表示 ti 和高音 do 各半拍。用 `(15)` 表示并排同时踩响 do 和 so，`[(15)(26)]` 表示两组双音各半拍。沿两块砖的中缝跑，单砖放在中线上。可选字段 `blueprint_codes` 是字符串数组，保留分享顺序。每行填一个。上架后仅增删或调整蓝图码会直接生效，其他修订仍需审核。按摆放图的箭头跑过，空格不要铺砖。
-
-```json
-{
-  "title": "团子大家族",
-  "subtitle": "だんご大家族 · 《CLANNAD》· 作曲 麻枝准",
-  "author": "布谷小调",
-  "tags": ["动漫", "治愈"],
-  "difficulty": 2,
-  "bpm": 120,
-  "sheet": "[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 5 6 4 - |\n[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 4 - - - |"
-}
-```
-
-[三语提示词](apps/web/src/features/import/import-prompt.ts) 共用一个经过导入测试的示例。内置谱面格式见 [小星星](apps/web/src/songs/twinkle-star.ts) 和 [曲目索引](apps/web/src/songs/song-list.ts)，需要唯一 ID、`published_at` 和 `updated_at`。玩家可以直接在网站投稿。
+音乐地砖可用「添加蓝图码」逐条录入，`blueprint_codes` 按顺序保存为字符串数组。已上架作品只改蓝图码时直接生效。
 
 ## 🎹 从 MIDI 生成谱面
 
@@ -117,9 +105,10 @@ pnpm build
 | 路径 | 内容 |
 | --- | --- |
 | [apps/web/src/app](apps/web/src/app) | Next.js 页面和元数据 |
-| [apps/web/src/features](apps/web/src/features) | 曲库、播放器、弹奏指南、编辑、导入、安装、账号及审核 |
+| [apps/web/src/features](apps/web/src/features) | 曲库、播放器、弹奏指南、编辑、导入、下载、账号及审核 |
 | [apps/web/src/i18n](apps/web/src/i18n) | i18next 词典和语言选择 |
 | [apps/web/src/songs](apps/web/src/songs) | 内置谱面 |
+| [apps/client](apps/client) | Flutter 客户端及 Android、Windows 平台代码 |
 | [apps/api](apps/api) | Hono API 和 [D1 建表 SQL](apps/api/migrations) |
 | [packages/shared](packages/shared) | 曲谱类型、解析和校验 |
 

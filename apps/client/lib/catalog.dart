@@ -15,11 +15,60 @@ enum Feed {
   builtin('/api/v3/builtin-songs', Duration(minutes: 15)),
   community('/api/v3/songs', Duration(minutes: 15)),
   version('/client/version.json', Duration(hours: 24)),
+  integrations('/client/integrations.json', Duration(minutes: 15)),
   announcements('/announcements.json', Duration(minutes: 15));
 
   const Feed(this.path, this.ttl);
   final String path;
   final Duration ttl;
+}
+
+class SongIntegration {
+  final String name;
+  final Uri homepage;
+  final String? icon;
+  final List<String> instruments;
+  final Map<String, dynamic> targets;
+
+  SongIntegration(Map<String, dynamic> data)
+    : name = data['name'] as String,
+      homepage = Uri.parse(data['homepage'] as String),
+      icon = data['icon'] as String?,
+      instruments = (data['instruments'] as List).cast<String>(),
+      targets = data['targets'] as Map<String, dynamic> {
+    final id = data['id'] as String;
+    if (!RegExp(r'^[a-z][a-z0-9-]{1,31}$').hasMatch(id) ||
+        homepage.scheme != 'https' ||
+        homepage.host.isEmpty ||
+        homepage.userInfo.isNotEmpty ||
+        (icon != null && Uri.parse(icon!).scheme != 'https')) {
+      throw const FormatException('integrations.json');
+    }
+    for (final entry in targets.entries) {
+      if (entry.key != 'web' && entry.value == 'bugu-$id://import') continue;
+      final url = Uri.parse(entry.value as String);
+      if (url.scheme != 'https' ||
+          url.origin != homepage.origin ||
+          url.userInfo.isNotEmpty ||
+          url.hasQuery ||
+          url.hasFragment) {
+        throw const FormatException('integration target');
+      }
+    }
+  }
+
+  Map<String, Uri> linksFor(Song song) {
+    if (song.local || !instruments.contains(song.instrument.id)) {
+      return const {};
+    }
+    return {
+      for (final platform in [defaultTargetPlatform.name, 'web'])
+        if (targets[platform] case final String target)
+          platform: Uri.parse(target).replace(
+            queryParameters: {'from': 'bugu-tunes', 'song_id': song.id},
+          ),
+    };
+  }
 }
 
 class ClientRelease {
@@ -90,6 +139,7 @@ class Catalog {
   List<Map<String, dynamic>> ensemblePicks = [];
   List<Map<String, dynamic>> imports = [];
   ClientRelease? release;
+  List<SongIntegration> integrations = [];
   List<Announcement> announcements = [];
   final readAnnouncements = <String>{};
   File get _readFile => File('${dir.path}/read-announcements.json');
@@ -158,6 +208,13 @@ class Catalog {
   }
 
   void _apply(Feed feed, Object payload) {
+    if (feed == Feed.integrations) {
+      integrations = (payload as List)
+          .cast<Map<String, dynamic>>()
+          .map(SongIntegration.new)
+          .toList();
+      return;
+    }
     if (feed == Feed.announcements) {
       announcements =
           (payload as List)
@@ -226,9 +283,9 @@ class Catalog {
     final log = RequestLog('GET ${feed.path}');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
-      final host = feed == Feed.version || feed == Feed.announcements
-          ? origin
-          : api;
+      final host = feed == Feed.builtin || feed == Feed.community
+          ? api
+          : origin;
       final request = await client.getUrl(Uri.parse(host + feed.path));
       request.followRedirects = false;
       request.headers.set(
