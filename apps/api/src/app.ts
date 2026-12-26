@@ -5,11 +5,11 @@ import {
   errorMessage,
   type Language,
   type LoginRequest,
+  legacySong,
   normalizeOptionalEmail,
   numericSong,
-  legacySong,
-  type Song,
   type RegisterRequest,
+  type Song,
   type SubmissionStatus,
   type SubmitSongRequest,
   type UpdateUsernameRequest,
@@ -21,7 +21,7 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { queryAdminAnalytics, recordSongsFeedVisit } from "./analytics";
-import { builtInSongs as defaultBuiltInSongs } from "./builtin-songs";
+import { builtInSongs as defaultBuiltInSongs, ensemblePicks } from "./builtin-songs";
 import {
   buildSongsListCacheKey,
   type EdgeCache,
@@ -103,6 +103,7 @@ export function createApp(options: AppOptions = {}) {
   const now = options.now ?? (() => new Date().toISOString());
   const resolveCache = () => (options.cache !== undefined ? options.cache : getDefaultEdgeCache());
   const builtInSongs = options.builtInSongs ?? defaultBuiltInSongs;
+  const builtinInstruments = new Map(builtInSongs.map((song) => [song.id, song.instrument]));
   const app = new Hono<{ Bindings: Env }>();
 
   async function purgeSongsListCache(c: Context<{ Bindings: Env }>): Promise<void> {
@@ -242,11 +243,25 @@ export function createApp(options: AppOptions = {}) {
         version === "v3" || version === "builtin-v3"
           ? source.map(numericSong)
           : source.filter((song) => song.instrument !== "music_tiles").map(legacySong);
+      if (version === "v3" && songs.some((song) => song.ensemble)) {
+        // 复用本次曲库快照，不为下架或改成地砖的关联再查数据库。
+        const available = new Set(
+          [...builtInSongs, ...songs]
+            .filter((song) => song.instrument !== "music_tiles")
+            .map((song) => song.id),
+        );
+        for (const song of songs) {
+          if (!song.ensemble) continue;
+          song.ensemble = song.ensemble.filter(({ song_id }) => available.has(song_id));
+          if (!song.ensemble.length) delete song.ensemble;
+        }
+      }
       const generatedAt = now();
-      // 仅对曲库内容算哈希，生成时间变化时仍可复用 ETag。
-      const etag = `"${(await sha256Hex(JSON.stringify(songs))).slice(0, 16)}"`;
+      const picks = version === "builtin-v3" && ensemblePicks.length ? ensemblePicks : undefined;
+      // 推荐组合变动也需要刷新客户端缓存，生成时间不参与哈希。
+      const etag = `"${(await sha256Hex(JSON.stringify(picks ? [songs, picks] : songs))).slice(0, 16)}"`;
       response = Response.json(
-        { songs, generated_at: generatedAt },
+        { songs, ensemble_picks: picks, generated_at: generatedAt },
         {
           headers: {
             "Cache-Control": "public, must-revalidate",
@@ -499,11 +514,24 @@ export function createApp(options: AppOptions = {}) {
       if (c.req.param("version") === "v1" && payload.instrument === "music_tiles") {
         return c.json({ error: "Music tiles require /api/v3/my/songs" }, 400);
       }
+      if (c.req.param("version") === "v1" && payload.ensemble !== undefined) {
+        return c.json({ error: "Ensemble links require /api/v3/my/songs" }, 400);
+      }
     } catch (error) {
       return c.json({ error: errorMessage(error as Error, requestLanguage(c)) }, 400);
     }
 
     const repo = new CommunityRepository(c.env.DB);
+    if (payload.ensemble?.length) {
+      const ids = payload.ensemble.map((link) => link.song_id);
+      const communityIds = ids.filter((id) => !builtinInstruments.has(id));
+      if (
+        ids.some((id) => id === songId || builtinInstruments.get(id) === "music_tiles") ||
+        (communityIds.length && !(await repo.areEnsembleTargetsPublished(communityIds)))
+      ) {
+        return c.json({ error: messages.ensemble[requestLanguage(c)] }, 400);
+      }
+    }
     const result = await repo.submitSong({
       songId,
       ownerUserId: auth.user.id,

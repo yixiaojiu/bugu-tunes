@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { playTone, prepareAudio } from "@/features/sheet/audio";
 import { DEFAULT_INSTRUMENT, type InstrumentId, type SheetSlice } from "@/features/sheet/notation";
 
@@ -18,6 +18,13 @@ interface PreviewSession {
   context: AudioContext;
   playStart: number;
   secondsPerBeat: number;
+  outputs: (GainNode | null)[];
+}
+
+interface PreviewTrack {
+  slice: SheetSlice;
+  instrument: InstrumentId;
+  volume?: number;
 }
 
 /**
@@ -30,6 +37,13 @@ export function usePreview(
   loop: boolean,
   instrument: InstrumentId = DEFAULT_INSTRUMENT,
 ) {
+  const tracks = useMemo(() => [{ slice, instrument }], [slice, instrument]);
+  return useTrackPreview(tracks, bpm, loop);
+}
+
+/** 合奏的起拍已计入各声部的音符时间。所有声部共用起点、暂停位置和最长声部的循环边界。 */
+export function useTrackPreview(tracks: PreviewTrack[], bpm: number, loop: boolean) {
+  const totalBeats = Math.max(...tracks.map(({ slice }) => slice.totalBeats));
   const [status, setStatus] = useState<PreviewStatus>("idle");
   const [activeNoteIndex, setActiveNoteIndex] = useState<number | null>(null);
   // 摆放图按音频时钟的连续拍位绘制，避免逐帧重渲染整个播放器。
@@ -39,6 +53,16 @@ export function usePreview(
   const sessionRef = useRef<PreviewSession | null>(null);
   const pausedBeatRef = useRef(0);
   const runIdRef = useRef(0);
+
+  // 音量调整也作用于已起音的长音和已经预排的音符，不重开时钟。
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!session) return;
+    tracks.forEach(({ volume }, i) => {
+      if (volume !== undefined)
+        session.outputs[i]?.gain.setTargetAtTime(volume, session.context.currentTime, 0.01);
+    });
+  }, [tracks]);
 
   const cancelFrame = useCallback(() => {
     if (frameRef.current !== null) {
@@ -68,7 +92,7 @@ export function usePreview(
 
   const playFrom = useCallback(
     async (startBeat: number) => {
-      if (slice.notes.length === 0 || slice.totalBeats <= 0) {
+      if (!tracks.some(({ slice }) => slice.notes.length) || totalBeats <= 0) {
         return;
       }
       const runId = runIdRef.current + 1;
@@ -83,38 +107,46 @@ export function usePreview(
 
       const secondsPerBeat = 60 / bpm;
       const safeStartBeat =
-        startBeat <= 0 || (!loop && startBeat >= slice.totalBeats)
-          ? 0
-          : startBeat % slice.totalBeats;
+        startBeat <= 0 || (!loop && startBeat >= totalBeats) ? 0 : startBeat % totalBeats;
       const startAt = context.currentTime + START_LEAD_SECONDS;
       const playStart = startAt - safeStartBeat * secondsPerBeat;
-      sessionRef.current = { context, playStart, secondsPerBeat };
+      const outputs = tracks.map(({ volume }) => {
+        if (volume === undefined) return null;
+        const node = context.createGain();
+        node.gain.value = volume;
+        node.connect(context.destination);
+        return node;
+      });
+      sessionRef.current = { context, playStart, secondsPerBeat, outputs };
 
-      // 竖笛暂停在长音中间时，补吹其剩余时值；吉他为单点拨弦不重拨中途延音。
-      if (instrument !== "guitar") {
-        const resumedNote = slice.notes.find(
-          (note) => note.start < safeStartBeat && note.start + note.duration > safeStartBeat,
-        );
-        if (resumedNote !== undefined) {
-          const remainingSeconds =
-            (resumedNote.start + resumedNote.duration - safeStartBeat) * secondsPerBeat;
-          if (remainingSeconds > 0.02) {
-            const cancel = playTone(
-              context,
-              resumedNote.key,
-              startAt,
-              remainingSeconds,
-              instrument,
-              resumedNote.octave,
-            );
-            voicesRef.current.push({ endTime: startAt + remainingSeconds + 0.1, cancel });
+      const next = tracks.map(({ slice, instrument }, i) => {
+        // 竖笛暂停在长音中间时，补吹其剩余时值；吉他为单点拨弦不重拨中途延音。
+        if (instrument !== "guitar") {
+          const resumedNote = slice.notes.find(
+            (note) => note.start < safeStartBeat && note.start + note.duration > safeStartBeat,
+          );
+          if (resumedNote !== undefined) {
+            const remainingSeconds =
+              (resumedNote.start + resumedNote.duration - safeStartBeat) * secondsPerBeat;
+            if (remainingSeconds > 0.02) {
+              const cancel = playTone(
+                context,
+                resumedNote.key,
+                startAt,
+                remainingSeconds,
+                instrument,
+                resumedNote.octave,
+                outputs[i] ?? context.destination,
+              );
+              voicesRef.current.push({ endTime: startAt + remainingSeconds + 0.1, cancel });
+            }
           }
         }
-      }
 
-      // 找到起始拍及之后的第一个音符下标；若本轮已无后续音符则从下一轮开头排程。
-      const firstIndex = slice.notes.findIndex((note) => note.start >= safeStartBeat - 1e-6);
-      let scheduledCount = firstIndex === -1 ? slice.notes.length : firstIndex;
+        // 找到起始拍及之后的第一个音符下标；若本轮已无后续音符则从下一轮开头排程。
+        const firstIndex = slice.notes.findIndex((note) => note.start >= safeStartBeat - 1e-6);
+        return firstIndex === -1 ? slice.notes.length : firstIndex;
+      });
 
       const tick = () => {
         if (runIdRef.current !== runId) {
@@ -125,44 +157,51 @@ export function usePreview(
           voicesRef.current = voicesRef.current.filter((voice) => voice.endTime > now);
         }
 
-        while (loop || scheduledCount < slice.notes.length) {
-          const round = Math.floor(scheduledCount / slice.notes.length);
-          const noteIndexInSlice = scheduledCount % slice.notes.length;
-          const note = slice.notes[noteIndexInSlice];
-          const noteTime = playStart + (round * slice.totalBeats + note.start) * secondsPerBeat;
-          if (noteTime > now + SCHEDULE_AHEAD_SECONDS) {
-            break;
-          }
-          let durationSeconds = note.duration * secondsPerBeat;
-          if (instrument === "guitar") {
-            // 吉他单点自然余音，直到下一个和弦触发时立刻切音（不强行按短拍截断）。
-            const nextCount = scheduledCount + 1;
-            if (loop || nextCount < slice.notes.length) {
-              const nextRound = Math.floor(nextCount / slice.notes.length);
-              const nextNote = slice.notes[nextCount % slice.notes.length];
-              const nextTime =
-                playStart + (nextRound * slice.totalBeats + nextNote.start) * secondsPerBeat;
-              durationSeconds = Math.max(0.05, Math.min(2.8, nextTime - noteTime));
-            } else {
-              durationSeconds = 2.8;
+        tracks.forEach(({ slice, instrument }, i) => {
+          if (!slice.notes.length) return;
+          let scheduledCount = next[i];
+          while (loop || scheduledCount < slice.notes.length) {
+            const round = Math.floor(scheduledCount / slice.notes.length);
+            const noteIndexInSlice = scheduledCount % slice.notes.length;
+            const note = slice.notes[noteIndexInSlice];
+            const noteTime = playStart + (round * totalBeats + note.start) * secondsPerBeat;
+            if (noteTime > now + SCHEDULE_AHEAD_SECONDS) {
+              break;
             }
+            let durationSeconds = note.duration * secondsPerBeat;
+            if (instrument === "guitar") {
+              // 吉他单点自然余音，直到下一个和弦触发时立刻切音（不强行按短拍截断）。
+              const nextCount = scheduledCount + 1;
+              if (loop || nextCount < slice.notes.length) {
+                const nextRound = Math.floor(nextCount / slice.notes.length);
+                const nextNote = slice.notes[nextCount % slice.notes.length];
+                const nextTime =
+                  playStart + (nextRound * totalBeats + nextNote.start) * secondsPerBeat;
+                durationSeconds = Math.max(0.05, Math.min(2.8, nextTime - noteTime));
+              } else {
+                durationSeconds = 2.8;
+              }
+            }
+            const cancel = playTone(
+              context,
+              note.key,
+              noteTime,
+              durationSeconds,
+              instrument,
+              note.octave,
+              outputs[i] ?? context.destination,
+            );
+            voicesRef.current.push({ endTime: noteTime + durationSeconds + 0.1, cancel });
+            scheduledCount += 1;
           }
-          const cancel = playTone(
-            context,
-            note.key,
-            noteTime,
-            durationSeconds,
-            instrument,
-            note.octave,
-          );
-          voicesRef.current.push({ endTime: noteTime + durationSeconds + 0.1, cancel });
-          scheduledCount += 1;
-        }
+
+          next[i] = scheduledCount;
+        });
 
         const elapsedBeats = (now - playStart) / secondsPerBeat;
-        if (!loop && elapsedBeats >= slice.totalBeats) {
-          if (instrument === "music_tiles" && voicesRef.current.length > 0) {
-            onFrame.current?.(slice.totalBeats);
+        if (!loop && elapsedBeats >= totalBeats) {
+          if (tracks[0].instrument === "music_tiles" && voicesRef.current.length > 0) {
+            onFrame.current?.(totalBeats);
             frameRef.current = requestAnimationFrame(tick);
             return;
           }
@@ -170,20 +209,22 @@ export function usePreview(
           return;
         }
 
-        const beatInRound = elapsedBeats <= 0 ? safeStartBeat : elapsedBeats % slice.totalBeats;
+        const beatInRound = elapsedBeats <= 0 ? safeStartBeat : elapsedBeats % totalBeats;
         pausedBeatRef.current = beatInRound;
         if (now >= startAt) onFrame.current?.(beatInRound);
-        const activeNote = slice.notes.find(
-          (note) => beatInRound >= note.start && beatInRound < note.start + note.duration,
-        );
-        setActiveNoteIndex(activeNote === undefined ? null : activeNote.originalIndex);
+        if (tracks.length === 1) {
+          const activeNote = tracks[0].slice.notes.find(
+            (note) => beatInRound >= note.start && beatInRound < note.start + note.duration,
+          );
+          setActiveNoteIndex(activeNote === undefined ? null : activeNote.originalIndex);
+        }
         frameRef.current = requestAnimationFrame(tick);
       };
 
       setStatus("playing");
       frameRef.current = requestAnimationFrame(tick);
     },
-    [bpm, cancelFrame, cancelVoices, instrument, loop, slice, stop],
+    [bpm, cancelFrame, cancelVoices, tracks, loop, totalBeats, stop],
   );
 
   const start = useCallback(() => playFrom(0), [playFrom]);
@@ -196,13 +237,13 @@ export function usePreview(
     runIdRef.current += 1;
     cancelFrame();
     const elapsedBeats = (session.context.currentTime - session.playStart) / session.secondsPerBeat;
-    if (slice.totalBeats > 0 && elapsedBeats > 0) {
-      pausedBeatRef.current = elapsedBeats % slice.totalBeats;
+    if (totalBeats > 0 && elapsedBeats > 0) {
+      pausedBeatRef.current = elapsedBeats % totalBeats;
     }
     cancelVoices(session.context);
     sessionRef.current = null;
     setStatus("paused");
-  }, [cancelFrame, cancelVoices, slice.totalBeats]);
+  }, [cancelFrame, cancelVoices, totalBeats]);
 
   const resume = useCallback(() => playFrom(pausedBeatRef.current), [playFrom]);
 

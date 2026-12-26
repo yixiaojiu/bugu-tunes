@@ -103,7 +103,7 @@ class TilePlan {
 class TileBoard {
   final path = <({int step, int x, int y})>[];
   final spots = <({int step, int x, int y, bool across, List<int> tiles})>[];
-  late final int cols, rows;
+  late final int cols, rows, gridX, gridY;
   TileBoard(TilePlan plan, int? span) {
     final cells = plan.cells, last = plan.length - 1;
     bool split(int i) =>
@@ -158,6 +158,8 @@ class TileBoard {
       path[i] = (step: p.step, x: p.x + 2, y: p.y + 2 - low);
     }
     int side = 0;
+    // 粗网格有四种起点。只统计居中单音，不为对齐改变落点和节奏。
+    final aligned = [0, 0, 0, 0];
     for (final e in cells.entries) {
       final step = e.key, p = position(step);
       side = e.value.length == 2
@@ -167,14 +169,14 @@ class TileBoard {
           : cells.containsKey(step + 1)
           ? -1
           : 0;
-      spots.add((
-        step: step,
-        x: p.x - 1 + (p.across ? side : 0),
-        y: p.y - 1 + (p.across ? 0 : side),
-        across: p.across,
-        tiles: e.value,
-      ));
+      final x = p.x - 1 + (p.across ? side : 0);
+      final y = p.y - 1 + (p.across ? 0 : side);
+      if (side == 0) aligned[x % 2 + 2 * (y % 2)]++;
+      spots.add((step: step, x: x, y: y, across: p.across, tiles: e.value));
     }
+    final origin = aligned.indexOf(aligned.reduce(math.max));
+    gridX = origin % 2;
+    gridY = origin ~/ 2;
     cols = x + 4;
     rows = high - low + 4;
   }

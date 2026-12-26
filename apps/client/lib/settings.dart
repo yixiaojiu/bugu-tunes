@@ -47,15 +47,39 @@ extension _Settings on _RecorderPageState {
     }
   }
 
+  Future<void> exportDiagnostics() async {
+    if (exportingLogs) return;
+    exportingLogs = true;
+    try {
+      final saved = isWindowsPlatform
+          ? await controls.invokeMethod<bool>('saveFile', {
+              'bytes': await windowsLogs!.export(),
+              'filename': 'bugu-tunes-logs.txt',
+              'ext': 'txt',
+            })
+          : await controls.invokeMethod<bool>('saveDiagnostics');
+      if (mounted && saved == true) {
+        notice(t('诊断日志已保存', 'Diagnostics saved', '診断ログを保存しました'));
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(t('日志导出失败，请检查存储空间', 'Could not export logs. Check available space.', 'ログを保存できません。空き容量を確認してください'));
+      }
+    } finally {
+      exportingLogs = false;
+    }
+  }
+
+  Map<String, String> get languages => {
+    'auto': t('跟随系统', 'System', 'システム設定'),
+    'zh': '简体中文',
+    'en': 'English',
+    'ja': '日本語',
+  };
+
   Future<void> settings() => Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
       builder: (page) {
-        final languages = {
-          'auto': t('跟随系统', 'System', 'システム設定'),
-          'zh': '简体中文',
-          'en': 'English',
-          'ja': '日本語',
-        };
         Widget group(List<Widget> items) => Material(
           color: Colors.white,
           clipBehavior: Clip.antiAlias,
@@ -184,6 +208,13 @@ extension _Settings on _RecorderPageState {
                               ),
                           ]);
                         },
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.article_outlined),
+                        trailing: const Icon(Icons.file_download_outlined),
+                        title: Text(t('导出诊断日志', 'Export diagnostic logs', '診断ログを保存')),
+                        subtitle: Text(t('仅保留最近 3 天，不会自动上传', 'Last 3 days · Never uploaded automatically', '直近3日分のみ・自動送信なし')),
+                        onTap: exportDiagnostics,
                       ),
                       ListTile(
                         leading: const Icon(Icons.description_outlined),

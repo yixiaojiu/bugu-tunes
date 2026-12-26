@@ -51,56 +51,66 @@ extension _Announcements on _RecorderPageState {
     refreshAnnouncements();
   }
 
-  Widget announcementBar(Announcement item) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: Material(
-      color: Colors.white.withValues(alpha: .78),
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: () => showAnnouncement(item),
-              child: Padding(
-                padding: const EdgeInsets.only(left: 15, top: 12, bottom: 12),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.campaign_rounded,
-                      color: item.important ? danger : orange,
-                      size: 21,
+  Widget announcementBar(Announcement item) => Material(
+    color: Colors.white.withValues(alpha: .78),
+    shape: const StadiumBorder(
+      side: BorderSide(
+        color: Colors.white,
+        strokeAlign: BorderSide.strokeAlignOutside,
+      ),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () => showAnnouncement(item),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 15, top: 12, bottom: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.campaign_rounded,
+                    color: item.important ? danger : orange,
+                    size: 21,
+                  ),
+                  const SizedBox(width: 8),
+                  if (item.important) ...[
+                    _sheetTag(
+                      t('重要', 'Important', '重要'),
+                      const Color(0xffffe5eb),
+                      const Color(0xffb54153),
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        item.text(lang).title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: softInk,
-                    ),
                   ],
-                ),
+                  Expanded(
+                    child: Text(
+                      item.text(lang).title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: softInk,
+                  ),
+                ],
               ),
             ),
           ),
-          IconButton(
-            tooltip: t('关闭公告', 'Dismiss announcement', 'お知らせを閉じる'),
-            icon: const Icon(Icons.close_rounded, size: 18, color: softInk),
-            onPressed: () => markRead(item),
-          ),
-        ],
-      ),
+        ),
+        IconButton(
+          tooltip: t('关闭公告', 'Dismiss announcement', 'お知らせを閉じる'),
+          icon: const Icon(Icons.close_rounded, size: 18, color: softInk),
+          onPressed: () => markRead(item),
+        ),
+      ],
     ),
   );
 
-  String announcementMeta(Announcement item) {
+  Widget announcementMeta(Announcement item) {
     final type = switch (item.type) {
       'update' => t('功能更新', 'Update', 'アップデート'),
       'maintenance' => t('维护通知', 'Maintenance', 'メンテナンス'),
@@ -109,69 +119,114 @@ extension _Announcements on _RecorderPageState {
       'community' => t('社区', 'Community', 'コミュニティ'),
       _ => throw FormatException(item.type),
     };
-    return [
-      type,
-      MaterialLocalizations.of(context)
-          .formatCompactDate(item.publishedAt.toLocal()),
-      if (item.expired(DateTime.now()))
-        t('已结束', 'Ended', '終了')
-      else if (item.important)
-        t('重要', 'Important', '重要'),
-    ].join(' · ');
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: const ShapeDecoration(
+            color: Color(0x33b9a6f2),
+            shape: StadiumBorder(),
+          ),
+          child: Text(type, style: _fieldLabel.copyWith(color: ink)),
+        ),
+        Text(
+          MaterialLocalizations.of(context)
+              .formatCompactDate(item.publishedAt.toLocal()),
+          style: _fieldLabel,
+        ),
+        if (item.expired(DateTime.now()))
+          Text(t('已结束', 'Ended', '終了'), style: _fieldLabel)
+        else if (item.important)
+          Text(
+            t('重要', 'Important', '重要'),
+            style: _fieldLabel.copyWith(color: const Color(0xffb54153)),
+          ),
+      ],
+    );
   }
 
   Future<void> showAnnouncements() => page(
-    Backdrop(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(title: Text(t('公告', 'Announcements', 'お知らせ'))),
-        body: ValueListenableBuilder(
-          valueListenable: changes,
-          builder: (ctx, _, _) {
-            if (announcementHistory.isEmpty) {
-              return Center(
-                child: Text(
-                  catalog.errors.contains(Feed.announcements)
-                      ? t(
-                          '公告加载失败',
-                          'Could not load announcements',
-                          'お知らせを読み込めませんでした',
-                        )
-                      : t('暂无公告', 'No announcements yet', 'お知らせはありません'),
-                ),
-              );
-            }
-            return Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 700),
-                child: ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemCount: announcementHistory.length,
-                  itemBuilder: (ctx, index) {
-                    final item = announcementHistory[index];
-                    return cushion(
-                      ListTile(
-                        title: Text(
-                          item.text(lang).title,
-                          style: const TextStyle(fontWeight: FontWeight.w900),
+    ValueListenableBuilder(
+      valueListenable: changes,
+      builder: (ctx, _, _) => _scrollPage([
+        const SizedBox(height: 28),
+        _PageIntro(
+          title: t('公告', 'Announcements', 'お知らせ'),
+          back: t('← 返回', '← Back', '← 戻る'),
+          onBack: () => Navigator.pop(ctx),
+        ),
+        if (announcementHistory.isEmpty)
+          _softPanel(
+            Text(
+              catalog.errors.contains(Feed.announcements)
+                  ? t(
+                      '公告加载失败',
+                      'Could not load announcements',
+                      'お知らせを読み込めませんでした',
+                    )
+                  : t('暂无公告', 'No announcements yet', 'お知らせはありません'),
+              style: _supportingText,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        for (final item in announcementHistory)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Material(
+              color: const Color(0xbfffffff),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: const BorderSide(color: Colors.white),
+              ),
+              child: InkWell(
+                onTap: () => showAnnouncement(item),
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 8,
+                          children: [
+                            announcementMeta(item),
+                            Row(
+                              spacing: 8,
+                              children: [
+                                if (unreadAnnouncements.contains(item))
+                                  const Icon(
+                                    Icons.circle_rounded,
+                                    size: 8,
+                                    color: danger,
+                                  ),
+                                Expanded(
+                                  child: Text(
+                                    item.text(lang).title,
+                                    style: _subheading.copyWith(fontSize: 18),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        subtitle: Text(announcementMeta(item)),
-                        trailing: Badge(
-                          isLabelVisible: unreadAnnouncements.contains(item),
-                          child: const Icon(Icons.chevron_right_rounded),
-                        ),
-                        onTap: () => showAnnouncement(item),
                       ),
-                    );
-                  },
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: softInk,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            );
-          },
-        ),
-      ),
+            ),
+          ),
+      ]),
     ),
   );
 
@@ -182,12 +237,17 @@ extension _Announcements on _RecorderPageState {
       context: context,
       builder: (ctx) => Dialog(
         backgroundColor: cream,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
         insetPadding: const EdgeInsets.all(16),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 500),
+          constraints: BoxConstraints(
+            maxWidth: 512,
+            maxHeight: MediaQuery.sizeOf(ctx).height * .85,
+          ),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
             child: Column(
               children: [
                 Stack(
@@ -203,6 +263,9 @@ extension _Announcements on _RecorderPageState {
                       alignment: Alignment.topRight,
                       child: IconButton(
                         onPressed: () => Navigator.pop(ctx),
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.white,
+                        ),
                         tooltip: t('关闭', 'Close', '閉じる'),
                         icon: const Icon(Icons.close_rounded),
                       ),
@@ -214,23 +277,34 @@ extension _Announcements on _RecorderPageState {
                   text.title,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 21,
+                    fontSize: 20,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
                 const SizedBox(height: 6),
                 ValueListenableBuilder(
                   valueListenable: changes,
-                  builder: (_, _, _) => Text(
-                    announcementMeta(item),
-                    style: const TextStyle(color: softInk, fontSize: 13),
-                  ),
+                  builder: (_, _, _) => announcementMeta(item),
                 ),
                 const SizedBox(height: 18),
                 SizedBox(
                   width: double.infinity,
                   child: MarkdownBody(
                     data: text.content,
+                    styleSheet: MarkdownStyleSheet(
+                      p: const TextStyle(
+                        fontSize: 16,
+                        height: 1.625,
+                        fontWeight: FontWeight.w600,
+                        color: ink,
+                      ),
+                      a: const TextStyle(
+                        color: ink,
+                        fontWeight: FontWeight.w800,
+                        decoration: TextDecoration.underline,
+                      ),
+                      blockSpacing: 12,
+                    ),
                     onTapLink: (_, href, _) {
                       if (href != null &&
                           Uri.tryParse(href)?.scheme == 'https') {

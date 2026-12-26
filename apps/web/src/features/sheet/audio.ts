@@ -146,7 +146,12 @@ interface InstrumentVoice {
 }
 
 // 竖笛 WAV 依照 NOTE_KEYS 排列，每音 1.6 秒。起音只播放一次，循环结束后留 40ms 重采样余量。
-function startRecorderVoice(context: AudioContext, key: NoteKey, time: number): InstrumentVoice {
+function startRecorderVoice(
+  context: AudioContext,
+  key: NoteKey,
+  time: number,
+  output: AudioNode = context.destination,
+): InstrumentVoice {
   const offset = NOTE_KEYS.findIndex((note) => note.key === key) * 1.6;
   const source = context.createBufferSource();
   source.buffer = sampleSlots.recorder.buffer;
@@ -154,7 +159,7 @@ function startRecorderVoice(context: AudioContext, key: NoteKey, time: number): 
   source.loopStart = offset + 0.4;
   source.loopEnd = offset + 1.56;
   const volume = context.createGain();
-  source.connect(volume).connect(context.destination);
+  source.connect(volume).connect(output);
   source.start(time, offset);
 
   return {
@@ -182,14 +187,19 @@ function startRecorderVoice(context: AudioContext, key: NoteKey, time: number): 
 }
 
 // 吉他 WAV 依照 NOTE_KEYS（C–G7）排列，每和弦 2.8 秒，单次拨弦自然衰减，不循环。
-function startGuitarVoice(context: AudioContext, key: NoteKey, time: number): InstrumentVoice {
+function startGuitarVoice(
+  context: AudioContext,
+  key: NoteKey,
+  time: number,
+  output: AudioNode = context.destination,
+): InstrumentVoice {
   const { slotSeconds } = INSTRUMENT_AUDIO_CONFIG.guitar;
   const offset = NOTE_KEYS.findIndex((note) => note.key === key) * slotSeconds;
   const source = context.createBufferSource();
   source.buffer = sampleSlots.guitar.buffer;
   source.loop = false;
   const volume = context.createGain();
-  source.connect(volume).connect(context.destination);
+  source.connect(volume).connect(output);
   source.start(time, offset, slotSeconds);
 
   return {
@@ -350,6 +360,7 @@ export function playTone(
   duration: number,
   instrument: InstrumentId = DEFAULT_INSTRUMENT,
   octave = 0,
+  output: AudioNode = context.destination,
 ): (now: number) => void {
   if (instrument === "music_tiles") {
     const voice = startTileTone(context, key, octave, time);
@@ -358,8 +369,8 @@ export function playTone(
   }
   const voice =
     instrument === "guitar"
-      ? startGuitarVoice(context, key, time)
-      : startRecorderVoice(context, key, time);
+      ? startGuitarVoice(context, key, time, output)
+      : startRecorderVoice(context, key, time, output);
   voice.release(time + duration);
   return (now) => voice.cancel(now);
 }

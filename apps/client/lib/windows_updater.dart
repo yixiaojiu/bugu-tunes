@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'catalog.dart';
+import 'diagnostics.dart';
 
 typedef ReleaseSource = ({String name, String url, String? password});
 
@@ -72,6 +73,7 @@ class WindowsUpdater {
     ReleaseSource? preferredSource,
   }) async {
     _cancelled = false;
+    diagnostic?.call('update.start build=${release.code}');
     final candidates = directZipSources(release);
     if (preferredSource != null && _isDirectHttpsZip(preferredSource.url)) {
       candidates
@@ -79,6 +81,7 @@ class WindowsUpdater {
         ..insert(0, preferredSource);
     }
     if (candidates.isEmpty) {
+      diagnostic?.call('update.no_direct_source');
       onProgress(
         const UpdateProgress(
           phase: UpdatePhase.failed,
@@ -107,8 +110,10 @@ class WindowsUpdater {
         if (await zipFile.exists()) {
           await zipFile.delete();
         }
+        final log = RequestLog('GET update.zip');
         try {
           await _downloadHttpsZip(
+            log,
             source,
             zipFile,
             expectedSize: release.size,
@@ -125,6 +130,7 @@ class WindowsUpdater {
               }
             },
           );
+          log.finish();
           if (_cancelled) break;
 
           onProgress(
@@ -160,15 +166,18 @@ class WindowsUpdater {
             applied = true;
             return;
           }
+          diagnostic?.call('update.apply_failed');
           lastCode = 'apply_failed';
           lastDetail = null;
           // Do not retry another mirror if UAC was declined or apply failed.
           break;
         } on PlatformException catch (e) {
+          diagnostic?.call('update.failed code=${e.code}');
           lastCode = e.code;
           lastDetail = e.message;
           if (e.code == 'apply_failed') break;
-        } catch (e) {
+        } catch (e, stack) {
+          log.finish(e, stack);
           lastCode = 'download_failed';
           lastDetail = e.toString();
         }
@@ -199,6 +208,7 @@ class WindowsUpdater {
   }
 
   Future<void> _downloadHttpsZip(
+    RequestLog log,
     ReleaseSource source,
     File target, {
     required int expectedSize,
@@ -219,6 +229,7 @@ class WindowsUpdater {
         final req = await client.getUrl(uri);
         req.followRedirects = false;
         final res = await req.close().timeout(const Duration(seconds: 25));
+        log.status = res.statusCode;
         if (res.statusCode >= 300 && res.statusCode < 400) {
           final loc = res.headers.value(HttpHeaders.locationHeader);
           await res.drain<void>();

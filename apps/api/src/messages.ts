@@ -21,6 +21,11 @@ export const messages = {
     en: "Invalid request body.",
     ja: "リクエストの形式が正しくありません。",
   },
+  ensemble: {
+    "zh-CN": "只能关联其他已上架的竖笛或吉他谱面。请移除不可用的关联后重试。",
+    en: "Link only other published recorder or guitar scores. Remove unavailable links and try again.",
+    ja: "公開中の別のリコーダー譜かギター譜を選んでください。利用できない関連付けは解除してください。",
+  },
   username: {
     "zh-CN": "该用户名已被注册，请换一个或直接登录",
     en: "This username is taken. Choose another or sign in.",

@@ -17,6 +17,7 @@ export const SONG_FIELDS = [
   "notes",
   "tags",
   "blueprint_codes",
+  "ensemble",
   "difficulty",
   "bpm",
   "sheet",
@@ -25,6 +26,15 @@ export const SONG_FIELDS = [
 const ALLOWED_SONG_FIELDS = new Set<string>(SONG_FIELDS);
 
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+export const MAX_ENSEMBLE_LINKS = 8;
+export const MAX_OFFSET_BEATS = 64;
+
+export function isEnsembleOffset(value: unknown): value is number {
+  return (
+    typeof value === "number" && Number.isInteger(value * 2) && Math.abs(value) <= MAX_OFFSET_BEATS
+  );
+}
 
 /** 可选字段写成 null、空字符串或空数组时，都当作没填。 */
 function isOmitted(value: unknown) {
@@ -106,6 +116,45 @@ export function validateSongRecord(record: Record<string, unknown>): Omit<Song, 
   };
 
   if (resolved) song.instrument = resolved;
+
+  if (record.ensemble !== undefined) {
+    const links = record.ensemble;
+    if (resolved === "music_tiles" || !Array.isArray(links) || links.length > MAX_ENSEMBLE_LINKS) {
+      throw new ValidationError({
+        "zh-CN": `竖笛和吉他可关联最多 ${MAX_ENSEMBLE_LINKS} 份合奏谱面，请用数组填写 ensemble。`,
+        en: `Only recorder and guitar scores accept an ensemble array of up to ${MAX_ENSEMBLE_LINKS} scores.`,
+        ja: `リコーダーとギターのみ、ensemble に最大${MAX_ENSEMBLE_LINKS}曲の配列を指定できます。`,
+      });
+    }
+    const ids = new Set<string>();
+    song.ensemble = links.map((link) => {
+      if (
+        !link ||
+        typeof link !== "object" ||
+        Object.keys(link).some((key) => key !== "song_id" && key !== "offset_beats") ||
+        typeof link.song_id !== "string" ||
+        !/^[a-z0-9]{8}$/.test(link.song_id) ||
+        ids.has(link.song_id)
+      ) {
+        throw new ValidationError({
+          "zh-CN": "每份合奏谱面请填写不重复的 8 位 song_id，仅可附加 offset_beats。",
+          en: "Each ensemble link needs a unique 8-character song_id and may include offset_beats only.",
+          ja: "合奏には重複しない8文字の song_id と、任意の offset_beats のみを指定してください。",
+        });
+      }
+      ids.add(link.song_id);
+      if (link.offset_beats !== undefined && !isEnsembleOffset(link.offset_beats)) {
+        throw new ValidationError({
+          "zh-CN": `合奏最多可提前或延后 ${MAX_OFFSET_BEATS} 拍，请按半拍调整。`,
+          en: `Use half-beat increments up to ${MAX_OFFSET_BEATS} beats early or late.`,
+          ja: `合奏の開始位置は前後${MAX_OFFSET_BEATS}拍以内で、半拍ずつ調整してください。`,
+        });
+      }
+      return link.offset_beats
+        ? { song_id: link.song_id, offset_beats: link.offset_beats }
+        : { song_id: link.song_id };
+    });
+  }
 
   if (record.blueprint_codes !== undefined) {
     const codes = record.blueprint_codes;

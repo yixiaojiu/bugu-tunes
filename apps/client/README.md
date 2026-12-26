@@ -58,6 +58,15 @@ APK 不含预置曲库。首次联网并行下载两份数据，后续先读磁�
 
 点击下载源会交给浏览器打开。可单独点击提取码复制，展开「文件校验」查看 SHA-256。客户端不自动验证浏览器下载的文件。
 
+## 诊断日志
+
+遇到问题时，尽量在复现后打开「设置 → 导出诊断日志」，选择位置保存 `bugu-tunes-logs.txt`。反馈时附上发生时间和操作步骤。文件不会自动上传，分享前请先检查内容。
+
+- 日志使用设备本地时间。启动、跨日写入和导出时保留当天及前两个自然日，每天两个文件轮换，每个最多 500 KB，合计最多 3 MB。手动导出的副本由用户管理。
+- 记录应用版本、系统、机型、显示尺寸、曲库同步、请求状态和耗时、自动演奏状态、错误类型及可用的应用栈位置。不记录账号凭据、请求正文、谱面内容、其他应用包名或逐音触控。
+- Android 的悬浮球和主界面共用日志。排查中断时查看 `playback.blocked`，其中 `unsupported_package` 表示前台应用不在支持列表，`key_covered` 表示触点未落在焦点窗口。Windows 查看 `stopReason`、`integrityOk` 和 `driftMs`。
+- 日志位于客户端数据目录的 `logs/` 下。进程被系统强制终止时，最后几条异步记录可能尚未写入。
+
 ## 本地联调
 
 Debug 只连接电脑的 localhost 服务，数据目录和会话与 Release 分开。分别运行根目录的 `pnpm dev:web` 和 `pnpm dev:api`，通过 USB 建立端口映射。
@@ -71,11 +80,10 @@ adb reverse tcp:8787 tcp:8787
 
 ## 本机构建与测试
 
-使用 Node 24、pnpm、Flutter 3.50.3、JDK 21（Android 编译目标仍为 Java 17）、Android SDK 36、Build Tools 36.0.0 和 NDK 28.2.13676358。JDK 17 下 WebView 插件的 Release Lint 会失败。在仓库根目录执行以下命令。音色或 AI 提示词变化时用前两条命令同步静态资源。
+使用 Node 24、pnpm、Flutter 3.50.3、JDK 21（Android 编译目标仍为 Java 17）、Android SDK 36、Build Tools 36.0.0 和 NDK 28.2.13676358。JDK 17 下 WebView 插件的 Release Lint 会失败。在仓库根目录执行以下命令。音色或 AI 提示词变化时，运行第一条命令并一并提交 `apps/client/assets/` 下的改动。
 
 ```sh
 pnpm --filter @bugu-tunes/web assets:android
-cp apps/web/public/audio/guitar.wav apps/client/assets/guitar.wav
 cd apps/client
 node --test test/release.test.mjs
 flutter pub get --enforce-lockfile
@@ -88,13 +96,17 @@ flutter build apk --debug --target-platform android-arm64
 | 构建 | 目标应用 | APK |
 | --- | --- | --- |
 | Debug | [乐器模拟台](../recorder-sim/README.md) `top.yixiaojiu.recorder_sim` | `build/app/outputs/flutter-apk/app-debug.apk` |
-| Release | 官服 `com.miHoYo.Planet`、B 服 `com.miHoYo.Planet.bilibili` | 签名后位于仓库的 `output/android/` |
+| Release | 国服官服 `com.miHoYo.Planet`、B 服 `com.miHoYo.Planet.bilibili`、[国际服](https://play.google.com/store/apps/details?id=com.HoYoverse.Planet) `com.HoYoverse.Planet` | 签名后位于仓库的 `output/android/` |
 
 两个构建共用包名 `top.yixiaojiu.bugu_tunes`，不提供运行时切换。调试证书和正式证书不同，两个版本不能直接覆盖安装。日常测试使用调试版，保留相同调试密钥。同一正式版后续升级必须使用原发行密钥，请妥善备份。
 
 ## GitHub Actions 发版
 
-[Client CI](../../.github/workflows/client-ci.yml) 不再随每次 PR 自动触发，仅在推送发版 Tag 时由 [Client release](../../.github/workflows/client-release.yml) 自动调用（或在 GitHub Actions 页面手动 `workflow_dispatch` 触发）。它会检查发版脚本、同步资源、运行 Flutter 静态分析及 Flutter 和 Kotlin 测试；手动触发只生成构建配置并跑单元测试，发版 Tag 才打包 ARM64 APK。
+[Client CI](../../.github/workflows/client-ci.yml) 可手动选择 Android、Windows 或双端，也会在推送发版 Tag 时由 [Client release](../../.github/workflows/client-release.yml) 调用。普通 PR 不触发客户端构建。
+
+公共检查和所选平台的构建并行执行。Ubuntu 上只运行一次发版脚本测试、资源一致性检查、Flutter 静态分析和 Flutter 测试。两端直接打包已提交的资源。若资源与 Web 不一致，运行 `pnpm --filter @bugu-tunes/web assets:android` 同步后提交。
+
+Android 跑 Kotlin 测试，手动检查时只生成构建配置，发版时构建 ARM64 APK。Windows 构建 x64 程序并跑 C++ 测试，发版时再打包 ZIP。手动检查分支时使用依赖缓存，发版 Tag 跳过缓存。
 
 首次发版前，在 GitHub 仓库 Settings → Environments 创建 `android-release`，将部署范围限制到可信的客户端发行 Tag，配置两个 Environment secrets。只允许可信维护者创建这些 Tag。
 
@@ -119,7 +131,7 @@ git tag client-v0.3.0
 git push origin refs/tags/client-v0.3.0
 ```
 
-[Client release](../../.github/workflows/client-release.yml) 检查新建 Tag 后，复用 CI 构建未签名 Release 包。独立任务从环境密钥签名并验证 APK，创建 GitHub Release **草稿**。不会发布草稿、修改网站或部署更新清单。
+公共检查和所有目标平台构建通过后，流水线才创建 GitHub Release **草稿**。Android 由独立任务使用环境密钥签名并验证 APK。双端发版时，Windows 校验 ZIP 后上传到同一草稿。流水线不会发布草稿、修改网站或部署更新清单。
 
 1. 从 Release 草稿下载安装包（如 `bugu-tunes-0.3.0-android-arm64.apk` 或 `bugu-tunes-0.3.0-windows-x64.zip`）。从同一次 Actions 运行的 `android-metadata` / `windows-metadata` 产物解压 `version.draft.json`，放在仓库根目录对应的 `output/android/` 或 `output/windows/`。
 2. 验收后编辑发布说明并手动发布草稿。将同一份安装包放到其他下载源，核对各源下载文件的 SHA-256 与草稿一致。

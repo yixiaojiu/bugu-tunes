@@ -4,12 +4,15 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import android.view.WindowManager.LayoutParams
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var priorCutoutMode = 0
     private val player by lazy { PlayerStore(this) }
     companion object {
         internal var audio: RecorderAudio? = null
@@ -34,7 +37,7 @@ class MainActivity : FlutterActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private var export: Pair<ByteArray, MethodChannel.Result>? = null
+    private var export: Pair<ByteArray?, MethodChannel.Result>? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != 701) {
@@ -48,6 +51,12 @@ class MainActivity : FlutterActivity() {
             return
         }
         val uri = data!!.data!!
+        if (png == null) {
+            Diagnostics.export(player.dir, { contentResolver.openOutputStream(uri, "wt")!! }) { saved ->
+                if (saved) reply.success(true) else reply.error("save", "Log export failed", null)
+            }
+            return
+        }
         Thread {
             try {
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(png) }
@@ -70,6 +79,7 @@ class MainActivity : FlutterActivity() {
                 "initialize" -> {
                     val info = packageManager.getPackageInfo(packageName, 0)
                     result.success(mapOf("dir" to player.dir.path, "localDir" to filesDir.path, "version" to info.versionName,
+                        "model" to Build.MODEL, "androidVersion" to Build.VERSION.RELEASE,
                         "code" to info.versionCode, "link" to linkedSong(intent)))
                 }
                 "accessibilityVideo", "panelVideo" -> {
@@ -87,6 +97,37 @@ class MainActivity : FlutterActivity() {
                         loader.getLookupKeyForAsset("assets/guitar.wav")) { controls.invokeMethod("position", it) }
                     result.success(null)
                 }
+                "openPractice" -> {
+                    // 对齐模拟台完整画幅，避开刘海的留白只应用于工具栏。
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val params = window.attributes
+                        priorCutoutMode = params.layoutInDisplayCutoutMode
+                        params.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        window.attributes = params
+                    }
+                    audio!!.openPractice(call.arguments == "guitar")
+                    result.success(null)
+                }
+                "closePractice" -> {
+                    audio!!.closePractice()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val params = window.attributes
+                        params.layoutInDisplayCutoutMode = priorCutoutMode
+                        window.attributes = params
+                    }
+                    result.success(null)
+                }
+                "pressKey", "click" -> {
+                    if (service?.playing != true) {
+                        if (call.method == "pressKey") audio!!.pressKey(call.arguments as Int)
+                        else audio!!.click(call.arguments as Boolean)
+                    }
+                    result.success(null)
+                }
+                "liftKey" -> {
+                    audio!!.liftKey()
+                    result.success(null)
+                }
                 "preview", "tapTiles" -> {
                     if (service?.playing == true) {
                         result.error("busy","Playback in progress",null)
@@ -95,10 +136,18 @@ class MainActivity : FlutterActivity() {
                     if (call.method == "tapTiles") {
                         audio!!.tapTiles(call.argument<List<Int>>("keys")!!, call.argument<Int>("duration")!!)
                     } else {
-                        audio!!.play(call.argument<List<List<Number>>>("notes")!!, call.argument<Int>("duration")!!,
+                        val parts = call.argument<List<Map<String, Any>>>("tracks")!!.map { part ->
+                            PreviewTrack(part["instrument"] as String, part["notes"] as List<List<Number>>,
+                                part["volume"] as Int)
+                        }
+                        audio!!.play(parts, call.argument<Int>("duration")!!,
                             call.argument<Boolean>("loop")!!, call.argument<Int>("offset")!!,
-                            call.argument<String>("instrument")!!)
+                            call.argument<Int>("resumeMs")!!)
                     }
+                    result.success(null)
+                }
+                "previewVolumes" -> {
+                    audio!!.setVolumes(call.arguments as List<Int>)
                     result.success(null)
                 }
                 "stepOnTiles" -> {
@@ -118,14 +167,28 @@ class MainActivity : FlutterActivity() {
                     if (call.arguments as Boolean) window.addFlags(flag) else window.clearFlags(flag)
                     result.success(null)
                 }
-                "saveLayout" -> {
-                    export = Pair(call.arguments as ByteArray, result)
+                "writeDiagnostic" -> {
+                    Diagnostics.write(player.dir, call.arguments as String)
+                    result.success(null)
+                }
+                "saveLayout", "saveDiagnostics" -> {
+                    if (export != null) {
+                        result.error("busy", "Export in progress", null)
+                        return@setMethodCallHandler
+                    }
+                    val logs = call.method == "saveDiagnostics"
+                    export = Pair(if (logs) null else call.arguments as ByteArray, result)
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "image/png"
-                        putExtra(Intent.EXTRA_TITLE, "bugu-tiles.png")
+                        type = if (logs) "text/plain" else "image/png"
+                        putExtra(Intent.EXTRA_TITLE, if (logs) "bugu-tunes-logs.txt" else "bugu-tiles.png")
                     }
-                    startActivityForResult(intent, 701)
+                    try {
+                        startActivityForResult(intent, 701)
+                    } catch (error: ActivityNotFoundException) {
+                        export = null
+                        result.error("save", "No document picker", null)
+                    }
                 }
                 "share" -> {
                     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -212,6 +275,7 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         audio?.stop()
+        audio?.closePractice()
         audio = null
         RecorderService.onConnectionChanged = null
         player.prefs.unregisterOnSharedPreferenceChangeListener(listener)

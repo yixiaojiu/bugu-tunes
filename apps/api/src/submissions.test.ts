@@ -4,15 +4,94 @@ import type {
   AdminSubmissionsResponse,
   AuthMeResponse,
   AuthResponse,
+  CommunitySong,
   CreatorSongsResponse,
   PublicSongsResponse,
   SubmitSongResponse,
 } from "@bugu-tunes/shared";
 import { describe, expect, it, vi } from "vitest";
+import { builtInSongs } from "./builtin-songs";
 import { CommunityRepository } from "./repository";
-import { jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
+import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
 
 describe("投稿、审核与并发事务", () => {
+  it("合奏只关联公开可用的谱，独立修改免审，正文和待审稿各自保留正确的关联", async () => {
+    const { app, env } = setup({}, undefined, createMemoryCache());
+    const { cookie, data } = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ username: "合奏玩家", password: "password123" }),
+    });
+    await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(data.user.id).run();
+    const url = "/api/v3/my/songs";
+    const submit = <T = SubmitSongResponse>(song: object, id?: string) =>
+      jsonRequest<T>(
+        app,
+        env,
+        id ? `${url}/${id}` : url,
+        { method: id ? "PUT" : "POST", body: JSON.stringify({ song }) },
+        cookie,
+      );
+    async function approve(id: string) {
+      const reviewed = await jsonRequest<AdminReviewResponse>(
+        app,
+        env,
+        `/api/v1/admin/submissions/${id}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify({ decision: "approve" }),
+        },
+        cookie,
+      );
+      expect(reviewed.status).toBe(200);
+      return reviewed.data.song;
+    }
+    const builtin = builtInSongs.find((score) => score.instrument === "guitar")!;
+    const tile = builtInSongs.find((score) => score.instrument === "music_tiles")!;
+    const target = (await submit({ ...SAMPLE_SONG, instrument: "guitar" })).data.submission;
+    const links = [{ song_id: target.song_id, offset_beats: -1.5 }];
+    const score = { ...SAMPLE_SONG, ensemble: links };
+    expect((await submit(score)).status).toBe(400);
+    await approve(target.id);
+    const original = (await submit(score)).data.submission;
+    const id = original.song_id;
+    expect((await approve(original.id))?.ensemble).toEqual(links);
+    for (const song_id of [id, tile.id, "missing0"]) {
+      expect((await submit({ ...score, ensemble: [{ song_id }] }, id)).status).toBe(400);
+    }
+    const read = async (version = "v3") =>
+      (await jsonRequest<PublicSongsResponse>(app, env, `/api/${version}/songs`)).data.songs.find(
+        (song) => song.id === id,
+      );
+    expect((await read())?.ensemble).toEqual(links);
+    expect((await read("v2"))?.ensemble).toBeUndefined();
+    const updated = [{ song_id: builtin.id, offset_beats: 2 }];
+    const pending = await submit({ ...score, title: "新标题", ensemble: updated }, id);
+    expect(pending.data.submission.status).toBe("pending");
+    expect((await read())?.ensemble).toEqual(links);
+    // 旧端覆盖待审稿时不传该字段，须保留待审稿的新搭配。
+    const replaced = await submit({ ...SAMPLE_SONG, title: "第二稿" }, id);
+    expect(replaced.data.submission.payload.ensemble).toEqual(updated);
+    const cleared = await submit<{ song: CommunitySong }>({ ...score, ensemble: [] }, id);
+    expect(cleared.data.song.ensemble).toBeUndefined();
+    expect((await read())?.ensemble).toBeUndefined();
+    const changed = await submit<{ song: CommunitySong }>({ ...score, ensemble: updated }, id);
+    expect(changed.data.song.ensemble).toEqual(updated);
+    expect((await read())?.ensemble).toEqual(updated);
+    expect(await approve(replaced.data.submission.id)).toMatchObject({
+      title: "第二稿",
+      ensemble: updated,
+    });
+    const revision = await submit({ ...SAMPLE_SONG, title: "第三稿" }, id);
+    expect(revision.data.submission.payload.ensemble).toEqual(updated);
+    await approve(revision.data.submission.id);
+    const direct = await submit<{ song: CommunitySong }>({ ...score, title: "第三稿" }, id);
+    expect(direct.data.song.ensemble).toEqual(links);
+    expect((await read())?.ensemble).toEqual(links);
+    await jsonRequest(app, env, `${url}/${target.song_id}`, { method: "DELETE" }, cookie);
+    expect((await read())?.ensemble).toBeUndefined();
+    expect((await submit(score, id)).status).toBe(400);
+  });
+
   it("地砖新投稿和修订都拒绝超速，保留上一次合规的谱面", async () => {
     const { app, env } = setup();
     const { cookie } = await jsonRequest(app, env, "/api/v1/auth/register", {

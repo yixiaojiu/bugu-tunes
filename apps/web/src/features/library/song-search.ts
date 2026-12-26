@@ -1,5 +1,6 @@
 import { DEFAULT_INSTRUMENT, type InstrumentId } from "@/features/guide/guides";
 import { resources } from "@/i18n";
+import type { LibrarySort } from "./library-filter";
 import type { PublishedSongSummary, SongSummary } from "./saved-songs";
 
 export const DIFFICULTIES = { 1: "library.easy", 2: "library.medium", 3: "library.hard" } as const;
@@ -20,10 +21,10 @@ export const LATEST_COUNT = 3;
 export const PREVIEW_SIZE = LATEST_COUNT + 9;
 
 /** 同 ID 时与谱面页一样保留静态版本。按首次上架时间倒序，同一批上架的按 ID 升序。 */
-export function mergeSongs(
-  staticSongs: PublishedSongSummary[],
-  community: PublishedSongSummary[] | null,
-): PublishedSongSummary[] {
+export function mergeSongs<T extends PublishedSongSummary>(
+  staticSongs: T[],
+  community: T[] | null,
+): T[] {
   const songs = [...staticSongs];
   if (community !== null) {
     const ids = new Set(staticSongs.map((song) => song.id));
@@ -37,15 +38,15 @@ export function mergeSongs(
 }
 
 /** 保留最新上架的三首。其余按曲目 ID 打散收录批次，每天轮换九首。 */
-export function dailySongOrder(songs: SongSummary[], day: number): SongSummary[] {
+export function dailySongOrder<T extends SongSummary>(songs: T[], day: number): T[] {
   if (songs.length <= PREVIEW_SIZE) return songs;
   const pool = songs.slice(LATEST_COUNT).sort((a, b) => a.id.localeCompare(b.id));
   const start = (day * (PREVIEW_SIZE - LATEST_COUNT)) % pool.length;
   return songs.slice(0, LATEST_COUNT).concat(pool.slice(start), pool.slice(0, start));
 }
 
-export function searchSongs(
-  songs: SongSummary[],
+export function searchSongs<T extends SongSummary>(
+  songs: T[],
   query: string,
   filters: {
     source?: string;
@@ -53,10 +54,10 @@ export function searchSongs(
     tag?: string;
     instrument?: InstrumentId;
   },
-): SongSummary[] {
+): T[] {
   const text = query.trim().toLowerCase();
   const keywords = text.split(/\s+/);
-  const matches: { song: SongSummary; rank: number }[] = [];
+  const matches: { song: T; rank: number }[] = [];
 
   for (const song of songs) {
     if (filters.source && song.source !== filters.source) continue;
@@ -66,7 +67,7 @@ export function searchSongs(
     if (filters.tag && !song.tags?.includes(filters.tag)) continue;
 
     const title = song.title.toLowerCase();
-    if (!text || title === text) {
+    if (!text || title === text || song.id.toLowerCase() === text) {
       matches.push({ song, rank: 0 });
       continue;
     }
@@ -94,4 +95,25 @@ export function searchSongs(
     if (rank !== -1) matches.push({ song, rank });
   }
   return matches.sort((a, b) => a.rank - b.rank).map(({ song }) => song);
+}
+
+// 输入已按上架时间和 ID 排好。同一排序值保留原来的搜索相关度和上架顺序。
+export function orderLibrary(
+  songs: PublishedSongSummary[],
+  sort: LibrarySort,
+  query: string,
+  day: number,
+) {
+  switch (sort) {
+    case "default":
+      return query.trim() ? songs : dailySongOrder(songs, day);
+    case "published":
+      return songs.toSorted((a, b) => b.published_at.localeCompare(a.published_at));
+    case "updated":
+      return songs.toSorted((a, b) => b.updated_at.localeCompare(a.updated_at));
+    case "difficulty":
+      return songs.toSorted((a, b) => (a.difficulty ?? 4) - (b.difficulty ?? 4));
+    case "bpm":
+      return songs.toSorted((a, b) => a.bpm - b.bpm);
+  }
 }

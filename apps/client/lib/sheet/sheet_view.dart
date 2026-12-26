@@ -14,13 +14,17 @@ class _Bar extends StatelessWidget {
     required this.instantHighlight,
     required this.compact,
     required this.onTap,
+    this.dimmed = false,
+    this.landscape = false,
+    this.wrapCount = 6,
     this.marks,
     this.onTilePress,
   });
 
   final List<List<SheetStep>> beats;
   final int index;
-  final bool selected, compact, letters;
+  final bool selected, compact, letters, dimmed, landscape;
+  final int wrapCount;
   final Instrument instrument;
   final int? activeNote;
   final bool instantHighlight;
@@ -32,79 +36,95 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = activeNote != null;
     // 超长小节只在完整的两拍之间换行。
-    final perRow = beats.length > 8 ? 6 : beats.length;
-    final radius = BorderRadius.circular(compact ? 14 : 20);
-    return Container(
-      decoration: BoxDecoration(
-        color: active || selected ? Colors.white : const Color(0xb3ffffff),
-        borderRadius: radius,
-        border: Border.all(
-          color: selected
-              ? peach
-              : active
-              ? const Color(0xffffcda7)
-              : Colors.white,
-          width: selected ? 2.5 : 1.5,
-        ),
-        boxShadow: const [
-          BoxShadow(color: Color(0x12694465), offset: Offset(0, 3)),
-        ],
+    final perRow = beats.length > 8 ? wrapCount : beats.length;
+    final radius = BorderRadius.circular(compact ? 12 : 16);
+    final decoration = BoxDecoration(
+      color: Colors.white.withValues(
+        alpha: active
+            ? (selected ? .95 : .9)
+            : selected
+            ? .8
+            : dimmed
+            ? .4
+            : .55,
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.all(compact ? 6 : 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 4),
-                  child: Text(
-                    '${index + 1}',
-                    key: ValueKey('bar-$index'),
-                    style: TextStyle(
-                      fontSize: compact ? 10 : 12,
-                      height: 1.1,
-                      fontWeight: FontWeight.w900,
-                      color: active || selected
-                          ? orange
-                          : const Color(0x804b3a55),
+      borderRadius: radius,
+      border: Border.all(
+        color: selected
+            ? peach.withValues(alpha: active ? 1 : .65)
+            : active
+            ? peach.withValues(alpha: .4)
+            : dimmed
+            ? Colors.white70
+            : Colors.white,
+        width: selected ? 2 : 1,
+        strokeAlign: BorderSide.strokeAlignOutside,
+      ),
+    );
+    return Opacity(
+      opacity: dimmed ? .45 : 1,
+      child: Container(
+        decoration: decoration,
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.all(
+                landscape
+                    ? 6
+                    : compact
+                    ? 4
+                    : 8,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(left: 4, bottom: compact ? 2 : 4),
+                    child: Text(
+                      '${index + 1}',
+                      key: ValueKey('bar-$index'),
+                      style: TextStyle(
+                        fontSize: compact ? 9 : 10,
+                        height: compact ? 12 / 9 : 1.5,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? peach : ink.withValues(alpha: .35),
+                      ),
                     ),
                   ),
-                ),
-                for (int i = 0; i < beats.length; i += perRow) ...[
-                  if (i > 0) const SizedBox(height: 5),
-                  Row(
-                    spacing: compact ? 4 : 6,
-                    children: [
-                      for (final beat in beats.skip(i).take(perRow))
-                        Expanded(
-                          child: Row(
-                            spacing: compact ? 2 : 3,
-                            children: [
-                              for (final step in beat)
-                                Expanded(
-                                  child:
-                                      onTilePress != null &&
-                                          step.noteIndex != null &&
-                                          step.symbol != '-'
-                                      ? InkWell(
-                                          onTap: () => onTilePress!(step),
-                                          child: cell(step),
-                                        )
-                                      : cell(step),
-                                ),
-                            ],
+                  for (int i = 0; i < beats.length; i += perRow) ...[
+                    if (i > 0) const SizedBox(height: 5),
+                    Row(
+                      spacing: compact ? 4 : 6,
+                      children: [
+                        for (final beat in beats.skip(i).take(perRow))
+                          Expanded(
+                            child: Row(
+                              spacing: compact ? 1 : 2,
+                              children: [
+                                for (final step in beat)
+                                  Expanded(
+                                    child:
+                                        onTilePress != null &&
+                                            step.noteIndex != null &&
+                                            step.symbol != '-'
+                                        ? InkWell(
+                                            onTap: () => onTilePress!(step),
+                                            child: cell(step),
+                                          )
+                                        : cell(step),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -112,133 +132,138 @@ class _Bar extends StatelessWidget {
     );
   }
 
-  /// 音格按音高染上对应颜色，正在发声的格子填满颜色；练习模式下按标记着色。
+  /// 只有当前音和已判定的音符着色。
   Widget cell(SheetStep step) {
     final active = activeNote != null && step.noteIndex == activeNote;
     final mark = step.noteIndex == null ? null : marks?[step.noteIndex!];
     final symbol = step.symbol;
     final key = noteLetters.indexOf(symbol);
-    final color = key < 0 ? peach : noteColors[key];
-
-    Color bg;
-    Color textColor;
-    Color subColor;
+    final Color bg;
+    final Color textColor;
     if (active) {
-      bg = key < 0 ? color.withValues(alpha: .35) : color;
-      textColor = Colors.white;
-      subColor = Colors.white;
-    } else if (mark != null) {
-      (bg, textColor, subColor) = switch (mark) {
-        NoteMark.done => (
-          const Color(0x66ffffff),
-          ink.withValues(alpha: .32),
-          ink.withValues(alpha: .26),
-        ),
-        NoteMark.perfect => (
-          sunny.withValues(alpha: .70),
-          ink,
-          ink.withValues(alpha: .65),
-        ),
-        NoteMark.good => (
-          mint.withValues(alpha: .55),
-          ink,
-          ink.withValues(alpha: .65),
-        ),
-        NoteMark.miss => (
-          const Color(0xfff6d6de),
-          ink.withValues(alpha: .38),
-          ink.withValues(alpha: .30),
-        ),
-      };
+      bg = key < 0 ? peach.withValues(alpha: .35) : peach;
+      textColor = key < 0 ? ink : Colors.white;
     } else {
-      bg = key < 0 ? const Color(0x66fff8ef) : color.withValues(alpha: .16);
-      textColor = ink;
-      subColor = Color.lerp(color, ink, .45)!;
+      (bg, textColor) = switch (mark) {
+        NoteMark.done => (const Color(0x66ffffff), ink.withValues(alpha: .32)),
+        NoteMark.perfect => (sunny.withValues(alpha: .70), ink),
+        NoteMark.good => (mint.withValues(alpha: .55), ink),
+        NoteMark.miss => (const Color(0xfff6d6de), ink.withValues(alpha: .38)),
+        null => (const Color(0xe6fff8ef), ink),
+      };
     }
-
-    return AnimatedContainer(
-      duration: instantHighlight
-          ? Duration.zero
-          : const Duration(milliseconds: 90),
-      height: compact ? 38 : 54,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(compact ? 8 : 12),
-      ),
-      child: switch (symbol) {
-        '-' => FractionallySizedBox(
-          widthFactor: .55,
-          child: Container(
-            height: 4,
-            decoration: const ShapeDecoration(
-              shape: StadiumBorder(),
-              color: Color(0x554b3a55),
+    final duration = instantHighlight
+        ? Duration.zero
+        : const Duration(milliseconds: 100);
+    // 转屏后立即按新行高定位小节，只有高亮颜色和按下效果参与动画。
+    final cell = SizedBox(
+      height: landscape
+          ? 40
+          : compact
+          ? 36
+          : 56,
+      child: AnimatedContainer(
+        duration: duration,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(
+            compact && !landscape
+                ? 6
+                : compact
+                ? 8
+                : 12,
+          ),
+          boxShadow: active && key >= 0
+              ? const [BoxShadow(color: peachDeep, offset: Offset(0, 3))]
+              : null,
+        ),
+        child: switch (symbol) {
+          '-' => FractionallySizedBox(
+            widthFactor: .6,
+            child: Container(
+              height: !compact ? 6 : 4,
+              decoration: const ShapeDecoration(
+                shape: StadiumBorder(),
+                color: Color(0x554b3a55),
+              ),
             ),
           ),
-        ),
-        '0' => Container(
-          width: compact ? 7 : 10,
-          height: compact ? 7 : 10,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: const Color(0x554b3a55), width: 1.5),
+          '0' => Container(
+            width: compact ? 6 : 10,
+            height: compact ? 6 : 10,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: const Color(0x554b3a55),
+                width: compact ? 1 : 2,
+              ),
+            ),
           ),
-        ),
-        _ when symbol.startsWith('(') => FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final pitch in RegExp(r"1'|[1-7]").allMatches(symbol))
+          _ when symbol.startsWith('(') => FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final pitch in RegExp(r"1'|[1-7]").allMatches(symbol))
+                  Text(
+                    pitch[0] == "1'" ? "1̇" : pitch[0]!,
+                    style: TextStyle(
+                      fontSize: compact ? 13 : 17,
+                      height: 1.08,
+                      fontWeight: FontWeight.w900,
+                      color: textColor,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          _ => FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 Text(
-                  pitch[0] == "1'" ? "1̇" : pitch[0]!,
+                  symbol == "1'"
+                      ? "1̇"
+                      : letters
+                      ? symbol
+                      : noteDigits[key],
                   style: TextStyle(
-                    fontSize: compact ? 13 : 17,
-                    height: 1.08,
+                    fontSize: compact ? 14 : 18,
+                    height: 1,
                     fontWeight: FontWeight.w900,
                     color: textColor,
                   ),
                 ),
-            ],
-          ),
-        ),
-        _ => FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                symbol == "1'"
-                    ? "1̇"
-                    : letters
-                    ? symbol
-                    : noteDigits[key],
-                style: TextStyle(
-                  fontSize: compact ? 15 : 20,
-                  height: 1.05,
-                  fontWeight: FontWeight.w900,
-                  color: textColor,
-                ),
-              ),
-              if (!compact || instrument == Instrument.guitar)
-                Text(
-                  instrument == Instrument.guitar
-                      ? guitarChords[key]
-                      : symbol == "1'"
-                      ? "do"
-                      : solfege[key],
-                  style: TextStyle(
-                    fontSize: 10,
-                    height: 1.2,
-                    color: subColor,
-                    fontWeight: FontWeight.w800,
+                if (!compact) const SizedBox(height: 4),
+                if (!compact)
+                  Text(
+                    instrument == Instrument.guitar
+                        ? guitarChords[key]
+                        : symbol == "1'"
+                        ? "do"
+                        : letters
+                        ? noteDigits[key]
+                        : solfege[key],
+                    style: TextStyle(
+                      fontSize: 10,
+                      height: 1,
+                      color: textColor.withValues(alpha: textColor.a * .55),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-      },
+        },
+      ),
+    );
+    if (key < 0) return cell;
+    return AnimatedScale(
+      scale: active ? 1.05 : 1,
+      duration: duration,
+      child: cell,
     );
   }
 }

@@ -7,10 +7,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StarIcon } from "@/components/decorations";
 import {
-  findCommunitySongById,
+  fetchCommunitySongs,
   isCommunityApiEnabled,
   useCurrentUser,
 } from "@/features/community/api";
+import { availablePartners, partnerIds } from "@/features/ensemble/ensemble";
 import { DEFAULT_INSTRUMENT, LAST_SONG_URL_STORAGE_KEY } from "@/features/guide/guides";
 import { DeleteImportedSongButton } from "@/features/import/delete-imported-song-button";
 import { loadImportedSongs } from "@/features/import/imported-songs";
@@ -25,6 +26,7 @@ import { usePageTitle } from "@/i18n/provider";
 import { SITE_URL } from "@/lib/site";
 import { songList } from "@/songs/song-list";
 
+const builtinIds = availablePartners(songList);
 const BACK_LINK_CLASS =
   "inline-flex items-center gap-1 rounded-full bg-white/60 px-3 py-1.5 text-sm font-bold text-ink/70 ring-1 ring-white transition hover:bg-white";
 
@@ -39,7 +41,9 @@ export function SongDetail() {
 
   const builtinSong = songList.find((item) => item.id === id);
   const [importedSongs, setImportedSongs] = useState<Song[] | null>(null);
-  const [communitySong, setCommunitySong] = useState<CommunitySong | null>(null);
+  const [community, setCommunity] = useState<CommunitySong[]>([]);
+  const communitySong = community.find((item) => item.id === id) ?? null;
+  const available = useMemo(() => availablePartners([...songList, ...community]), [community]);
   const [communityChecked, setCommunityChecked] = useState(
     builtinSong !== undefined || !apiEnabled || id === null,
   );
@@ -61,14 +65,13 @@ export function SongDetail() {
     const local = loadImportedSongs();
     setImportedSongs(local);
 
-    if (id === null || builtinSong !== undefined || local.some((item) => item.id === id)) {
-      setCommunitySong(null);
-      setCommunityChecked(true);
-      return;
-    }
-
-    if (!apiEnabled) {
-      setCommunitySong(null);
+    const localSong = builtinSong ?? local.find((item) => item.id === id);
+    if (
+      !apiEnabled ||
+      !id ||
+      (localSong && partnerIds(localSong).every((key) => builtinIds.has(key)))
+    ) {
+      setCommunity([]);
       setCommunityChecked(true);
       return;
     }
@@ -76,10 +79,10 @@ export function SongDetail() {
     let cancelled = false;
     setCommunityChecked(false);
 
-    void findCommunitySongById(id)
+    void fetchCommunitySongs()
       .then((found) => {
         if (cancelled) return;
-        setCommunitySong(found);
+        setCommunity(found);
         setCommunityChecked(true);
       })
       .catch((err) => {
@@ -132,6 +135,7 @@ export function SongDetail() {
     builtinSong === undefined && importedSong === undefined && communitySong !== null;
   const sourceUrl = builtinSong || isCommunitySong ? `${SITE_URL}/song?id=${song.id}` : undefined;
   const instrument = resolveInstrument(song.instrument);
+  const partners = partnerIds(song).filter((key) => available.has(key));
   const canEditCommunity =
     isCommunitySong && currentUser !== null && communitySong.owner_user_id === currentUser.id;
   const authorLabel =
@@ -208,6 +212,23 @@ export function SongDetail() {
             <div className="flex max-w-full flex-wrap items-center gap-2 sm:gap-2.5">
               <FavoriteButton song={song} />
               <SongExportMenu song={song} sheet={sheet} sourceUrl={sourceUrl} />
+              {instrument !== "music_tiles" && (
+                <Link
+                  href={`/ensemble?a=${song.id}${partners.length === 1 ? `&b=${partners[0]}` : ""}`}
+                  prefetch={false}
+                  className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-black transition active:scale-95 ${partners.length ? "bg-[#77559f] text-white shadow-[0_3px_0_#614185] hover:bg-[#8968af]" : "text-ink/65 hover:bg-white/60 hover:text-ink"}`}
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="size-4"
+                    fill="currentColor"
+                  >
+                    <path d="M7 5 21 2v14.5a4 3.5 0 1 1-2-3V7L9 9v10a4 3.5 0 1 1-2-3Z" />
+                  </svg>
+                  {t(partners.length ? "ensemble.title" : "ensemble.free")}
+                </Link>
+              )}
               {instrument === "recorder" && (
                 <button
                   type="button"

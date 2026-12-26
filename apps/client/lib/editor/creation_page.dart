@@ -1,198 +1,215 @@
 part of '../main.dart';
 
 extension _Creation on _RecorderPageState {
+  /// 返回值只表示是否已投稿，保存到本机后直接打开刚保存的曲谱。
   Future<bool> edit({
     Map<String, dynamic>? initial,
     String? localId,
     String? revision,
+    bool fromDetail = false,
   }) async {
     await audio.stop();
     if (!mounted) return false;
-    return await page<bool>(_Editor(this, initial, localId, revision)) == true;
+    final result = await page<({String? savedId})>(
+      _Editor(this, initial, localId, revision),
+    );
+    if (result == null || !mounted) return false;
+    if (fromDetail) Navigator.pop(context);
+    if (result.savedId case final String id) {
+      await detail(songs.firstWhere((song) => song.id == id));
+      return false;
+    }
+    return true;
   }
 
-  Widget localMenu(Song s) => PopupMenuButton<String>(
-    onSelected: (v) {
-      switch (v) {
-        case 'edit':
-          edit(initial: s.payload, localId: s.id);
-        case 'delete':
-          deleteSong(s);
-        case 'share':
-          controls.invokeMethod<void>('share', jsonEncode(s.payload));
-          if (isWindowsPlatform) {
-            notice(t('已复制谱面 JSON', 'Score JSON copied', '楽譜 JSON をコピーしました'));
-          }
-      }
-    },
-    itemBuilder: (_) => [
-      PopupMenuItem(
-        value: 'edit',
-        child: Text(t('编辑与投稿', 'Edit & submit', '編集・投稿')),
-      ),
-      PopupMenuItem(
-        value: 'share',
-        child: Text(t('分享 JSON', 'Share JSON', 'JSON 共有')),
-      ),
-      PopupMenuItem(value: 'delete', child: Text(t('删除', 'Delete', '削除'))),
-    ],
-  );
   Widget creationPage() {
-    final local = songs.where((s) => s.local).toList();
-    Widget entry({
-      required String title,
-      required String body,
-      required IconData icon,
-      required Color color,
-      required Color edge,
-      required VoidCallback onTap,
-    }) => Expanded(
-      child: Container(
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(26),
-          boxShadow: [BoxShadow(color: edge, offset: const Offset(0, 5))],
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          borderRadius: BorderRadius.circular(26),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 14, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(
-                      color: Color(0x40ffffff),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 24),
-                  ),
-                  const SizedBox(height: 22),
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    body,
-                    style: const TextStyle(
-                      color: Color(0xebffffff),
-                      fontSize: 12,
-                      height: 1.4,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-      children: [
-        heading(t('创作', 'Create', '作成'), [
-          IconButton(
-            tooltip: t('弹奏指南', 'Guide', 'ガイド'),
-            onPressed: instrumentGuide,
-            icon: const Icon(Icons.help_outline_rounded),
-          ),
-        ]),
-        const SizedBox(height: 18),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: [
-              entry(
-                title: t('自己写谱', 'Write a score', '楽譜を作る'),
-                body: t(
-                  '点琴键写简谱，边写边听',
-                  'Tap keys to write and listen as you go',
-                  '鍵盤をタップして書き、すぐ試聴',
-                ),
-                icon: Icons.edit_rounded,
-                color: peach,
-                edge: peachDeep,
-                onTap: () => edit(),
-              ),
-              entry(
-                title: t('AI 导入', 'AI import', 'AI 読み込み'),
-                body: t(
-                  '让任意 AI 写谱，粘贴回来',
-                  'Let any AI write it, then paste it here',
-                  '好きな AI に書いてもらい貼り付け',
-                ),
-                icon: Icons.auto_awesome_rounded,
-                color: const Color(0xff9b8cf0),
-                edge: const Color(0xff7a69d6),
-                onTap: importSong,
-              ),
-            ],
-          ),
-        ),
-        sectionTitle(t('本机谱面', 'Local scores', '端末の楽譜'), sunny),
-        if (local.isEmpty)
-          cushion(
-            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-            Column(
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    for (final color in noteColors.take(4))
-                      Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: .6),
-                          shape: BoxShape.circle,
-                        ),
+    final desktopNav =
+        isDesktopPlatform && MediaQuery.sizeOf(context).width >= 740;
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    final title = t('创作', 'Create', '作成');
+    final guide = _pageLink(t('弹奏指南 →', 'Guide →', '演奏ガイド →'), instrumentGuide);
+    return CustomScrollView(
+      slivers: [
+        if (!desktopNav) const SliverToBoxAdapter(child: BuntingBar()),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, android ? 24 : 4),
+            child: android
+                ? Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Text(
+                        title,
+                        style: _subheading.copyWith(fontSize: 30, height: 1.2),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  t(
-                    '写好的谱面会保存在这里。',
-                    'Saved scores appear here.',
-                    '保存した楽譜がここに表示されます。',
+                      guide,
+                    ],
+                  )
+                : _PageIntro(
+                    title: title,
+                    back: t('← 曲库', '← Library', '← 曲集'),
+                    onBack: () => change(() => section = 0),
+                    action: guide,
                   ),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: softInk,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
           ),
-        for (var i = 0; i < local.length; i++)
-          songTile(
-            local[i],
-            first: i == 0,
-            last: i == local.length - 1,
-            tap: () => edit(initial: local[i].payload, localId: local[i].id),
-            actionIcon: localMenu(local[i]),
-          ),
+        ),
+        ...localScores(),
       ],
     );
   }
 
+  List<Widget> localScores() {
+    final local = songs.where((song) => song.local).toList();
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    t(
+                      '本机谱面 · ${local.length} 首',
+                      'Local scores · ${local.length}',
+                      '端末の楽譜 · ${local.length} 曲',
+                    ),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 20,
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _toolLink(
+                        t('自己写谱', 'Write a score', '楽譜を作る'),
+                        () => edit(),
+                        icon: Icons.edit_outlined,
+                        primary: true,
+                      ),
+                      _toolLink(t('AI 导入', 'AI import', 'AI 読み込み'), importSong),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                t(
+                  '包含你新建和导入的谱面，只保存在这台设备上。清除应用数据后会丢失。',
+                  'Scores you create and import are stored on this device. Clearing app data removes them.',
+                  '作成・読み込んだ楽譜はこの端末のみに保存されます。アプリのデータを消去すると失われます。',
+                ),
+                style: _supportingText,
+              ),
+              if (local.isEmpty) ...[
+                const SizedBox(height: 16),
+                _softPanel(
+                  Column(
+                    children: [
+                      Image.asset(
+                        'assets/yuno/write.webp',
+                        width: 112,
+                        height: 112,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        t(
+                          '还没有本机谱面。试试写一首，或导入已有的谱面。',
+                          'No scores on this device yet. Write one or import a score.',
+                          'まだ楽譜がありません。作成するか、楽譜を読み込んでみましょう。',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: _supportingText,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+        sliver: songGrid(local, manage: true),
+      ),
+    ];
+  }
+
+  String _importError(FormatException error) {
+    if (error.source != null) {
+      return t(
+        'JSON 格式有误，请只复制代码块里的内容，检查引号和逗号。',
+        'Copy only the JSON inside the code block and check the quotes and commas.',
+        'コードブロック内の JSON だけをコピーし、引用符とカンマを確認してください。',
+      );
+    }
+    return switch (error.message) {
+      'JSON' => t(
+        '请按提示词里的格式粘贴一首曲谱，去掉多余的字段。',
+        'Paste one score using only the fields shown in the prompt.',
+        'プロンプトにある項目だけを使い、楽譜を1曲ずつ貼り付けてください。',
+      ),
+      'title / sheet / bpm' || 'title / bpm' => t(
+        '请填写曲名和谱面，BPM 需要是正整数。',
+        'Enter a title, notation and a positive whole number for BPM.',
+        '曲名と楽譜を入力し、BPM は正の整数にしてください。',
+      ),
+      'instrument' => t(
+        '乐器请填 recorder、guitar 或 music_tiles。',
+        'Use recorder, guitar or music_tiles for the instrument.',
+        '楽器は recorder、guitar、music_tiles のいずれかを指定してください。',
+      ),
+      'sheet' => t(
+        '谱面里至少要有一个音符。',
+        'Include at least one note.',
+        '楽譜には音符が1つ以上必要です。',
+      ),
+      'author_url' => t(
+        '请同时填写作者名和完整的主页链接，或删除作者主页字段。',
+        'Add the author’s name and a full website URL, or remove the link.',
+        '作者名とホームページの完全な URL を入力するか、リンクを削除してください。',
+      ),
+      'subtitle' || 'author' || 'notes' => t(
+        '副标题、作者和说明请使用文本。',
+        'Use text for the subtitle, author and notes.',
+        'サブタイトル、作者、説明は文字列で入力してください。',
+      ),
+      'tags' => t(
+        '请把标签放在数组里，每个标签都要有文字。',
+        'Use a list of non-empty strings for tags.',
+        'タグは空でない文字列の配列にしてください。',
+      ),
+      'difficulty' => t(
+        '难度请填数字 1、2 或 3。',
+        'Use 1, 2 or 3 for difficulty.',
+        '難易度は数字の 1、2、3 のいずれかにしてください。',
+      ),
+      'blueprint_codes' => t(
+        '只有音乐地砖可填蓝图码，请用数组列出，每个码内不能有空格。',
+        'Only music tiles support blueprints. List each code separately without spaces.',
+        '設計図コードは音楽タイルのみ対応です。空白を入れず配列で指定してください。',
+      ),
+      final token => t(
+        '无法识别「$token」，请检查音符和括号。',
+        'Check the notes and brackets in “$token”.',
+        '「$token」の音符と括弧を確認してください。',
+      ),
+    };
+  }
+
   /// AI 导入：与网站 /import 一样先展示完整提示词，再粘贴 AI 回复的 JSON。
-  Future<void> importSong() async {
+  Future<void> importSong({bool fromEditor = false}) async {
     final recorderPrompt =
         (jsonDecode(await rootBundle.loadString('assets/import-prompts.json'))
                 as Map<String, dynamic>)[api.locale]
@@ -219,205 +236,207 @@ extension _Creation on _RecorderPageState {
     };
     String? error;
     bool copied = false;
-    Widget step(int n, String title, String hint, List<Widget> children) =>
-        cushion(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+
+    await page<void>(
+      StatefulBuilder(
+        builder: (ctx, redraw) {
+          return _scrollPage([
+            _PageIntro(
+              title: t('导入谱面', 'Import a score', '楽譜の読み込み'),
+              back: t('← 返回', '← Back', '← 戻る'),
+              onBack: () => Navigator.pop(ctx),
+              action: _pageLink(
+                t('想自己写谱？→', 'Write your own →', '自分で作る →'),
+                () {
+                  Navigator.pop(ctx);
+                  if (!fromEditor) edit();
+                },
+              ),
+              description: t(
+                '选好乐器，让 AI 帮你写谱，再把谱面导入这里试听。',
+                'Choose an instrument, ask AI for a score and import it here to listen.',
+                '楽器を選び、AI に作成してもらった楽譜をここに読み込んで試聴できます。',
+              ),
+            ),
+            _softPanel(
+              padding: const EdgeInsets.all(16),
+              Column(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 26,
-                    height: 26,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      color: peach,
-                      shape: BoxShape.circle,
+                  _stepHeading(
+                    1,
+                    t(
+                      '复制提示词，发给 AI',
+                      'Copy the prompt and send it to AI',
+                      'プロンプトをコピーして AI に送る',
                     ),
-                    child: Text(
-                      '$n',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
+                  ),
+                  _InstrumentPicker(
+                    this,
+                    selected,
+                    (instrument) => redraw(() {
+                      selected = instrument;
+                      copied = false;
+                    }),
+                    importing: true,
+                  ),
+                  Text(
+                    t(
+                      '把提示词和歌名一起发给 ChatGPT、DeepSeek 或 Claude 等 AI。有简谱或和弦谱也可以一起发。',
+                      'Send the prompt, song title and any notes or chords you have to ChatGPT, DeepSeek or Claude.',
+                      '曲名とプロンプトを ChatGPT、DeepSeek、Claude などに送ってください。数字譜やコード譜も一緒に送れます。',
+                    ),
+                    style: _supportingText,
+                  ),
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 256),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: cream.withValues(alpha: .8),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: SingleChildScrollView(
+                      key: ValueKey(selected),
+                      primary: false,
+                      padding: const EdgeInsets.all(12),
+                      child: SelectableText(
+                        prompt(),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.625,
+                          color: Color(0xbf4b3a55),
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w900,
-                      ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Chunky(
+                      height: 44,
+                      fontSize: 14,
+                      label: copied
+                          ? t('已复制 ✓', 'Copied ✓', 'コピーしました ✓')
+                          : t('复制提示词', 'Copy prompt', 'プロンプトをコピー'),
+                      tone: copied ? Tone.white : Tone.peach,
+                      onPressed: () async {
+                        final instrument = selected;
+                        await Clipboard.setData(ClipboardData(text: prompt()));
+                        if (ctx.mounted && selected == instrument) {
+                          redraw(() => copied = true);
+                        }
+                      },
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                hint,
-                style: const TextStyle(
-                  color: softInk,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...children,
-            ],
-          ),
-        );
-    await page<void>(
-      StatefulBuilder(
-        builder: (ctx, update) => Backdrop(
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(),
-            body: SafeArea(
-              top: false,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: ListView(
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                    children: [
-                      heading(t('AI 导入', 'AI import', 'AI 読み込み')),
-                      const SizedBox(height: 12),
-                      _InstrumentPicker(
-                        this,
-                        selected,
-                        (next) => update(() {
-                          selected = next;
-                          copied = false;
-                        }),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 6, 4, 18),
-                        child: Text(
-                          t(
-                            '让任意 AI 把想弹的歌改编成琴谱 JSON，粘贴回来就能试听和编辑。',
-                            'Ask any AI to arrange a song as score JSON, then paste it back to preview and edit.',
-                            '好きな AI に曲を楽譜 JSON にしてもらい、貼り付けて試聴・編集できます。',
-                          ),
-                          style: const TextStyle(
-                            color: softInk,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      step(
-                        1,
-                        t('发给 AI', 'Send to an AI', 'AI に送る'),
-                        t(
-                          '复制下面的提示词发给任意 AI，再告诉它想弹的歌名。',
-                          'Copy this prompt to any AI, then tell it the song you want.',
-                          '下のプロンプトを AI に送り、弾きたい曲名を伝えます。',
-                        ),
-                        [
-                          Container(
-                            constraints: const BoxConstraints(maxHeight: 260),
-                            decoration: BoxDecoration(
-                              color: cream,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(12),
-                              child: SelectableText(
-                                prompt(),
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.55,
-                                  color: Color(0xbf4b3a55),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Chunky(
-                              tone: copied ? Tone.white : Tone.peach,
-                              height: 44,
-                              fontSize: 15,
-                              icon: copied
-                                  ? Icons.check_rounded
-                                  : Icons.copy_rounded,
-                              label: copied
-                                  ? t('已复制', 'Copied', 'コピー済み')
-                                  : t('复制提示词', 'Copy prompt', 'プロンプトをコピー'),
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: prompt()),
-                                );
-                                update(() => copied = true);
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      step(
-                        2,
-                        t('粘贴回复', 'Paste the reply', '返信を貼り付け'),
-                        t(
-                          '把 AI 回复的 JSON 整段粘贴到这里。',
-                          'Paste the whole JSON the AI replied with.',
-                          'AI が返した JSON をそのまま貼り付けます。',
-                        ),
-                        [
-                          TextField(
-                            minLines: 6,
-                            maxLines: 12,
-                            autocorrect: false,
-                            onChanged: (v) => update(() {
-                              input = v;
-                              error = null;
-                            }),
-                            style: const TextStyle(fontSize: 13, height: 1.4),
-                            decoration: InputDecoration(
-                              hintText: '{\n  "title": "…",\n  "sheet": "…"\n}',
-                              errorText: error,
-                              errorMaxLines: 3,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Chunky(
-                              height: 44,
-                              fontSize: 15,
-                              label: t('预览与编辑', 'Preview & edit', 'プレビューと編集'),
-                              onPressed: input.trim().isEmpty
-                                  ? null
-                                  : () {
-                                      try {
-                                        final song = Song(
-                                          parseImport(input, DateTime.now()),
-                                        );
-                                        Navigator.pop(ctx);
-                                        edit(initial: song.payload);
-                                      } on FormatException catch (e) {
-                                        update(
-                                          () => error =
-                                              '${t('请检查 JSON', 'Check your JSON', 'JSON を確認してください')} · ${e.message}',
-                                        );
-                                      }
-                                    },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+            ),
+            const SizedBox(height: 20),
+            _softPanel(
+              padding: const EdgeInsets.all(16),
+              Column(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _stepHeading(
+                    2,
+                    t(
+                      '粘贴 AI 给出的 JSON',
+                      'Paste the JSON from AI',
+                      'AI が出力した JSON を貼り付ける',
+                    ),
                   ),
-                ),
+                  Text(
+                    t(
+                      '点 AI 回复里代码块的复制按钮，只粘贴 JSON 本身。导入的谱面只保存在这台设备上。',
+                      'Copy only the JSON from the code block. Imported scores are saved on this device only.',
+                      '回答のコードブロックから JSON だけをコピーします。楽譜はこの端末のみに保存されます。',
+                    ),
+                    style: _supportingText,
+                  ),
+                  TextField(
+                    key: const ValueKey('import-json'),
+                    minLines: 9,
+                    maxLines: 9,
+                    style: const TextStyle(fontSize: 14, height: 1.5),
+                    keyboardType: TextInputType.multiline,
+                    autocorrect: false,
+                    decoration: _textInput(
+                      hint: '{\n  "title": "…",\n  "sheet": "…"\n}',
+                      invalid: error != null,
+                    ),
+                    onChanged: (v) => redraw(() {
+                      input = v;
+                      error = null;
+                    }),
+                  ),
+                  if (error != null)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xffffe7ef),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        error!,
+                        style: const TextStyle(
+                          color: Color(0xffc0446b),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Chunky(
+                      height: 44,
+                      fontSize: 14,
+                      label: t('导入并预览', 'Import & preview', '読み込んで確認'),
+                      onPressed: input.trim().isEmpty
+                          ? null
+                          : () {
+                              try {
+                                final song = Song(
+                                  parseImport(input, DateTime.now()),
+                                );
+                                Navigator.pop(ctx);
+                                edit(initial: song.payload);
+                              } on FormatException catch (e) {
+                                redraw(() => error = _importError(e));
+                              }
+                            },
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-        ),
+            const SizedBox(height: 20),
+            _softPanel(
+              padding: const EdgeInsets.all(16),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  _stepHeading(
+                    3,
+                    t(
+                      '分享给其他玩家（可选）',
+                      'Share with other players (optional)',
+                      '他のプレイヤーと共有（任意）',
+                    ),
+                  ),
+                  Text(
+                    t(
+                      '试听满意后，在写谱页点「提交审核」。审核进度可以在「我的曲谱」里的「我的投稿」查看。',
+                      'Tap Submit in the editor when you’re ready. Check progress under My music → My submissions.',
+                      '試聴後、楽譜作成画面で「投稿」を押します。審査状況は「マイ楽譜」の「自分の投稿」で確認できます。',
+                    ),
+                    style: _supportingText,
+                  ),
+                ],
+              ),
+            ),
+          ]);
+        },
       ),
     );
   }

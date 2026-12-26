@@ -23,6 +23,7 @@ flutter:
   assets:
     - assets/yuno.webp
     - assets/yuno/
+    - assets/contacts/
     - assets/tutorial/
     - assets/recorder.wav
     - assets/guitar.wav

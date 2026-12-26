@@ -12,10 +12,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchCommunitySongs, isCommunityApiEnabled } from "@/features/community/api";
+import { availablePartners, partnerIds } from "@/features/ensemble/ensemble";
 import { loadRecorderSamples } from "@/features/sheet/audio";
-import { INSTRUMENTS, type InstrumentId } from "@/features/sheet/notation";
+import { INSTRUMENTS } from "@/features/sheet/notation";
 import { SongCard } from "@/features/sheet/song-card";
+import { useFavorites } from "./favorite-button";
 import {
+  DEFAULT_LIBRARY_FILTER,
+  LIBRARY_SORTS,
+  type LibraryFilterState,
+  type LibrarySort,
   type LibrarySourceFilter,
   parseLibraryFilter,
   readStoredLibrarySearch,
@@ -23,15 +29,17 @@ import {
   writeStoredLibrarySearch,
 } from "./library-filter";
 import { RecentSongs } from "./recent-songs";
-import { type PublishedSongSummary, type SongSummary, songSummary } from "./saved-songs";
+import { type PublishedSongSummary, songSummary } from "./saved-songs";
 import {
   DIFFICULTIES,
-  dailySongOrder,
   LATEST_COUNT,
   mergeSongs,
+  orderLibrary,
   PREVIEW_SIZE,
   searchSongs,
 } from "./song-search";
+
+const PAGE_SIZE = 24;
 
 export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary[] }) {
   const { t } = useTranslation();
@@ -43,16 +51,41 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
   const FILTER_CLASS =
     "max-w-32 bg-white/70 ring-1 ring-white hover:bg-white data-[state=open]:bg-white max-sm:text-xs";
   const apiEnabled = isCommunityApiEnabled();
-  const [query, setQuery] = useState("");
-  const [source, setSource] = useState<LibrarySourceFilter>("all");
-  const [difficulty, setDifficulty] = useState<SongSummary["difficulty"]>();
-  const [tag, setTag] = useState("");
-  const [instrument, setInstrument] = useState<InstrumentId>();
-  const [expanded, setExpanded] = useState(false);
+  const [filters, setFilters] = useState(DEFAULT_LIBRARY_FILTER);
+  const {
+    query,
+    source,
+    difficulty,
+    tag,
+    instrument,
+    ensemble,
+    blueprint,
+    favorites,
+    sort,
+    expanded,
+    page,
+  } = filters;
+  const tiles = instrument === "music_tiles";
+  const saved = useFavorites();
+  const searchArea = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const sortLabels: Record<LibrarySort, string> = {
+    default: query.trim() ? t("library.relevance") : t("library.recommended"),
+    published: t("library.published"),
+    updated: t("library.updated"),
+    difficulty: t("library.byDifficulty"),
+    bpm: t("library.bySpeed"),
+  };
+  function update(patch: Partial<LibraryFilterState>) {
+    setFilters((current) => ({ ...current, ...patch, expanded: false, page: 1 }));
+  }
+  function selectTag(name: string) {
+    update({ tag: name });
+    searchArea.current?.scrollIntoView({ block: "start" });
+  }
   const [community, setCommunity] = useState<PublishedSongSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [day, setDay] = useState(0);
-  const filterHydratedRef = useRef(false);
 
   // 不阻塞曲库渲染，进入曲谱时可直接复用已解码的音色。
   useEffect(() => {
@@ -62,69 +95,35 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
   // 静态导出的页面在浏览器中按北京时间确定当天的展示顺序，并恢复离开曲库前的筛选条件。
   useLayoutEffect(() => {
     setDay(Math.floor((Date.now() + 8 * 60 * 60 * 1000) / 86_400_000));
-    const initialSearch = window.location.search || readStoredLibrarySearch();
-    if (initialSearch !== "") {
-      const restored = parseLibraryFilter(initialSearch);
-      setQuery(restored.query);
-      setSource(restored.source);
-      setDifficulty(restored.difficulty);
-      setTag(restored.tag);
-      setInstrument(restored.instrument);
-      setExpanded(restored.expanded);
-      const normalized = serializeLibraryFilter(restored);
-      writeStoredLibrarySearch(normalized);
-      if (window.location.search !== normalized) {
-        window.history.replaceState(
-          window.history.state,
-          "",
-          normalized || window.location.pathname,
-        );
-      }
-    }
-    filterHydratedRef.current = true;
-  }, []);
-
-  // 筛选条件实时同步到 URL 与 sessionStorage，从歌曲页返回后自动保留。
-  useEffect(() => {
-    if (!filterHydratedRef.current) {
-      return;
-    }
-    const nextSearch = serializeLibraryFilter({
-      query,
-      source,
-      difficulty,
-      tag,
-      instrument,
-      expanded,
-    });
-    writeStoredLibrarySearch(nextSearch);
-    if (window.location.search !== nextSearch) {
-      window.history.replaceState(window.history.state, "", nextSearch || window.location.pathname);
-    }
-  }, [difficulty, expanded, instrument, query, source, tag]);
-
-  // 支持浏览器前进/后退时同步筛选条件。
-  useEffect(() => {
-    const handlePopState = () => {
-      const next = parseLibraryFilter(window.location.search);
-      setQuery(next.query);
-      setSource(next.source);
-      setDifficulty(next.difficulty);
-      setTag(next.tag);
-      setInstrument(next.instrument);
-      setExpanded(next.expanded);
-      writeStoredLibrarySearch(serializeLibraryFilter(next));
-    };
+    setFilters(parseLibraryFilter(window.location.search || readStoredLibrarySearch()));
+    const handlePopState = () => setFilters(parseLibraryFilter(window.location.search));
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
-  const searching = Boolean(query.trim() || difficulty || tag || instrument || source !== "all");
-  const includeCommunity = apiEnabled && source !== "bugu";
+  // 静态首屏未恢复筛选前，不覆盖浏览器里的查询条件。
+  useEffect(() => {
+    if (!day) return;
+    const search = serializeLibraryFilter(filters);
+    writeStoredLibrarySearch(search);
+    if (window.location.search !== search) {
+      window.history.replaceState(window.history.state, "", search || window.location.pathname);
+    }
+  }, [filters, day]);
+
+  const searching = Boolean(
+    query.trim() || difficulty || tag || instrument || source !== "all" || ensemble || favorites,
+  );
+  const preview = !searching && sort === "default" && !expanded;
+  const hasCommunityPartner = useMemo(() => {
+    const ids = new Set(staticSongs.map((song) => song.id));
+    return staticSongs.some((song) => partnerIds(song).some((id) => !ids.has(id)));
+  }, [staticSongs]);
+  const includeCommunity = apiEnabled && (source !== "bugu" || hasCommunityPartner);
 
   // 首页混排需要站内投稿，后台标签页等到可见再加载。搜索和轮换只读已加载的数据。
   useEffect(() => {
-    if (!includeCommunity || community !== null || error !== null) return;
+    if (!day || !includeCommunity || community !== null || error !== null) return;
     async function loadCommunity() {
       try {
         const songs = await fetchCommunitySongs();
@@ -139,26 +138,69 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
     }
     document.addEventListener("visibilitychange", loadCommunity, { once: true });
     return () => document.removeEventListener("visibilitychange", loadCommunity);
-  }, [includeCommunity, community, error]);
+  }, [day, includeCommunity, community, error]);
 
   const songs = useMemo(() => mergeSongs(staticSongs, community), [staticSongs, community]);
-  const tags = useMemo(
-    () => Array.from(new Set(songs.flatMap((song) => song.tags ?? []))),
-    [songs],
-  );
-  const results = searching
-    ? searchSongs(songs, query, {
-        source: source === "all" ? undefined : source,
-        difficulty,
-        tag,
-        instrument,
-      })
-    : dailySongOrder(songs, day);
+  // 先按完整曲库判断组合可用性，筛掉伴奏的乐器或来源不会让主奏失去合奏标记。
+  const paired = useMemo(() => {
+    const available = availablePartners(songs);
+    return new Set(
+      songs
+        .filter((song) => partnerIds(song).some((id) => available.has(id)))
+        .map((song) => song.id),
+    );
+  }, [songs]);
+  const results = useMemo(() => {
+    const ids = favorites ? new Set(saved.map((s) => s.id)) : null;
+    const matches = searchSongs(
+      songs.filter(
+        (s) =>
+          (!ensemble || paired.has(s.id)) &&
+          (!blueprint || s.hasBlueprint) &&
+          (!ids || ids.has(s.id)),
+      ),
+      query,
+      { source: source === "all" ? undefined : source, difficulty, tag, instrument },
+    );
+    return orderLibrary(matches, sort, query, day);
+  }, [
+    songs,
+    paired,
+    saved,
+    favorites,
+    ensemble,
+    blueprint,
+    query,
+    source,
+    difficulty,
+    tag,
+    instrument,
+    sort,
+    day,
+  ]);
   const waiting = includeCommunity && community === null;
+  const limit = preview ? PREVIEW_SIZE : page * PAGE_SIZE;
+  const hasMore = results.length > limit;
+
+  useEffect(() => {
+    if (preview || !hasMore) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setFilters((current) =>
+            current === filters ? { ...current, page: current.page + 1 } : current,
+          );
+        }
+      },
+      { rootMargin: "0px 0px 480px" },
+    );
+    observer.observe(more.current!);
+    return () => observer.disconnect();
+  }, [preview, hasMore, filters]);
 
   return (
     <>
-      <div className="mx-auto mb-8 max-w-2xl">
+      <div ref={searchArea} className="mx-auto mb-8 max-w-2xl scroll-mt-4">
         <div className="flex items-center rounded-full bg-white px-4 py-2 shadow-[0_4px_0_#69446514] ring-2 ring-white/70 focus-within:ring-peach sm:px-5">
           <svg
             aria-hidden
@@ -176,28 +218,34 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
             type="search"
             aria-label={t("library.search")}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => update({ query: event.target.value })}
             placeholder={t("library.placeholder")}
             title={t("library.searchHint")}
-            className="min-w-0 flex-1 bg-transparent px-2 sm:px-3 py-2 text-base font-bold placeholder:text-ink/55 max-sm:placeholder:text-sm focus-visible:outline-none!"
+            className="min-w-0 flex-1 bg-transparent px-2 sm:px-3 py-2 text-base font-bold placeholder:text-ink/55 placeholder:text-xs min-[390px]:placeholder:text-sm sm:placeholder:text-base focus-visible:outline-none!"
           />
+          <span aria-hidden className="h-6 w-px shrink-0 bg-ink/15 sm:mr-1" />
           <Select
-            value={source}
-            onValueChange={(value) =>
-              setSource(value === "bugu" || value === "player" ? value : "all")
-            }
+            value={instrument ?? "all"}
+            onValueChange={(value) => {
+              const next = INSTRUMENTS.find((id) => id === value);
+              update({
+                instrument: next,
+                ensemble: next !== "music_tiles" && ensemble,
+                blueprint: next === "music_tiles" && blueprint,
+              });
+            }}
           >
-            <span aria-hidden className="h-6 w-px shrink-0 bg-ink/15 sm:mr-1" />
             <SelectTrigger
-              aria-label={t("library.source")}
+              aria-label={t("library.instrument")}
               className="-mr-2 max-sm:text-xs hover:bg-cream data-[state=open]:bg-cream"
             >
-              <SelectValue>{SOURCES[source]}</SelectValue>
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {Object.entries(SOURCES).map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  {label}
+              <SelectItem value="all">{t("library.instruments")}</SelectItem>
+              {INSTRUMENTS.map((id) => (
+                <SelectItem key={id} value={id}>
+                  {t(`${id}.name`)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -210,49 +258,81 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
                 key={level ?? "all"}
                 type="button"
                 aria-pressed={difficulty === level}
-                onClick={() => setDifficulty(level)}
+                onClick={() => update({ difficulty: level })}
                 className="rounded-full px-1.5 py-1.5 text-ink/70 transition hover:text-ink aria-pressed:bg-ink aria-pressed:text-white min-[360px]:px-2 sm:px-4"
               >
                 {level ? t(DIFFICULTIES[level]) : t("common.all")}
               </button>
             ))}
           </div>
-          <Select value={tag} onValueChange={setTag}>
-            <SelectTrigger aria-label={t("library.tag")} className={FILTER_CLASS}>
-              <SelectValue placeholder={t("library.tags")}>{tag}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">{t("library.tags")}</SelectItem>
-              {tags.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {item}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {INSTRUMENTS.length > 1 && (
-            <Select
-              value={instrument ?? ""}
-              onValueChange={(value) => setInstrument(INSTRUMENTS.find((id) => id === value))}
+          <div className="flex flex-wrap items-center justify-center gap-2 max-[360px]:gap-1.5 sm:gap-3">
+            <button
+              type="button"
+              aria-pressed={tiles ? blueprint : ensemble}
+              onClick={() => update(tiles ? { blueprint: !blueprint } : { ensemble: !ensemble })}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/70 px-3 max-[360px]:px-2 max-[360px]:gap-1 text-sm font-black text-[#76519f] ring-1 ring-white transition hover:bg-white aria-pressed:bg-[#77559f] aria-pressed:text-white max-sm:text-xs"
             >
-              <SelectTrigger aria-label={t("library.instrument")} className={FILTER_CLASS}>
-                <SelectValue placeholder={t("library.instruments")} />
+              {tiles ? (
+                <svg
+                  aria-hidden
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  className="size-4"
+                >
+                  <path d="M8 3 5 17m10-14-3 14M3 7h15M2 13h15" />
+                </svg>
+              ) : (
+                <span aria-hidden className="text-base">
+                  ♫
+                </span>
+              )}
+              {tiles ? t("library.blueprint") : t("ensemble.filter")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={favorites}
+              onClick={() => update({ favorites: !favorites })}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/70 px-3 max-[360px]:px-2 max-[360px]:gap-1 text-sm font-black text-[#ac4069] ring-1 ring-white transition hover:bg-white aria-pressed:bg-[#bc486f] aria-pressed:text-white max-sm:text-xs"
+            >
+              <svg aria-hidden viewBox="0 0 24 24" className="size-4 fill-current">
+                <path d="M12 21C9 18.7 2 14 2 8.4a5.6 5.6 0 0 1 10-3.3 5.6 5.6 0 0 1 10 3.3C22 14 15 18.7 12 21Z" />
+              </svg>
+              {t("library.savedOnly")}
+            </button>
+            <Select
+              value={source}
+              onValueChange={(value) => update({ source: value as LibrarySourceFilter })}
+            >
+              <SelectTrigger aria-label={t("library.source")} className={FILTER_CLASS}>
+                <SelectValue>
+                  {source === "all" ? t("library.sourceShort") : SOURCES[source]}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">{t("library.instruments")}</SelectItem>
-                {INSTRUMENTS.map((id) => (
-                  <SelectItem key={id} value={id}>
-                    {t(`${id}.name`)}
+                {Object.entries(SOURCES).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+          </div>
+          {tag && (
+            <button
+              type="button"
+              className="rounded-full bg-ink px-3 py-2 text-sm font-bold text-white wrap-anywhere"
+              onClick={() => update({ tag: "" })}
+            >
+              #{tag} ×
+            </button>
           )}
         </div>
       </div>
 
       <section>
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-xl font-black">
             {searching ? t("library.results") : t("library.title")}
             {(!waiting || error === null) && (
@@ -264,26 +344,38 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
               </span>
             )}
           </h2>
-          {searching ? (
-            <button
-              className="text-sm font-bold text-ink/65 hover:text-ink"
-              onClick={() => {
-                setQuery("");
-                setSource("all");
-                setTag("");
-                setDifficulty(undefined);
-                setInstrument(undefined);
-              }}
-            >
-              {t("library.clear")}
-            </button>
-          ) : (
-            apiEnabled && (
-              <Link href="/create" className="text-sm font-bold text-ink/70 hover:text-ink">
-                {t("library.submit")}
-              </Link>
-            )
-          )}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+            {searching ? (
+              <button
+                className="text-sm font-bold text-ink/65 hover:text-ink"
+                onClick={() => setFilters(DEFAULT_LIBRARY_FILTER)}
+              >
+                {t("library.clear")}
+              </button>
+            ) : (
+              apiEnabled && (
+                <Link href="/create" className="text-sm font-bold text-ink/70 hover:text-ink">
+                  {t("library.submit")}
+                </Link>
+              )
+            )}
+            <Select value={sort} onValueChange={(value) => update({ sort: value as LibrarySort })}>
+              <SelectTrigger
+                size="sm"
+                aria-label={t("library.sort")}
+                className="bg-white/70 ring-1 ring-white hover:bg-white"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LIBRARY_SORTS.map((key) => (
+                  <SelectItem key={key} value={key}>
+                    {sortLabels[key]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         {waiting && error !== null && (
           <p role="alert" className="mb-4 text-center text-sm font-bold text-[#aa2852]">
@@ -296,17 +388,22 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
         )}
         {results.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {(searching || expanded ? results : results.slice(0, PREVIEW_SIZE)).map(
-              (song, index) => (
-                <SongCard
-                  key={song.id}
-                  song={song}
-                  index={index}
-                  latest={!searching && !waiting && index < LATEST_COUNT}
-                  prefetch={!searching && !waiting && index === 0}
-                />
-              ),
-            )}
+            {results.slice(0, limit).map((song, index) => (
+              <SongCard
+                key={song.id}
+                song={song}
+                index={index}
+                onTag={selectTag}
+                latest={
+                  !searching &&
+                  !waiting &&
+                  (sort === "default" || sort === "published") &&
+                  index < LATEST_COUNT
+                }
+                paired={paired.has(song.id)}
+                prefetch={!searching && !waiting && index === 0}
+              />
+            ))}
           </div>
         )}
         {searching && !waiting && !results.length && (
@@ -319,26 +416,32 @@ export function SongLibrary({ staticSongs }: { staticSongs: PublishedSongSummary
               unoptimized
               className="mx-auto mb-3"
             />
-            {t("library.noMatches")}
+            {favorites && !saved.length
+              ? t("library.emptyFavorites")
+              : ensemble && !paired.size
+                ? t("ensemble.empty")
+                : t("library.noMatches")}
           </p>
         )}
-        {!searching && results.length > PREVIEW_SIZE && (
+        {(hasMore || expanded) && (
           <button
+            ref={more}
             type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
+            onClick={() =>
+              setFilters({
+                ...filters,
+                expanded: preview || (expanded && hasMore),
+                page: preview || !hasMore ? 1 : page + 1,
+              })
+            }
             className="mx-auto mt-5 block rounded-full bg-white/75 px-5 py-2 text-sm font-black text-ink/80 transition hover:bg-white"
           >
-            {expanded
-              ? t("library.collapse")
-              : waiting
-                ? t("library.expand")
-                : t("library.showAll", { count: results.length })}
+            {hasMore ? t("library.expand") : t("library.collapse")}
           </button>
         )}
       </section>
 
-      {!searching && <RecentSongs />}
+      {!searching && (preview || !hasMore) && <RecentSongs paired={paired} onTag={selectTag} />}
     </>
   );
 }

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'announcement/announcement.dart';
 import 'songs.dart';
+import 'diagnostics.dart';
 
 const site = 'https://bugu-tunes.yixiaojiu.top';
 const webOrigin = kDebugMode ? 'http://localhost:3721' : site;
@@ -86,6 +87,7 @@ class Catalog {
   final _attempt = <Feed, DateTime>{};
   final errors = <Feed>{};
   List<Song> builtIn = [], community = [];
+  List<Map<String, dynamic>> ensemblePicks = [];
   List<Map<String, dynamic>> imports = [];
   ClientRelease? release;
   List<Announcement> announcements = [];
@@ -102,6 +104,18 @@ class Catalog {
   bool get complete =>
       _cache.containsKey(Feed.builtin) && _cache.containsKey(Feed.community);
   Future<void> load() async {
+    try {
+      await _load();
+      diagnostic?.call(
+        'cache.loaded builtin=${builtIn.length} community=${community.length} local=${imports.length}',
+      );
+    } catch (error, stack) {
+      diagnostic?.call('cache.read ${diagnosticError(error, stack)}');
+      rethrow;
+    }
+  }
+
+  Future<void> _load() async {
     if (await _readFile.exists()) {
       readAnnouncements.addAll(
         (jsonDecode(await _readFile.readAsString()) as List).cast<String>(),
@@ -166,6 +180,9 @@ class Catalog {
     }
     mergeSongs(items, feed == Feed.builtin ? community : builtIn, const []);
     if (feed == Feed.builtin) {
+      ensemblePicks = data.containsKey('ensemble_picks')
+          ? (data['ensemble_picks'] as List).cast<Map<String, dynamic>>()
+          : [];
       builtIn = items;
     } else {
       community = items;
@@ -206,6 +223,7 @@ class Catalog {
   Future<bool> _fetch(Feed feed) async {
     final saved = _cache[feed];
     _attempt[feed] = DateTime.now();
+    final log = RequestLog('GET ${feed.path}');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final host = feed == Feed.version || feed == Feed.announcements
@@ -226,6 +244,7 @@ class Catalog {
       final response = await request.close().timeout(
         const Duration(seconds: 12),
       );
+      log.status = response.statusCode;
       final changed = response.statusCode == 200;
       final Map<String, dynamic> next;
       if (changed) {
@@ -256,8 +275,10 @@ class Catalog {
       await saveJson(_file(feed), next);
       _cache[feed] = next;
       errors.remove(feed);
+      log.finish();
       return changed;
-    } catch (error) {
+    } catch (error, stack) {
+      log.finish(error, stack);
       errors.add(feed);
       return false;
     } finally {

@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   late Directory dir;
+  Map? savedLogs;
   late List<String> calls;
+  late Map preview;
   late Map<String, dynamic> mockWinStatus;
 
   setUp(() async {
@@ -83,9 +85,12 @@ void main() {
               };
             case 'readSession':
               return null;
+            case 'preview':
+              preview = call.arguments as Map;
+              return null;
+            case 'previewVolumes':
             case 'writeSession':
             case 'audioReady':
-            case 'preview':
             case 'click':
             case 'silence':
             case 'awake':
@@ -95,6 +100,8 @@ void main() {
             case 'releaseTiles':
               return null;
             case 'saveFile':
+              savedLogs = call.arguments as Map;
+              return true;
             case 'saveLayout':
             case 'openUrl':
             case 'openDataDir':
@@ -154,10 +161,44 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'Windows 曲库排序、标签和 ID 搜索',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      await openDesktop(tester);
+      expect(find.text('全部标签'), findsNothing);
+      for (final order in ['最新发布', '最近更新', '速度从慢到快', '难度从低到高']) {
+        await tester.tap(find.byTooltip('排序'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(order).last);
+        await tester.pumpAndSettle();
+        expect(find.text(order), findsOneWidget);
+      }
+      expect(
+        tester.getTopLeft(find.text('小星星')).dx,
+        lessThan(tester.getTopLeft(find.text('千本樱（完整版）')).dx),
+      );
+      await tester.tap(find.text('童谣'));
+      await tester.pumpAndSettle();
+      expect(find.text('#童谣 ×'), findsOneWidget);
+      await tester.tap(find.text('清空筛选'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'PLGVCYLS');
+      await tester.pumpAndSettle();
+      expect(find.text('相关度'), findsOneWidget);
+      expect(find.text('1 首'), findsOneWidget);
+      expect(find.text('小星星'), findsOneWidget);
+    },
+  );
+
   Future<void> openSong(WidgetTester tester) async {
     await openDesktop(tester);
     await tester.tap(find.text('小星星').first);
-    for (var i = 0; i < 40 && find.byType(RoundKey).evaluate().isEmpty; i++) {
+    for (
+      var i = 0;
+      i < 40 && find.byKey(const ValueKey('practice-key-0')).evaluate().isEmpty;
+      i++
+    ) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
@@ -213,6 +254,20 @@ void main() {
       await tester.tap(find.text('打开数据目录'));
       await tester.pump();
       expect(calls, contains('openDataDir'));
+      await tester.ensureVisible(find.text('导出诊断日志'));
+      await tester.tap(find.text('导出诊断日志'));
+      for (var i = 0; i < 40 && !calls.contains('saveFile'); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(calls, contains('saveFile'));
+      expect(savedLogs!['ext'], 'txt');
+      final text = utf8.decode(savedLogs!['bytes'] as List<int>);
+      expect(text, contains('app.start version=0.3.0+6'));
+      expect(text, contains('playback phase=idle'));
+      expect(text, isNot(contains('gamePid')));
     },
   );
 
@@ -250,11 +305,87 @@ void main() {
   );
 
   testWidgets(
-    'Windows 物理按键触发试听，切换看谱后可进入专注模式',
+    'Windows 合奏选曲、空格播放、全屏返回和 Esc 停止互不干扰',
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    (tester) async {
+      final file = File('${dir.path}/builtin.json');
+      final cache = jsonDecode(file.readAsStringSync());
+      final songs = cache['data']['songs'] as List;
+      final melody = songs.firstWhere((item) => item['title'] == '小星星');
+      melody['sheet'] = '1 - 0 0';
+      cache['data']['ensemble_picks'] = [
+        {'base_id': 'other002', 'song_id': melody['id'], 'offset_beats': .5},
+      ];
+      songs.add({
+        'id': 'other002',
+        'published_at': '2026-01-01',
+        'title': '推荐搭档',
+        'instrument': 'guitar',
+        'bpm': 140,
+        'sheet': '0 1',
+      });
+      songs.add({...songs.last, 'id': 'other003', 'title': '测试搭档'});
+      file.writeAsStringSync(jsonEncode(cache));
+      await openSong(tester);
+      await tester.tap(find.text('合奏'));
+      await tester.pumpAndSettle();
+      expect(find.text('站长推荐'), findsOneWidget);
+      expect(find.text('推荐搭档'), findsOneWidget);
+      expect(find.text('140 BPM'), findsOneWidget);
+      expect(find.text('B · 提前 0.5 拍'), findsOneWidget);
+      await tester.tap(find.text('更换搭配'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '搭档');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('测试搭档'));
+      await tester.pumpAndSettle();
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(calls, ['preview']);
+      expect(preview['tracks'], hasLength(2));
+      expect(find.text('暂停'), findsOneWidget);
+      await tester.tap(find.byTooltip('全屏看谱'));
+      await tester.pumpAndSettle();
+      expect(find.text('← 返回曲谱'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('暂停'), findsOneWidget);
+      expect(find.byTooltip('全屏看谱'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(calls.last, 'silence');
+      expect(find.text('播放'), findsOneWidget);
+      expect(find.text('测试搭档'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Windows 空格试听、Esc 停止、物理按键发声，切换看谱后可进入专注模式',
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
     (tester) async {
       await openSong(tester);
-      expect(find.byType(RoundKey), findsNWidgets(7));
+      for (var i = 0; i < 7; i++) {
+        expect(find.byKey(ValueKey('practice-key-$i')), findsOneWidget);
+      }
+      expect(calls, isNot(contains('openPractice')));
+      calls.clear();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(calls, contains('preview'));
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        controls.name,
+        controls.codec.encodeMethodCall(const MethodCall('position', 0)),
+        null,
+      );
+      await tester.pump();
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(calls, contains('silence'));
+      expect(find.text('看谱'), findsOneWidget);
       calls.clear();
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
@@ -265,7 +396,12 @@ void main() {
 
       await tester.tap(find.text('看谱'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('专注看谱'), findsOneWidget);
+      await tester.tap(find.text('专注看谱'));
+      await tester.pumpAndSettle();
+      expect(find.text('退出'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('专注看谱'), findsOneWidget);
     },
   );
 
@@ -275,28 +411,44 @@ void main() {
     (tester) async {
       await openSong(tester);
 
+      final mistakes = find
+          .ancestor(of: find.text('按错'), matching: find.byType(Row))
+          .first;
       await tester.tap(find.text('跟弹'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('进度 0 /'), findsOneWidget);
-      expect(find.textContaining('按错 0'), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('0 /'), findsOneWidget);
+      expect(
+        find.descendant(of: mistakes, matching: find.text('0')),
+        findsOneWidget,
+      );
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyS);
       await tester.pump();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyS);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('按错 1'), findsOneWidget);
-      expect(find.textContaining('进度 0 /'), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(
+        find.descendant(of: mistakes, matching: find.text('1')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('0 /'), findsOneWidget);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
       await tester.pump();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('进度 1 /'), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('1 /'), findsOneWidget);
 
       await tester.tap(find.text('重来'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('进度 0 /'), findsOneWidget);
-      expect(find.textContaining('按错 0'), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('0 /'), findsOneWidget);
+      expect(
+        find.descendant(of: mistakes, matching: find.text('0')),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('节奏'));
       await tester.pumpAndSettle();
@@ -424,10 +576,8 @@ void main() {
       expect(find.text('复制 JSON'), findsOneWidget);
       expect(find.text('下载 JSON'), findsOneWidget);
 
-      // 关闭导出菜单并检查「更多」菜单
+      expect(find.text('分享'), findsOneWidget);
       await tester.tapAt(const Offset(10, 10));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('更多'));
       await tester.pumpAndSettle();
       expect(find.text('转成音乐地砖'), findsOneWidget);
       expect(find.text('转成地砖草稿'), findsNothing);

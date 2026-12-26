@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateSongId, parseSongJson } from "./song-validation";
+import { generateSongId, MAX_ENSEMBLE_LINKS, parseSongJson } from "./song-validation";
 
 const SAMPLE_SONG = {
   title: "小星星",
@@ -16,6 +16,31 @@ function withFields(fields: Record<string, unknown>) {
 }
 
 describe("parseSongJson", () => {
+  it("合奏支持提前半拍、延后和显式清空，不接收重复 ID、任意字段或地砖关联", () => {
+    const links = [
+      { song_id: "abc12345", offset_beats: -0.5 },
+      { song_id: "def67890", offset_beats: 4 },
+    ];
+    expect(parseSongJson(withFields({ ensemble: links })).ensemble).toEqual(links);
+    expect(parseSongJson(withFields({ ensemble: [] })).ensemble).toEqual([]);
+    for (const ensemble of [
+      {},
+      [null],
+      [links[0], links[0]],
+      [{ song_id: "A" }],
+      [{ ...links[1], title: "extra" }],
+      ...[1.3, "1", null, 65].map((offset_beats) => [{ ...links[0], offset_beats }]),
+      Array.from({ length: MAX_ENSEMBLE_LINKS + 1 }, (_, i) => ({
+        song_id: String(i).padStart(8, "0"),
+      })),
+    ]) {
+      expect(() => parseSongJson(withFields({ ensemble }))).toThrow();
+    }
+    expect(() =>
+      parseSongJson(withFields({ instrument: "music_tiles", ensemble: links })),
+    ).toThrow();
+  });
+
   it("不是 JSON 时提示只粘贴 JSON", () => {
     expect(() => parseSongJson("```json\n{}\n```")).toThrow("不是合法的 JSON");
   });

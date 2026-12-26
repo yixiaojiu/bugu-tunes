@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecorderTest {
+    @Test fun ensemblePartsShareTheFrameButKeepSeparateCursorsAndGains() {
+        val a = PreviewTrack("recorder", listOf(listOf(0, 0, 500), listOf(0, 750, 3000)), 80)
+        val b = PreviewTrack("guitar", listOf(listOf(0, 250, 2000)), 50)
+        val flute = ShortArray(38400) { 10000 }
+        val guitar = ShortArray(67200) { 6000 }
+        fun mix(ms: Int) = a.sample(ms * 24, flute) + b.sample(ms * 24, guitar)
+        assertEquals(8000.0, mix(249), 0.01)
+        assertEquals(11000.0, mix(250), 0.01)
+        assertEquals(3000.0, mix(500), 0.01)
+        assertEquals(11000.0, mix(750), 0.01)
+        b.target = 0.0
+        for (frame in 18001..20500) b.sample(frame, guitar)
+        assertEquals(8000.0, mix(900), 0.1)
+        assertEquals(8000.0, mix(2700), 0.01)
+        assertEquals(0.0, mix(3000), 0.01)
+    }
+
     @Test fun guitarTapsOnceAndDoesNotRestrikeHeldChordAcrossBar() {
         val beats = listOf(Beat(0, 0.0, 3.0), Beat(6, 3.0, 4.0))
         val score = scoreAt(beats, 4, 120, 2, guitar = true)
@@ -16,7 +33,8 @@ class RecorderTest {
 
     private val official = "com.miHoYo.Planet"
     private val bilibili = "com.miHoYo.Planet.bilibili"
-    private val games = setOf(official, bilibili)
+    private val global = "com.HoYoverse.Planet"
+    private val games = setOf(official, bilibili, global)
     private val simulator = "top.yixiaojiu.recorder_sim"
 
     @Test fun previousAndNextWrapInTheSelectedOrderEvenAsRecentChanges() {
@@ -54,7 +72,7 @@ class RecorderTest {
         assertEquals(150, tempoAt(180, 100.0 / 120))
     }
 
-    @Test fun bothGamePackagesCanStartAndContinueWhenTheKeyIsClear() {
+    @Test fun supportedGamePackagesCanStartAndContinueWhenTheKeyIsClear() {
         for (game in games) {
             assertEquals(8, playableWindow(games, game, 8, 8, null))
             assertEquals(8, playableWindow(games, game, 8, 8, 8))
@@ -70,10 +88,12 @@ class RecorderTest {
 
     @Test fun wrongPackageUnknownWindowAndCoveredKeyDoNotAllowInput() {
         for (playingId in listOf(null, 8)) {
-            assertNull(playableWindow(games, "$official.other", 8, 8, playingId))
+            for (game in games) {
+                assertNull(playableWindow(games, "$game.other", 8, 8, playingId))
+                assertNull(playableWindow(games, game, 8, null, playingId))
+                assertNull(playableWindow(games, game, 8, 9, playingId))
+            }
             assertNull(playableWindow(games, null, 8, 8, playingId))
-            assertNull(playableWindow(games, official, 8, null, playingId))
-            assertNull(playableWindow(games, bilibili, 8, 9, playingId))
         }
     }
 
@@ -81,6 +101,7 @@ class RecorderTest {
         assertEquals(8, playableWindow(games, official, 8, 8, null))
         assertNull(playableWindow(games, official, 9, 9, 8))
         assertNull(playableWindow(games, bilibili, 9, 9, 8))
+        assertNull(playableWindow(games, global, 9, 9, 8))
         assertEquals(9, playableWindow(games, bilibili, 9, 9, null))
     }
 

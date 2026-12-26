@@ -1,16 +1,44 @@
 import type {
+  AuthResponse,
   CommunitySong,
   CreatorSongsResponse,
-  AuthResponse,
   PublicSongsResponse,
   SubmitSongResponse,
 } from "@bugu-tunes/shared";
 import { describe, expect, it, vi } from "vitest";
+import * as builtin from "./builtin-songs";
 import type { EdgeCache } from "./cache";
 import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
 import { createTestD1Database } from "./test-helpers/sqlite-d1";
 
 describe("公开曲库接口与边缘缓存", () => {
+  it("站长推荐仅随 v3 内置曲库下发，只改搭配也会更新 ETag", async () => {
+    const { app, env } = setup({}, undefined, null);
+    const picks = vi.spyOn(builtin, "ensemblePicks", "get");
+    try {
+      picks.mockReturnValue([]);
+      const before = await app.request("/api/v3/builtin-songs", {}, env);
+      const recommendation = [{ base_id: "base0001", song_id: "part0002", offset_beats: 0.5 }];
+      picks.mockReturnValue(recommendation);
+      const after = await app.request(
+        "/api/v3/builtin-songs",
+        {
+          headers: { "If-None-Match": before.headers.get("ETag")! },
+        },
+        env,
+      );
+      expect(after.status).toBe(200);
+      expect(after.headers.get("ETag")).not.toBe(before.headers.get("ETag"));
+      expect(await after.json()).toHaveProperty("ensemble_picks", recommendation);
+      for (const path of ["/api/v2/builtin-songs", "/api/v3/songs"]) {
+        const result = await app.request(path, {}, env);
+        expect(await result.json()).not.toHaveProperty("ensemble_picks");
+      }
+    } finally {
+      picks.mockRestore();
+    }
+  });
+
   it("公开曲库命中边缘缓存时不查询 D1，审核通过与下架后主动失效缓存", async () => {
     const store = new Map<string, Response>();
     const memoryCache: EdgeCache = {

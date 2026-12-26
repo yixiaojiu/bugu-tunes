@@ -46,6 +46,10 @@ class CommunityApi {
   ]) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     final session = _session;
+    final endpoint = path.startsWith('my/songs')
+        ? 'my/songs'
+        : path.split('?').first;
+    final log = RequestLog('$method $endpoint');
     try {
       final req = await client.openUrl(
         method,
@@ -70,6 +74,7 @@ class CommunityApi {
         req.add(utf8.encode(jsonEncode(body)));
       }
       final response = await req.close().timeout(const Duration(seconds: 16));
+      log.status = response.statusCode;
       final result = jsonDecode(
         await response
             .transform(utf8.decoder)
@@ -112,7 +117,11 @@ class CommunityApi {
       }
       if (path == 'auth/logout') await clear();
       if (path.startsWith('my/songs') && method != 'GET') invalidate();
+      log.finish();
       return result;
+    } catch (error, stack) {
+      log.finish(error, stack);
+      rethrow;
     } finally {
       client.close(force: true);
     }
@@ -148,7 +157,11 @@ extension _Community on _RecorderPageState {
         );
   Future<bool> login() async {
     if (api.username != null) return true;
-    return await page<bool>(_AuthPage(this)) == true;
+    return await showDialog<bool>(
+          context: context,
+          builder: (_) => _AuthDialog(this),
+        ) ==
+        true;
   }
 
   Future<String?> verification() async {
@@ -160,7 +173,10 @@ extension _Community on _RecorderPageState {
           'url': uri,
           'title': t('人机验证', 'Verification', '認証'),
         });
-      } on PlatformException {
+      } on PlatformException catch (error, stack) {
+        diagnostic?.call(
+          'verification.failed ${diagnosticError(error, stack)}',
+        );
         notice(
           t(
             '人机验证无法加载，请确认系统已安装 Microsoft Edge WebView2 运行时',

@@ -1,3 +1,4 @@
+import type { SongPayload } from "@bugu-tunes/shared";
 import {
   normalizeSheetToDigits,
   type KeyLabel,
@@ -68,8 +69,8 @@ export function formatSheetForKeyLabel(sheet: string, keyLabel: KeyLabel): strin
   });
 }
 
-/** 构造可直接用于本站「导入谱面」或外部解析的标准曲谱 JSON（剥离内部数据库字段）。 */
-export function buildSongExportJson(song: Song): string {
+/** 单谱文件只携带作品本身。站内 ID 和合奏关联由曲库接口提供。 */
+export function buildSongExportJson(song: Song | SongPayload): string {
   const payload: Record<string, unknown> = {
     title: song.title,
     bpm: song.bpm,
