@@ -143,3 +143,42 @@ export async function notifySubmission(
   };
   await sendCard(credentials, card, submission.id, fetchImpl);
 }
+
+export function notifyManualReviews(
+  credentials: Credentials,
+  items: { id: string; song_id: string; title: string; reason: string }[],
+  siteUrl: string,
+  fetchImpl: typeof fetch,
+) {
+  return sendCard(
+    credentials,
+    {
+      schema: "2.0",
+      header: {
+        template: "orange",
+        title: { tag: "plain_text", content: `布谷小调 · ${items.length} 条投稿需复核` },
+      },
+      body: {
+        elements: [
+          {
+            tag: "div",
+            text: {
+              tag: "plain_text",
+              content: items
+                .map((item) => `《${item.title}》 · ${item.song_id}\n${item.reason}`)
+                .join("\n\n"),
+            },
+          },
+          {
+            tag: "button",
+            type: "primary",
+            text: { tag: "plain_text", content: "前往审核" },
+            behaviors: [{ type: "open_url", default_url: new URL("/admin", siteUrl).href }],
+          },
+        ],
+      },
+    },
+    `review-${items[0].id}`,
+    fetchImpl,
+  );
+}

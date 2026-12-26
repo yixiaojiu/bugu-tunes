@@ -1,0 +1,234 @@
+import type { AuthResponse, SubmitSongResponse } from "@bugu-tunes/shared";
+import { describe, expect, it, vi } from "vitest";
+import type { ReviewScore } from "./ai-review";
+import { buildSongsListCacheKey } from "./cache";
+import { CommunityRepository } from "./repository";
+import { runReview } from "./review-worker";
+import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
+
+function reply(rows: unknown[], finish_reason = "stop") {
+  return Response.json({
+    choices: [{ finish_reason, message: { content: JSON.stringify(rows) } }],
+  });
+}
+
+async function fixture() {
+  const model = vi.fn<(scores: ReviewScore[]) => Promise<Response>>();
+  const cards = vi.fn(async (_content: string) => Response.json({ code: 0 }));
+  const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+    if (url === "https://accounts.feishu.cn/oauth/v3/token") {
+      return Response.json({ code: 0, access_token: "test", expires_in: 7200 });
+    }
+    if (url === "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id") {
+      return cards(JSON.parse(String(init?.body)).content);
+    }
+    expect(url).toBe("https://gateway.example.test/v1/chat/completions");
+    expect(init?.redirect).toBe("manual");
+    expect(init?.headers).toMatchObject({ Authorization: "Bearer mock-key" });
+    const request = JSON.parse(String(init?.body));
+    expect(request.model).toBe("mock-review-model");
+    return model(JSON.parse(request.messages[1].content));
+  });
+  const cache = createMemoryCache();
+  const { app, env } = setup(
+    {
+      AI_REVIEW_ENABLED: "true",
+      FEISHU_APP_ID: "ai-test",
+      FEISHU_APP_SECRET: "secret",
+      FEISHU_CHAT_ID: "test",
+    },
+    fetchImpl,
+    cache,
+  );
+  const worker = {
+    DB: env.DB,
+    AI_REVIEW_BASE_URL: "https://gateway.example.test/v1",
+    AI_REVIEW_MODEL: "mock-review-model",
+    AI_REVIEW_API_KEY: "mock-key",
+    FEISHU_APP_ID: "ai-test",
+    FEISHU_APP_SECRET: "secret",
+    FEISHU_CHAT_ID: "test",
+  };
+  const repo = new CommunityRepository(env.DB);
+  const { cookie } = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ username: "审核测试", password: "password123" }),
+  });
+  async function submit(i: number, id?: string, repeat = i) {
+    const result = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      id ? `/api/v3/my/songs/${id}` : "/api/v3/my/songs",
+      {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify({
+          song: {
+            ...SAMPLE_SONG,
+            title: `样例${i}`,
+            sheet: SAMPLE_SONG.sheet + " 1".repeat(repeat),
+          },
+        }),
+      },
+      cookie,
+    );
+    expect(result.status).toBe(id ? 200 : 201);
+    return result.data.submission;
+  }
+  return {
+    model,
+    cards,
+    fetchImpl,
+    cache,
+    repo,
+    submit,
+    run: () => runReview(worker, fetchImpl, cache),
+  };
+}
+
+describe("定时批量审核", () => {
+  it("无稿不调用，三份投稿按版本匹配逆序结果，统一通知人工并使公开缓存失效", async () => {
+    const { run, model, cards, fetchImpl, repo, cache, submit } = await fixture();
+    await run();
+    const [a, b, c] = await Promise.all([submit(1), submit(2), submit(3)]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const url = buildSongsListCacheKey("https://bugu-tunes.yixiaojiu.top", "v3");
+    await cache.put(url, new Response("旧曲库"));
+    model.mockResolvedValueOnce(
+      reply([
+        { id: c.id, decision: "manual", reason: "需要了解练习用途" },
+        { id: b.id, decision: "reject", reason: "请补充后半段的旋律变化" },
+        { id: a.id, decision: "approve" },
+      ]),
+    );
+    await Promise.all([run(), run()]);
+    await run();
+    expect(model).toHaveBeenCalledTimes(1);
+    const input = model.mock.calls[0][0];
+    expect(input).toHaveLength(3);
+    expect(input.find((s) => s.id === a.id)).toEqual({
+      id: a.id,
+      instrument: "recorder",
+      bpm: 110,
+      sheet: a.payload.sheet,
+      linked: 0,
+    });
+    expect(await cache.match(url)).toBeUndefined();
+    expect(await repo.findPublishedSong(a.song_id)).toMatchObject({ title: "样例1" });
+    expect(await repo.findPublishedSong(b.song_id)).toBeNull();
+    expect(await repo.listSubmissionsForAdmin("rejected")).toMatchObject([
+      { id: b.id, review_note: "AI 审核 · 请补充后半段的旋律变化" },
+    ]);
+    expect(cards).toHaveBeenCalledTimes(1);
+    expect(cards.mock.calls[0][0]).toContain("需要了解练习用途");
+    expect(cards.mock.calls[0][0]).not.toContain("样例1");
+    const changed = await submit(4, c.song_id);
+    expect(changed.review_note).toBeNull();
+    model.mockResolvedValueOnce(reply([{ id: changed.id, decision: "approve" }]));
+    await run();
+    expect(await repo.findPublishedSong(c.song_id)).toMatchObject({ title: "样例4" });
+  });
+
+  it("模型返回前已被修改、撤回、人工处理的旧版本全部失效", async () => {
+    const { run, model, cards, repo, submit } = await fixture();
+    const a = await submit(1);
+    const b = await submit(2);
+    const c = await submit(3);
+    model.mockImplementationOnce(async () => {
+      await submit(4, a.song_id);
+      await repo.takedownByOwner({
+        songId: b.song_id,
+        ownerUserId: b.owner_user_id,
+        now: new Date().toISOString(),
+      });
+      await repo.reviewSubmission({
+        submissionId: c.id,
+        decision: "reject",
+        reviewNote: "人工",
+        now: new Date().toISOString(),
+      });
+      return reply([
+        { id: a.id, decision: "approve" },
+        { id: b.id, decision: "manual", reason: "不确定" },
+        { id: c.id, decision: "approve" },
+      ]);
+    });
+    await run();
+    expect(cards).not.toHaveBeenCalled();
+    expect(await repo.listSubmissionsForAdmin("approved")).toHaveLength(0);
+    expect(await repo.listSubmissionsForAdmin("pending")).toMatchObject([
+      { payload: { title: "样例4" } },
+    ]);
+    expect(await repo.listSubmissionsForAdmin("rejected", c.song_id)).toMatchObject([
+      { review_note: "人工" },
+    ]);
+  });
+
+  it("重复、遗漏、空理由及非法结果均不放行，不影响有效项", async () => {
+    const { run, model, cards, repo, submit } = await fixture();
+    const [a, b, c, d, e] = await Promise.all([1, 2, 3, 4, 5].map((i) => submit(i)));
+    model.mockResolvedValueOnce(
+      reply([
+        { id: a.id, decision: "approve" },
+        { id: a.id, decision: "approve" },
+        { id: b.id, decision: "reject", reason: " " },
+        { id: c.id, decision: "unknown" },
+        { id: "other", decision: "approve" },
+        { id: e.id, decision: "approve" },
+      ]),
+    );
+    await run();
+    expect(await repo.listSubmissionsForAdmin("pending")).toHaveLength(4);
+    expect(await repo.listSubmissionsForAdmin("approved")).toMatchObject([{ id: e.id }]);
+    expect(cards).toHaveBeenCalledTimes(1);
+    expect(cards.mock.calls[0][0]).toContain(d.song_id);
+  });
+
+  it("暂时故障只重试一次，飞书失败下轮只补发通知", async () => {
+    const { run, model, cards, repo, submit } = await fixture();
+    const a = await submit(1);
+    model.mockResolvedValue(new Response(null, { status: 503 }));
+    cards.mockResolvedValueOnce(Response.json({ code: 1 }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await expect(run()).rejects.toThrow("飞书复核通知未送达");
+      vi.advanceTimersByTime(15 * 60_000);
+      await run();
+      vi.advanceTimersByTime(15 * 60_000);
+      await run();
+      expect(model).toHaveBeenCalledTimes(2);
+      expect(cards).toHaveBeenCalledTimes(2);
+      expect(cards.mock.calls[0][0]).toContain("HTTP 503");
+      expect(await repo.listSubmissionsForAdmin("pending")).toMatchObject([
+        { id: a.id, review_note: "已转人工复核" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+      log.mockRestore();
+    }
+  });
+
+  it("长谱不截断，按总长度拆批，截断响应整批转人工", async () => {
+    const { run, model, cards, repo, submit } = await fixture();
+    const a = await submit(1, undefined, 5100);
+    const b = await submit(2, undefined, 5200);
+    model.mockImplementation(async (scores) =>
+      reply(
+        scores.map(({ id }) => ({ id, decision: "approve" })),
+        "length",
+      ),
+    );
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await run();
+      expect(model).toHaveBeenCalledTimes(2);
+      expect(model.mock.calls.flatMap(([scores]) => scores.map((s) => s.sheet)).sort()).toEqual(
+        [a.payload.sheet, b.payload.sheet].sort(),
+      );
+      expect(cards).toHaveBeenCalledTimes(1);
+      expect(await repo.listSubmissionsForAdmin("pending")).toHaveLength(2);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});

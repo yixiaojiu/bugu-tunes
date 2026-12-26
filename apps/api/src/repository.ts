@@ -592,7 +592,8 @@ export class CommunityRepository {
            notes = excluded.notes, tags_json = excluded.tags_json, blueprint_codes_json = excluded.blueprint_codes_json,
            ensemble_json = CASE WHEN ? THEN song_submissions.ensemble_json ELSE excluded.ensemble_json END,
            difficulty = excluded.difficulty,
-           bpm = excluded.bpm, sheet = excluded.sheet, created_at = excluded.created_at
+           bpm = excluded.bpm, sheet = excluded.sheet, created_at = excluded.created_at,
+           ai_reviewed_at = NULL, review_note = NULL
          WHERE song_submissions.owner_user_id = excluded.owner_user_id
          RETURNING *`,
       )
@@ -740,6 +741,46 @@ export class CommunityRepository {
   }
 
   // --- 管理员审核 ---
+
+  async claimAiReviews(now: string) {
+    // 一条 SQL 领取，重叠的定时任务不会拿到同一版谱。只返回模型需要的字段。
+    const rows = await this.db
+      .prepare(
+        `UPDATE song_submissions SET ai_reviewed_at = ?
+       WHERE id IN (
+         SELECT id FROM song_submissions WHERE status = 'pending' AND ai_reviewed_at IS NULL
+         ORDER BY created_at, rowid LIMIT 10
+       )
+       RETURNING id, instrument, bpm, sheet, ensemble_json IS NOT NULL AS linked`,
+      )
+      .bind(now)
+      .all<{ id: string; instrument: InstrumentId; bpm: number; sheet: string; linked: number }>();
+    return rows.results;
+  }
+
+  async pendingReviewAlerts(ids: string[], expiredBefore: string) {
+    // 只通知仍待审的版本。上次执行中断或飞书未送达的稿件，下一轮直接转人工。
+    const rows = await this.db
+      .prepare(
+        `SELECT id, song_id, title FROM song_submissions
+       WHERE status = 'pending' AND ai_reviewed_at IS NOT NULL AND review_note IS NULL
+         AND (id IN (SELECT value FROM json_each(?)) OR ai_reviewed_at <= ?)
+       ORDER BY ai_reviewed_at, created_at LIMIT 10`,
+      )
+      .bind(JSON.stringify(ids), expiredBefore)
+      .all<{ id: string; song_id: string; title: string }>();
+    return rows.results;
+  }
+
+  async markReviewAlertsSent(ids: string[]) {
+    await this.db
+      .prepare(
+        `UPDATE song_submissions SET review_note = '已转人工复核'
+       WHERE status = 'pending' AND id IN (SELECT value FROM json_each(?))`,
+      )
+      .bind(JSON.stringify(ids))
+      .run();
+  }
 
   async listSubmissionsForAdmin(
     status: SubmissionStatus | "all",
