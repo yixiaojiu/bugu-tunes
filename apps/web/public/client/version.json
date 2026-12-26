@@ -14,6 +14,11 @@
       {
         "name": "GitHub",
         "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.4.0/bugu-tunes-0.4.0-android-arm64.apk"
+      },
+      {
+        "name": "百度网盘",
+        "url": "https://pan.baidu.com/s/1W4HL0aEY_Hy57-V2qsEEqQ?pwd=gbi6",
+        "password": "gbi6"
       }
     ]
   },
@@ -32,6 +37,11 @@
       {
         "name": "GitHub",
         "url": "https://github.com/yixiaojiu/bugu-tunes/releases/download/client-v0.4.0/bugu-tunes-0.4.0-windows-x64.zip"
+      },
+      {
+        "name": "百度网盘",
+        "url": "https://pan.baidu.com/s/1PIzrspJ5bpnIcRYX06vGzw?pwd=2brf",
+        "password": "2brf"
       }
     ]
   }
