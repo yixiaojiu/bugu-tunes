@@ -1,7 +1,74 @@
 import type { AuthResponse, SubmitSongResponse } from "@bugu-tunes/shared";
 import { describe, expect, it, vi } from "vitest";
+import { builtInSongs } from "./builtin-songs";
 import { CommunityRepository } from "./repository";
-import { jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
+import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
+
+describe("曲谱反馈", () => {
+  it("仅登录用户可反馈，飞书失败可重试，成功后限频，内置谱不含下架入口", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ code: 0, access_token: "mock", expires_in: 7200 }))
+      .mockResolvedValueOnce(Response.json({ code: 1 }))
+      .mockImplementation(async () => Response.json({ code: 0 }));
+    const { app, env } = setup({}, fetchImpl, createMemoryCache());
+    const register = async (username: string) =>
+      jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ username, password: "password123" }),
+      });
+    const user = await register("反馈测试");
+    const { data } = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      "/api/v3/my/songs",
+      {
+        method: "POST",
+        body: JSON.stringify({ song: SAMPLE_SONG }),
+      },
+      user.cookie,
+    );
+    const repo = new CommunityRepository(env.DB);
+    const report = (song_id: string, cookie: string, reason = "short", description = "第2小节") =>
+      jsonRequest(
+        app,
+        env,
+        "/api/v1/song-reports",
+        { method: "POST", body: JSON.stringify({ song_id, reason, description }) },
+        cookie,
+      );
+    const id = data.submission.song_id;
+    expect((await report(id, "")).status).toBe(401);
+    expect((await report(id, user.cookie)).status).toBe(503);
+    Object.assign(env, {
+      FEISHU_APP_ID: "cli_report",
+      FEISHU_APP_SECRET: "mock",
+      FEISHU_CHAT_ID: "chat",
+    });
+    expect((await report(id, user.cookie)).status).toBe(404);
+    await repo.reviewSubmission({
+      submissionId: data.submission.id,
+      decision: "approve",
+      reviewNote: null,
+      now: new Date().toISOString(),
+    });
+    expect((await report(id, user.cookie, "bad")).status).toBe(400);
+    expect((await report(id, user.cookie, "short", "a".repeat(201))).status).toBe(400);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect((await report(id, user.cookie)).status).toBe(503);
+    expect((await report(id, user.cookie)).status).toBe(200);
+    const card = () => JSON.parse(String(fetchImpl.mock.calls.at(-1)?.[1]?.body)).content;
+    expect(card()).toContain(`/admin?song_id=${id}`);
+    expect(card()).toContain("第2小节");
+    expect((await report(id, user.cookie)).status).toBe(429);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    const other = await register("另一位玩家");
+    expect((await report(builtInSongs[0].id, other.cookie)).status).toBe(200);
+    expect(card()).not.toContain("/admin");
+    expect(card()).toContain("/song?id=");
+    expect(await repo.findPublishedSong(id)).not.toBeNull();
+  });
+});
 
 describe("飞书审核通知", () => {
   it("仅新入队时发飞书卡片，改稿不重复通知，驳回重投和过审后修订会再次通知", async () => {
@@ -41,6 +108,7 @@ describe("飞书审核通知", () => {
       cookie,
     );
     expect(created.status).toBe(201);
+    expect((await jsonRequest(app, env, path, { method: "POST", body }, cookie)).status).toBe(409);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     const [tokenRequest, messageRequest] = fetchImpl.mock.calls;
     expect(tokenRequest[0]).toBe("https://accounts.feishu.cn/oauth/v3/token");
@@ -110,7 +178,16 @@ describe("飞书审核通知", () => {
         Response.json({ code: 0, access_token: "renewed", expires_in: 7200 }),
       );
       const origin = "https://bugu-tunes.yixiaojiu.top";
-      await jsonRequest(app, env, origin + path, { method: "POST", body }, cookie);
+      await jsonRequest(
+        app,
+        env,
+        origin + path,
+        {
+          method: "POST",
+          body: JSON.stringify({ song: { ...SAMPLE_SONG, sheet: SAMPLE_SONG.sheet.repeat(2) } }),
+        },
+        cookie,
+      );
       expect(fetchImpl).toHaveBeenCalledTimes(6);
       expect(fetchImpl.mock.calls[4][0]).toBe(tokenRequest[0]);
       const refreshed = fetchImpl.mock.calls[5][1];
@@ -136,18 +213,20 @@ describe("飞书审核通知", () => {
       body: JSON.stringify({ username: "失败测试", password: "password123" }),
     });
     const waitUntil = vi.fn<(task: Promise<unknown>) => void>();
-    const submit = () =>
+    const submit = (extraNotes: number) =>
       app.request(
         "/api/v1/my/songs",
         {
           method: "POST",
           headers: { Cookie: cookie },
-          body: JSON.stringify({ song: SAMPLE_SONG }),
+          body: JSON.stringify({
+            song: { ...SAMPLE_SONG, sheet: SAMPLE_SONG.sheet + " 1".repeat(extraNotes) },
+          }),
         },
         env,
         { waitUntil, passThroughOnException: vi.fn(), props: {} },
       );
-    expect((await submit()).status).toBe(201);
+    expect((await submit(0)).status).toBe(201);
     expect(waitUntil).not.toHaveBeenCalled();
     expect(fetchImpl).not.toHaveBeenCalled();
     env.FEISHU_APP_ID = "cli_failure";
@@ -156,7 +235,7 @@ describe("飞书审核通知", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       for (let i = 0; i < 3; i++) {
-        expect((await submit()).status).toBe(201);
+        expect((await submit(i + 1)).status).toBe(201);
         await waitUntil.mock.calls[i][0];
       }
       expect(waitUntil).toHaveBeenCalledTimes(3);

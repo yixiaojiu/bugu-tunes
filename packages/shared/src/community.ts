@@ -1,6 +1,6 @@
 import { type LocalizedText, ValidationError } from "./language";
 import { tileBpmLimit } from "./music-tiles";
-import { parseSheet, type Song } from "./notation";
+import { type ParsedSheet, parseSheet, type Song } from "./notation";
 import { validateSongRecord } from "./song-validation";
 
 export type UserRole = "user" | "admin";
@@ -17,6 +17,20 @@ export type SubmissionAction = "create" | "update";
 export type SubmissionStatus = "pending" | "approved" | "rejected";
 
 export type SongPayload = Omit<Song, "id">;
+
+export const REPORT_REASONS = ["melody", "rhythm", "short", "invalid", "other"] as const;
+export type SongReportReason = (typeof REPORT_REASONS)[number];
+
+export interface SongReportRequest {
+  song_id: string;
+  reason: SongReportReason;
+  description?: string;
+}
+
+export interface RequestChanges {
+  updated_at: string;
+  review_note: string;
+}
 
 /** 已审核发布到公共曲库的玩家谱面。 */
 export interface CommunitySong extends Song {
@@ -53,6 +67,62 @@ export interface CreatorSongItem {
 export interface AdminSubmissionItem extends SubmissionRecord {
   owner_username: string;
   current_song: CommunitySong | null;
+}
+
+/** 只用于公开投稿。双音地砖共用一个起音和一段时值。 */
+export function submissionQualityErrors(
+  sheet: ParsedSheet,
+  instrument: Song["instrument"],
+): LocalizedText[] {
+  const errors: LocalizedText[] = [];
+  const { notes, bars } = sheet;
+  let onsets = 0;
+  let beats = 0;
+  let restBeats = 0;
+  for (const bar of bars) {
+    for (const beat of bar) {
+      let rests = 0;
+      for (const step of beat) {
+        if (step.noteIndex === null) rests++;
+        else if (step.symbol !== "-") onsets++;
+      }
+      beats++;
+      restBeats += rests / beat.length;
+    }
+  }
+  const tiles = instrument === "music_tiles";
+  const missing = (tiles ? 6 : 10) - onsets;
+  if (missing > 0) {
+    errors.push(
+      tiles
+        ? {
+            "zh-CN": `投稿还需再加 ${missing} 处发声位置，双音算一处。`,
+            en: `Add ${missing} more ${missing === 1 ? "position" : "positions"} to submit. Paired tiles count as one.`,
+            ja: `あと${missing}か所に音を追加してください。同時に鳴るタイルは1か所と数えます。`,
+          }
+        : {
+            "zh-CN": `投稿还需再写 ${missing} 个音。`,
+            en: `Add ${missing} more ${missing === 1 ? "note" : "notes"} to reach the minimum length.`,
+            ja: `あと${missing}音追加すると必要な長さになります。`,
+          },
+    );
+  }
+  if (notes.every((n) => n.degree === notes[0].degree && n.octave === notes[0].octave)) {
+    errors.push({
+      "zh-CN": "整首只有一个音高，请加入其他音高。",
+      en: "The score uses only one pitch. Add another pitch.",
+      ja: "音の高さが1種類だけです。別の高さの音を加えてください。",
+    });
+  }
+  // 分拍累加可能有浮点误差，避免正好 90% 时各端结果不一致。
+  if (restBeats + 1e-9 >= beats * 0.9) {
+    errors.push({
+      "zh-CN": "休止占了全曲的 90% 或更多，请删减空拍或补充旋律。",
+      en: "Rests take up at least 90% of the score. Remove empty beats or add notes.",
+      ja: "休符が全体の90%以上です。休符を減らすか、音を追加してください。",
+    });
+  }
+  return errors;
 }
 
 export interface RegisterRequest {
@@ -274,8 +344,9 @@ export function validateSubmissionSong(record: Record<string, unknown>): SongPay
       ja: `楽譜と設計図コードは合計${SUBMISSION_LIMITS.sheetMaxLength}文字以内で入力してください。`,
     });
   }
+  const parsed = parseSheet(song.sheet, song.instrument);
   if (song.instrument === "music_tiles") {
-    const limit = tileBpmLimit(parseSheet(song.sheet, song.instrument));
+    const limit = tileBpmLimit(parsed);
     const error = tileBpmError(song.bpm, limit);
     if (error) throw new ValidationError(error);
   } else if (song.bpm < SUBMISSION_LIMITS.bpmMin || song.bpm > SUBMISSION_LIMITS.bpmMax) {
@@ -332,6 +403,14 @@ export function validateSubmissionSong(record: Record<string, unknown>): SongPay
     }
   }
 
+  const errors = submissionQualityErrors(parsed, song.instrument);
+  if (errors.length) {
+    throw new ValidationError({
+      "zh-CN": errors.map((e) => e["zh-CN"]).join("\n"),
+      en: errors.map((e) => e.en).join("\n"),
+      ja: errors.map((e) => e.ja).join("\n"),
+    });
+  }
   return song;
 }
 

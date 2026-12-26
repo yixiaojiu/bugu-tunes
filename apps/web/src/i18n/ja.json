@@ -180,7 +180,8 @@
     "confirmDelete": "この投稿を削除しますか？",
     "deleteWarning": "この投稿とすべての修正履歴・審査記録が削除されます。元に戻せません。",
     "title": "投稿履歴（{{user}}）",
-    "x": "X"
+    "x": "X",
+    "needsChanges": "公開停止・要修正"
   },
   "library": {
     "sources": "全提供元",
@@ -418,6 +419,18 @@
     "stopPreview": "■ 試聴を停止",
     "wrong": "{{played}} ではなく {{target}} を押します"
   },
+  "report": {
+    "title": "楽譜の問題を報告",
+    "login": "楽譜の問題を報告するにはログインしてください。",
+    "melody": "原曲とメロディが違う",
+    "rhythm": "リズムや音の間違い",
+    "short": "短すぎる・未完成",
+    "invalid": "文字化け・意味不明な楽譜",
+    "other": "その他",
+    "details": "詳細（任意）",
+    "submit": "送信",
+    "sent": "ご報告ありがとうございます！"
+  },
   "admin": {
     "approved": "承認済み",
     "rejected": "非承認",
@@ -452,15 +465,15 @@
     "unchanged": " · 楽譜の変更なし",
     "notePlaceholder": "審査コメント（任意・投稿者に公開）。非承認の場合は理由を記入してください",
     "approve": "承認して公開",
-    "approveAll": "すべて承認（{{count}}件）",
+    "approveAll": "一括承認（{{count}}件）",
     "approveAllBusy": "一括承認中…",
-    "approveAllConfirmTitle": "すべて承認して公開しますか？",
-    "approveAllConfirmBody": "現在表示されている{{count}}件の審査待ち投稿をまとめて承認・公開します（操作中に新しく届いた投稿は対象外です）。",
+    "approveAllConfirmTitle": "一括で公開しますか？",
+    "approveAllConfirmBody": "{{count}}件を公開します。個別審査が必要な楽譜は審査待ちのままです。",
     "approveAllConfirmAction": "{{count}}件を承認",
     "approveAllDone": "{{count}}件の投稿をまとめて承認・公開しました。",
-    "approveAllPartial": "{{approved}}件を承認しました（変更・処理済みの{{skipped}}件はスキップされました）。",
+    "approveAllPartial": "{{approved}}件を承認し、変更済みまたは個別審査が必要な{{skipped}}件をスキップしました。",
     "reject": "承認しない",
-    "remove": "公開を取り下げる",
+    "remove": "公開を停止して差し戻す",
     "play": "▶ 試聴",
     "restricted": "「{{name}}」には審査の権限がありません。",
     "intro": "投稿を試聴して審査できます。公開や取り下げが他のプレイヤーの曲一覧に反映されるまで最大{{minutes}}分かかります。",
@@ -471,7 +484,15 @@
     "analyticsUnconfigured": "CF_ACCOUNT_ID または CF_ANALYTICS_TOKEN が未設定のため、統計を表示できません。",
     "analyticsEmpty": "統計データはまだありません。最初のアクセス記録を待っています。",
     "analyticsSummary": "累計 PV {{pv}} · 日平均 UV {{uv}}",
-    "analyticsColDay": "日付（UTC+8）"
+    "analyticsColDay": "日付（UTC+8）",
+    "searchId": "楽譜 ID を入力",
+    "search": "検索",
+    "correction": "公開停止後の再投稿・個別審査",
+    "confirmRemove": "「{{title}}」の公開を停止しますか？",
+    "changeHint": "理由は「自分の投稿」に表示されます。審査中の修正も差し戻し、修正後は再審査が必要です。",
+    "reason": "修正が必要な箇所（必須）",
+    "returned": "「{{title}}」の公開を停止し、投稿者に差し戻しました。",
+    "viewLive": "公開中の楽譜を見る"
   },
   "editor": {
     "offline": "投稿の編集には投稿用APIの設定が必要です。",

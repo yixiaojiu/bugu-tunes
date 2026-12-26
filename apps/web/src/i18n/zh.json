@@ -180,7 +180,8 @@
     "confirmDelete": "删除这份投稿？",
     "deleteWarning": "这份投稿及其所有修订和审核记录将被永久删除，无法恢复。",
     "title": "我的投稿（{{user}}）",
-    "x": "X"
+    "x": "X",
+    "needsChanges": "已下架 · 待修改"
   },
   "library": {
     "sources": "全部来源",
@@ -418,6 +419,18 @@
     "stopPreview": "■ 停止试听",
     "wrong": "按了 {{played}}，应按 {{target}}"
   },
+  "report": {
+    "title": "反馈曲谱问题",
+    "login": "登录后即可反馈曲谱问题。",
+    "melody": "旋律与原曲不符",
+    "rhythm": "节奏或音符错误",
+    "short": "内容过短或不完整",
+    "invalid": "乱码、无意义谱面",
+    "other": "其他问题",
+    "details": "补充说明（选填）",
+    "submit": "提交反馈",
+    "sent": "反馈已送达，谢谢你！"
+  },
   "admin": {
     "approved": "已通过",
     "rejected": "已驳回",
@@ -452,15 +465,15 @@
     "unchanged": " · 谱面内容未改动",
     "notePlaceholder": "可选审核备注（驳回建议填写原因，作者可见）",
     "approve": "通过并上架",
-    "approveAll": "全部通过（{{count}}）",
+    "approveAll": "批量通过（{{count}}）",
     "approveAllBusy": "批量通过中…",
-    "approveAllConfirmTitle": "确认全部通过并上架？",
-    "approveAllConfirmBody": "将批量通过当前列表中的 {{count}} 条待审投稿并上架到公共曲库（操作期间新提交的投稿不会被自动通过）。",
+    "approveAllConfirmTitle": "确认批量上架？",
+    "approveAllConfirmBody": "将通过 {{count}} 条待审投稿。标记为「单独审核」的曲谱仍会留在待审核列表。",
     "approveAllConfirmAction": "确认通过 {{count}} 条",
     "approveAllDone": "已批量通过并上架 {{count}} 条待审投稿。",
-    "approveAllPartial": "已通过 {{approved}} 条待审投稿，另有 {{skipped}} 条因已被修改或处理而跳过。",
+    "approveAllPartial": "已通过 {{approved}} 条，另有 {{skipped}} 条已变更或需单独审核。",
     "reject": "驳回",
-    "remove": "下架线上谱面",
+    "remove": "下架并退回修改",
     "play": "▶ 试听谱面",
     "restricted": "当前登录账号「{{name}}」为普通创作者，无权访问审核台。",
     "intro": "可试听玩家投稿并审核。上架和下架结果可能需要 {{minutes}} 分钟才会同步到其他玩家的曲库。",
@@ -471,7 +484,15 @@
     "analyticsUnconfigured": "尚未配置 CF_ACCOUNT_ID 或 CF_ANALYTICS_TOKEN，暂无法查询统计数据。",
     "analyticsEmpty": "暂无统计数据，等待首次客户端访问写入数据集。",
     "analyticsSummary": "累计 PV {{pv}} · 日均 UV {{uv}}",
-    "analyticsColDay": "日期（北京时间）"
+    "analyticsColDay": "日期（北京时间）",
+    "searchId": "输入曲谱 ID",
+    "search": "查找",
+    "correction": "下架后重投 · 单独审核",
+    "confirmRemove": "要下架《{{title}}》吗？",
+    "changeHint": "作者会在「我的投稿」看到原因。如有待审修订，也会一并退回。修改后需重新审核。",
+    "reason": "请告诉作者哪里需要修改（必填）",
+    "returned": "《{{title}}》已下架并退回作者修改。",
+    "viewLive": "查看线上谱面"
   },
   "editor": {
     "offline": "当前未配置社区投稿后端，暂无法编辑投稿谱面。",

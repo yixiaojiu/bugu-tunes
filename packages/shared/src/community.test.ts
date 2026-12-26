@@ -7,6 +7,33 @@ import {
 } from "./community";
 
 describe("validateSubmissionSong", () => {
+  it("地砖双音只计一个位置，高低 do 区分音高，分拍按时值计算休止", () => {
+    const tile = { title: "测试", instrument: "music_tiles", bpm: 100 };
+    expect(() => validateSubmissionSong({ ...tile, sheet: "(15) (15) (15) (15) (15)" })).toThrow(
+      "再加 1 处",
+    );
+    expect(validateSubmissionSong({ ...tile, sheet: "1 1' 1 1' 1 1'" })).toBeDefined();
+    expect(() =>
+      validateSubmissionSong({
+        ...tile,
+        sheet: "(15) (15) (15) (15) (15) (15) " + "0 ".repeat(54),
+      }),
+    ).toThrow("90%");
+    const exercise = { title: "测试", bpm: 200, instrument: "guitar", sheet: "[12345] [54321] " };
+    expect(
+      validateSubmissionSong({ ...exercise, sheet: exercise.sheet + "- " + "0 ".repeat(18) }),
+    ).toBeDefined();
+    expect(() =>
+      validateSubmissionSong({ ...exercise, sheet: exercise.sheet + "0 ".repeat(18) }),
+    ).toThrow("90%");
+    expect(() => validateSubmissionSong({ ...exercise, sheet: "1 ".repeat(10) })).toThrow(
+      "一个音高",
+    );
+    expect(() =>
+      validateSubmissionSong({ ...exercise, sheet: "[1000000000] [2000000000] ".repeat(5) }),
+    ).toThrow("90%");
+  });
+
   it("地砖按最密的小节限速，双音前后都要留两格", () => {
     const song = { title: "测试", instrument: "music_tiles", sheet: "1 2 | [(15)(26)(37)(41)]" };
     expect(validateSubmissionSong({ ...song, bpm: 104 }).bpm).toBe(104);
@@ -17,11 +44,13 @@ describe("validateSubmissionSong", () => {
   });
 
   it("单音错位、休止和延音均按实际起音间隔计算，不影响其他乐器", () => {
-    const song = { title: "测试", instrument: "music_tiles", sheet: "[1234]" };
+    const song = { title: "测试", instrument: "music_tiles", sheet: "1 2 3 4 5 6 [1234]" };
     expect(validateSubmissionSong({ ...song, bpm: 208 }).bpm).toBe(208);
     expect(() => validateSubmissionSong({ ...song, bpm: 209 })).toThrow("208 BPM");
     for (const sheet of ["(15)", "[1020]", "[1-2-]", "1 2 3 4"]) {
-      expect(validateSubmissionSong({ ...song, sheet, bpm: 400 }).bpm).toBe(400);
+      expect(validateSubmissionSong({ ...song, sheet: "1 2 3 4 5 6 " + sheet, bpm: 400 }).bpm).toBe(
+        400,
+      );
     }
     for (const instrument of ["recorder", "guitar"]) {
       expect(validateSubmissionSong({ ...song, instrument, bpm: 400 }).bpm).toBe(400);

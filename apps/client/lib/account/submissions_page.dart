@@ -117,6 +117,8 @@ class _SubmissionsState extends State<_Submissions> {
         : rejected
         ? live
               ? t('已上架 · 上次修订未通过', 'Published · Revision declined', '公開中・修正却下')
+              : last['action'] == 'update'
+              ? t('已下架 · 待修改', 'Unpublished · Changes requested', '公開停止・要修正')
               : t('审核未通过', 'Declined', '却下')
         : t('已上架', 'Published', '公開中');
     final deleteRecord = !live && !pending && (deleted || rejected);

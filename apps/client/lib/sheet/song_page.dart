@@ -144,6 +144,109 @@ class _SongPageState extends State<_SongPage>
   TilePlan? recorderPlan;
   Song get song => converted ?? widget.song;
 
+  Future<void> reportSong() async {
+    final target = song;
+    if (!await home.login() || !mounted) return;
+    final t = home.t;
+    final reasons = {
+      'melody': t('旋律与原曲不符', 'Melody differs from the original', '原曲とメロディが違う'),
+      'rhythm': t('节奏或音符错误', 'Wrong rhythm or notes', 'リズムや音の間違い'),
+      'short': t('内容过短或不完整', 'Too short or incomplete', '短すぎる・未完成'),
+      'invalid': t('乱码、无意义谱面', 'Garbled or meaningless score', '文字化け・意味不明な楽譜'),
+      'other': t('其他问题', 'Other', 'その他'),
+    };
+    String? reason;
+    var details = '';
+    var sending = false;
+    String? error;
+    final sent = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => PopScope(
+          canPop: !sending,
+          child: AlertDialog(
+            title: Text(t('反馈曲谱问题', 'Report a score issue', '楽譜の問題を報告')),
+            scrollable: true,
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(target.title, style: const TextStyle(color: softInk)),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final entry in reasons.entries)
+                      ChoiceChip(
+                        label: Text(entry.value),
+                        selected: reason == entry.key,
+                        onSelected: sending
+                            ? null
+                            : (_) => update(() => reason = entry.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  enabled: !sending,
+                  maxLength: 200,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    hintText: t('补充说明（选填）', 'Details (optional)', '詳細（任意）'),
+                  ),
+                  onChanged: (value) => details = value.trim(),
+                ),
+                if (error != null)
+                  Text(error!, style: const TextStyle(color: danger)),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: sending ? null : () => Navigator.pop(ctx),
+                child: Text(t('取消', 'Cancel', 'キャンセル')),
+              ),
+              FilledButton(
+                onPressed: sending || reason == null
+                    ? null
+                    : () async {
+                        update(() {
+                          sending = true;
+                          error = null;
+                        });
+                        try {
+                          await home.api.request('POST', 'song-reports', {
+                            'song_id': target.id,
+                            'reason': reason,
+                            if (details.isNotEmpty) 'description': details,
+                          });
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            update(() {
+                              sending = false;
+                              error = home.apiError(e);
+                            });
+                          }
+                        }
+                      },
+                child: Text(
+                  sending
+                      ? t('发送中…', 'Sending…', '送信中…')
+                      : t('提交反馈', 'Send report', '送信'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (sent == true && mounted) {
+      home.notice(t('反馈已送达，谢谢你！', 'Report sent. Thank you!', 'ご報告ありがとうございます！'));
+    }
+  }
+
   void convert() {
     final t = home.t;
     final (:plan, :error) = planRecorderTiles(widget.song);
@@ -623,6 +726,15 @@ class _SongPageState extends State<_SongPage>
             Icons.grid_view_rounded,
             label: t('转成音乐地砖', 'Convert to music tiles', 'タイル譜に変換'),
             onTap: convert,
+          ),
+        if (!convertedPreview && !song.local)
+          Tooltip(
+            message: t('反馈曲谱问题', 'Report a score issue', '楽譜の問題を報告'),
+            child: _roundAction(
+              Icons.outlined_flag_rounded,
+              color: softInk,
+              onTap: reportSong,
+            ),
           ),
       ],
     );

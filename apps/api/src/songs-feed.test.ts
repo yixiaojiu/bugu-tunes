@@ -230,7 +230,7 @@ describe("公开曲库接口与边缘缓存", () => {
       ...SAMPLE_SONG,
       title: "地砖",
       instrument: "music_tiles",
-      sheet: "1 [71'] 5 -",
+      sheet: "1 [71'] 5 - 2 3",
       blueprint_codes: ["A", "B"],
     };
     const tilesSub = await jsonRequest<SubmitSongResponse>(

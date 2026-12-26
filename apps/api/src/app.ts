@@ -9,7 +9,10 @@ import {
   normalizeOptionalEmail,
   numericSong,
   type RegisterRequest,
+  REPORT_REASONS,
+  type RequestChanges,
   type Song,
+  type SongReportRequest,
   type SubmissionStatus,
   type SubmitSongRequest,
   type UpdateUsernameRequest,
@@ -30,7 +33,7 @@ import {
 } from "./cache";
 import { generateSessionToken, hashPassword, sha256Hex, verifyPassword } from "./crypto";
 import type { Env } from "./env";
-import { notifySubmission } from "./feishu";
+import { notifySongReport, notifySubmission } from "./feishu";
 import { messages } from "./messages";
 import { CommunityRepository } from "./repository";
 import { verifyTurnstileToken } from "./turnstile";
@@ -105,6 +108,7 @@ export function createApp(options: AppOptions = {}) {
   const builtInSongs = options.builtInSongs ?? defaultBuiltInSongs;
   const builtinInstruments = new Map(builtInSongs.map((song) => [song.id, song.instrument]));
   const app = new Hono<{ Bindings: Env }>();
+  const reporting = new Set<string>();
 
   async function purgeSongsListCache(c: Context<{ Bindings: Env }>): Promise<void> {
     const cache = resolveCache();
@@ -603,6 +607,54 @@ export function createApp(options: AppOptions = {}) {
     return c.json({ deleted: true });
   });
 
+  app.post("/api/v1/song-reports", async (c) => {
+    const auth = await requireAuth(c);
+    if ("response" in auth) return auth.response;
+    const lang = requestLanguage(c);
+    const body = await parseJsonBody<SongReportRequest>(c);
+    if (
+      !body ||
+      typeof body.song_id !== "string" ||
+      !body.song_id ||
+      !REPORT_REASONS.includes(body.reason) ||
+      (body.description !== undefined &&
+        (typeof body.description !== "string" || body.description.length > 200))
+    ) {
+      return c.json({ error: messages.reportInvalid[lang] }, 400);
+    }
+    const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
+    if (!appId || !appSecret || !chatId) return c.json({ error: messages.reportFailed[lang] }, 503);
+    const userId = auth.user.id;
+    const cache = resolveCache();
+    const key = new URL(`/__report-limit/${userId}`, c.req.url).href;
+    if (reporting.has(userId)) return c.json({ error: messages.reportBusy[lang] }, 429);
+    reporting.add(userId);
+    try {
+      if (await cache?.match(key)) return c.json({ error: messages.reportBusy[lang] }, 429);
+      const builtin = builtInSongs.find((song) => song.id === body.song_id);
+      const song =
+        builtin ?? (await new CommunityRepository(c.env.DB).findPublishedSong(body.song_id));
+      if (!song) return c.json({ error: messages.missing[lang] }, 404);
+      // 反馈没有数据库副本，只有飞书确认收件后才能向玩家显示成功。
+      const sent = await notifySongReport(
+        { appId, appSecret, chatId },
+        song,
+        !!builtin,
+        body,
+        c.req.header("Origin") ?? c.req.url,
+        fetchImpl,
+      ).catch(() => false);
+      if (!sent) return c.json({ error: messages.reportFailed[lang] }, 503);
+      await cache?.put(
+        key,
+        new Response("", { headers: { "Cache-Control": "public, max-age=60" } }),
+      );
+      return c.json({ sent: true });
+    } finally {
+      reporting.delete(userId);
+    }
+  });
+
   // --- 管理员审核与应急下架（需登录且 role=admin） ---
 
   app.get("/api/v1/admin/submissions", async (c) => {
@@ -617,7 +669,10 @@ export function createApp(options: AppOptions = {}) {
     }
 
     const repo = new CommunityRepository(c.env.DB);
-    const submissions = await repo.listSubmissionsForAdmin(rawStatus as SubmissionStatus | "all");
+    const submissions = await repo.listSubmissionsForAdmin(
+      rawStatus as SubmissionStatus | "all",
+      c.req.query("song_id")?.trim(),
+    );
     c.header("Cache-Control", "no-store");
     return c.json({ submissions });
   });
@@ -693,6 +748,24 @@ export function createApp(options: AppOptions = {}) {
       await purgeSongsListCache(c);
     }
     return c.json({ approved_ids: approvedIds, skipped_ids: skippedIds });
+  });
+
+  app.post("/api/v1/admin/songs/:id/request-changes", async (c) => {
+    const auth = await requireAdmin(c);
+    if ("response" in auth) return auth.response;
+    const body = await parseJsonBody<RequestChanges>(c);
+    const lang = requestLanguage(c);
+    if (!body || typeof body.updated_at !== "string" || !body.updated_at)
+      return c.json({ error: messages.body[lang] }, 400);
+    if (typeof body.review_note !== "string" || !body.review_note.trim())
+      return c.json({ error: messages.changesRequired[lang] }, 400);
+    const note = body.review_note.trim();
+    if (note.length > 200) return c.json({ error: messages.noteLimit[lang] }, 400);
+    const repo = new CommunityRepository(c.env.DB);
+    const changed = await repo.requestChanges(c.req.param("id"), body.updated_at, note, now());
+    if (!changed) return c.json({ error: messages.changed[lang] }, 409);
+    await purgeSongsListCache(c);
+    return c.json({ unpublished: true });
   });
 
   app.delete("/api/v1/admin/songs/:id", async (c) => {

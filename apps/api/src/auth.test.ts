@@ -221,7 +221,14 @@ describe("账号认证、权限与安全", () => {
       "/api/v1/my/songs",
       {
         method: "POST",
-        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "搬运曲", author: "原作者B" } }),
+        body: JSON.stringify({
+          song: {
+            ...SAMPLE_SONG,
+            title: "搬运曲",
+            sheet: SAMPLE_SONG.sheet.repeat(2),
+            author: "原作者B",
+          },
+        }),
       },
       userA.cookie,
     );

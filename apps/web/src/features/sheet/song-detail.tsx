@@ -11,6 +11,7 @@ import {
   isCommunityApiEnabled,
   useCurrentUser,
 } from "@/features/community/api";
+import { ReportButton } from "@/features/community/report-button";
 import { availablePartners, partnerIds } from "@/features/ensemble/ensemble";
 import { DEFAULT_INSTRUMENT, LAST_SONG_URL_STORAGE_KEY } from "@/features/guide/guides";
 import { DeleteImportedSongButton } from "@/features/import/delete-imported-song-button";
@@ -260,6 +261,7 @@ export function SongDetail() {
                   {t("music_tiles.convert")}
                 </button>
               )}
+              {sourceUrl && apiEnabled && <ReportButton key={song.id} song={song} />}
             </div>
           </div>
           {android && (builtinSong || isCommunitySong) && (

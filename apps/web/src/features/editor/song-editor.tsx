@@ -8,6 +8,7 @@ import {
   normalizeSheetToDigits,
   type SongPayload,
   SUBMISSION_LIMITS,
+  submissionQualityErrors,
   TILE_SAMPLE,
   TILE_SYMBOLS,
   tileBpmError,
@@ -33,7 +34,6 @@ import {
 } from "@/features/community/api";
 import { AuthDialog } from "@/features/community/auth-dialog";
 import { TurnstileWidget } from "@/features/community/turnstile-widget";
-import { LinksField } from "@/features/ensemble/links-field";
 import {
   convertSheetDisplay,
   deleteBackward,
@@ -45,6 +45,7 @@ import {
   parseTagInput,
   type TextSelectionEdit,
 } from "@/features/editor/sheet-editor-utils";
+import { LinksField } from "@/features/ensemble/links-field";
 import {
   findImportedSong,
   saveLocalSong,
@@ -365,6 +366,10 @@ export function SongEditor() {
     return tileBpmLimit(parsedPreview.sheet);
   }, [instrument, parsedPreview.sheet]);
   const bpmError = instrument === "music_tiles" ? tileBpmError(parsedBpm, tileLimit) : null;
+  const qualityErrors = useMemo(
+    () => (parsedPreview.sheet ? submissionQualityErrors(parsedPreview.sheet, instrument) : []),
+    [parsedPreview.sheet, instrument],
+  );
   const needsSpacing = tileLimit !== null && tileLimit.bpm < SUBMISSION_LIMITS.bpmMin;
 
   function buildRecord(): Record<string, unknown> {
@@ -1185,6 +1190,16 @@ export function SongEditor() {
           ↑
         </button>
       )}
+      {(apiEnabled || isCommunityEdit) && qualityErrors.length > 0 && (
+        <div
+          role="status"
+          className="mb-3 rounded-2xl bg-[#fff7e9] px-4 py-2.5 text-sm font-bold leading-6 text-[#925026]"
+        >
+          {qualityErrors.map((message) => (
+            <p key={message.en}>{message[language]}</p>
+          ))}
+        </div>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {isCommunityEdit ? (
           <button
@@ -1192,6 +1207,7 @@ export function SongEditor() {
             onClick={() => void handleSubmitCommunity()}
             disabled={
               bpmError !== null ||
+              qualityErrors.length > 0 ||
               !authLoaded ||
               submittingCommunity ||
               (showVerification && !turnstileToken) ||
@@ -1218,6 +1234,7 @@ export function SongEditor() {
                 onClick={() => void handleSubmitCommunity()}
                 disabled={
                   bpmError !== null ||
+                  qualityErrors.length > 0 ||
                   !authLoaded ||
                   submittingCommunity ||
                   (showVerification && !turnstileToken) ||

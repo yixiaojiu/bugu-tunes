@@ -15,6 +15,182 @@ import { CommunityRepository } from "./repository";
 import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
 
 describe("投稿、审核与并发事务", () => {
+  it("按 ID 找到上架版本，退回保留曲谱或待审稿，原 ID 修改后需逐首复审", async () => {
+    const { app, env } = setup({}, undefined, createMemoryCache());
+    const { cookie, data } = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ username: "整改测试", password: "password123" }),
+    });
+    const post = (body: object) => ({ method: "POST", body: JSON.stringify(body) });
+    const path = "/api/v3/my/songs";
+    const repo = new CommunityRepository(env.DB);
+    const first = (
+      await jsonRequest<SubmitSongResponse>(app, env, path, post({ song: SAMPLE_SONG }), cookie)
+    ).data.submission;
+    const id = first.song_id;
+    const approve = async (submissionId: string) =>
+      (
+        await jsonRequest<AdminReviewResponse>(
+          app,
+          env,
+          `/api/v1/admin/submissions/${submissionId}/review`,
+          post({ decision: "approve" }),
+          cookie,
+        )
+      ).data.song;
+    const correct = (updated_at: string, review_note: string) =>
+      jsonRequest(
+        app,
+        env,
+        `/api/v1/admin/songs/${id}/request-changes`,
+        post({ updated_at, review_note }),
+        cookie,
+      );
+    expect((await correct("x", "修改")).status).toBe(403);
+    await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(data.user.id).run();
+    const published = await approve(first.id);
+    const updated = published!.updated_at;
+    const publicSongs = async () =>
+      (await jsonRequest<PublicSongsResponse>(app, env, "/api/v3/songs")).data.songs;
+    expect(await publicSongs()).toHaveLength(1);
+    const lookup = await jsonRequest<AdminSubmissionsResponse>(
+      app,
+      env,
+      `/api/v1/admin/submissions?status=all&song_id=${id}`,
+      {},
+      cookie,
+    );
+    expect(lookup.data.submissions[0].current_song?.id).toBe(id);
+    expect(await repo.listSubmissionsForAdmin("all", "missing")).toHaveLength(0);
+    expect((await correct(updated, " ")).status).toBe(400);
+    expect((await correct("stale", "节奏有误")).status).toBe(409);
+    expect((await correct(updated, "节奏有误")).status).toBe(200);
+    expect(await publicSongs()).toHaveLength(0);
+    expect((await repo.listCreatorSongs(data.user.id))[0]).toMatchObject({
+      song: null,
+      deleted: false,
+      latest_submission: { review_note: "节奏有误", status: "rejected", payload: SAMPLE_SONG },
+    });
+    const revise = async (title: string) =>
+      (
+        await jsonRequest<SubmitSongResponse>(
+          app,
+          env,
+          `${path}/${id}`,
+          {
+            ...post({ song: { ...SAMPLE_SONG, title, sheet: SAMPLE_SONG.sheet.repeat(2) } }),
+            method: "PUT",
+          },
+          cookie,
+        )
+      ).data.submission;
+    const revision = await revise("新版本");
+    expect(revision.action).toBe("update");
+    const batch = await repo.approveSubmissionsBatch({
+      submissionIds: [revision.id],
+      now: updated,
+    });
+    expect(batch.skippedIds).toEqual([revision.id]);
+    expect(await repo.findPublishedSong(id)).toBeNull();
+    const restored = await approve(revision.id);
+    expect(restored).toMatchObject({ id, title: "新版本" });
+    expect(await publicSongs()).toHaveLength(1);
+    const draft = await revise("最新待审版");
+    expect((await correct(updated, "旧版")).status).toBe(409);
+    expect((await repo.listCreatorSongs(data.user.id))[0].latest_submission?.status).toBe(
+      "pending",
+    );
+    expect((await correct(restored!.updated_at, "请补全")).status).toBe(200);
+    expect((await repo.listCreatorSongs(data.user.id))[0].latest_submission).toMatchObject({
+      id: draft.id,
+      review_note: "请补全",
+      status: "rejected",
+      payload: { title: "最新待审版" },
+    });
+    expect(await repo.findPublishedSong(id)).toBeNull();
+  });
+
+  it("问题一次提示，修好可投稿，正常重复音不强制单独审核", async () => {
+    const { app, env } = setup();
+    const { cookie } = await jsonRequest(app, env, "/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ username: "质量测试", password: "password123" }),
+    });
+    const submit = (sheet: string, id?: string) =>
+      jsonRequest<SubmitSongResponse & { error: string }>(
+        app,
+        env,
+        "/api/v3/my/songs" + (id ? "/" + id : ""),
+        { method: id ? "PUT" : "POST", body: JSON.stringify({ song: { ...SAMPLE_SONG, sheet } }) },
+        cookie,
+      );
+    const bad = await submit("1 " + "0 ".repeat(9));
+    expect(bad.status).toBe(400);
+    expect(bad.data.error).toMatch(/再写 9 个音.*\n.*一个音高.*\n.*90%/);
+    const valid = await submit("1 1 1 1 | 1 1 1 1 | 2 3");
+    expect(valid.status).toBe(201);
+    const { id, song_id } = valid.data.submission;
+    expect((await submit("1 2", song_id)).status).toBe(400);
+    const repo = new CommunityRepository(env.DB);
+    expect((await repo.listSubmissionsForAdmin("pending")).map((row) => row.id)).toEqual([id]);
+    expect(
+      (await repo.approveSubmissionsBatch({ submissionIds: [id], now: new Date().toISOString() }))
+        .approvedIds,
+    ).toEqual([id]);
+  });
+
+  it("同作者同乐器并发、换名、改速度和排版不可重复投，允许修订原谱、不同作者及乐器", async () => {
+    const { app, env } = setup();
+    const register = async (username: string) =>
+      (
+        await jsonRequest(app, env, "/api/v1/auth/register", {
+          method: "POST",
+          body: JSON.stringify({ username, password: "password123" }),
+        })
+      ).cookie;
+    const cookie = await register("投稿者甲");
+    const submit = (song: object, who = cookie, id?: string) =>
+      jsonRequest<SubmitSongResponse & { error: string }>(
+        app,
+        env,
+        "/api/v3/my/songs" + (id ? "/" + id : ""),
+        { method: id ? "PUT" : "POST", body: JSON.stringify({ song }) },
+        who,
+      );
+    const results = await Promise.all([submit(SAMPLE_SONG), submit(SAMPLE_SONG)]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    const { song_id, id } = results.find((r) => r.status === 201)!.data.submission;
+    const copy = {
+      ...SAMPLE_SONG,
+      title: "换个名字",
+      bpm: 120,
+      sheet: "a S d | F J\nK L - F\tD S A",
+    };
+    const conflict = await submit(copy);
+    expect(conflict.status).toBe(409);
+    expect(conflict.data.error).toContain(SAMPLE_SONG.title);
+    expect(conflict.data.error).toContain(song_id);
+    const repo = new CommunityRepository(env.DB);
+    await repo.reviewSubmission({
+      submissionId: id,
+      decision: "approve",
+      reviewNote: null,
+      now: new Date().toISOString(),
+    });
+    // 线上仍有老版本入库的字母谱。
+    await env.DB.prepare("UPDATE community_songs SET sheet = ? WHERE id = ?")
+      .bind(copy.sheet, song_id)
+      .run();
+    expect((await submit(SAMPLE_SONG)).status).toBe(409);
+    expect((await submit(copy)).status).toBe(409);
+    expect((await submit(copy, cookie, song_id)).status).toBe(200);
+    expect((await submit(copy, await register("投稿者乙"))).status).toBe(201);
+    expect((await submit({ ...copy, instrument: "guitar" })).status).toBe(201);
+    const different = await submit({ ...copy, sheet: SAMPLE_SONG.sheet + " 2" });
+    expect(different.status).toBe(201);
+    expect((await submit(copy, cookie, different.data.submission.song_id)).status).toBe(409);
+  });
+
   it("合奏只关联公开可用的谱，独立修改免审，正文和待审稿各自保留正确的关联", async () => {
     const { app, env } = setup({}, undefined, createMemoryCache());
     const { cookie, data } = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
@@ -102,7 +278,7 @@ describe("投稿、审核与并发事务", () => {
     const song = {
       ...SAMPLE_SONG,
       instrument: "music_tiles",
-      sheet: "1 | [(15)(26)(37)(41)]",
+      sheet: "1 2 | [(15)(26)(37)(41)]",
       bpm: 105,
     };
     const rejected = await jsonRequest<{ error: string }>(
@@ -210,7 +386,7 @@ describe("投稿、审核与并发事务", () => {
     );
     expect(created.status).toBe(201);
     expect(created.data.submission.status).toBe("pending");
-    expect(created.data.submission.payload.sheet).toBe("A S D F | J K L - |");
+    expect(created.data.submission.payload.sheet).toBe("A S D F | J K L - | F D S A |");
     const songId = created.data.submission.song_id;
 
     // 未过审前公开曲库为空，但创作者「我的投稿」可见
@@ -557,7 +733,9 @@ describe("投稿、审核与并发事务", () => {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ song: { ...SAMPLE_SONG, title: `曲目 ${i}` } }),
+          body: JSON.stringify({
+            song: { ...SAMPLE_SONG, sheet: SAMPLE_SONG.sheet + " 1".repeat(i), title: `曲目 ${i}` },
+          }),
         },
         user.cookie,
       );
@@ -607,14 +785,18 @@ describe("投稿、审核与并发事务", () => {
         password: "password123",
       }),
     });
-    const body = JSON.stringify({ song: SAMPLE_SONG });
     const results = await Promise.all(
-      Array.from({ length: 12 }, () =>
+      Array.from({ length: 12 }, (_, i) =>
         jsonRequest<SubmitSongResponse>(
           app,
           env,
           "/api/v1/my/songs",
-          { method: "POST", body },
+          {
+            method: "POST",
+            body: JSON.stringify({
+              song: { ...SAMPLE_SONG, sheet: SAMPLE_SONG.sheet + " 1".repeat(i) },
+            }),
+          },
           cookie,
         ),
       ),
@@ -628,7 +810,7 @@ describe("投稿、审核与并发事务", () => {
           app,
           env,
           `/api/v1/my/songs/${first.song_id}`,
-          { method: "PUT", body },
+          { method: "PUT", body: JSON.stringify({ song: first.payload }) },
           cookie,
         ),
       ),
@@ -747,7 +929,9 @@ describe("投稿、审核与并发事务", () => {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "批量曲目一" } }),
+        body: JSON.stringify({
+          song: { ...SAMPLE_SONG, sheet: SAMPLE_SONG.sheet.repeat(2), title: "批量曲目一" },
+        }),
       },
       creator.cookie,
     );
@@ -758,7 +942,9 @@ describe("投稿、审核与并发事务", () => {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ song: { ...SAMPLE_SONG, title: "批量曲目二" } }),
+        body: JSON.stringify({
+          song: { ...SAMPLE_SONG, sheet: SAMPLE_SONG.sheet.repeat(3), title: "批量曲目二" },
+        }),
       },
       creator.cookie,
     );

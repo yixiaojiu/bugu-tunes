@@ -1099,6 +1099,59 @@ class _EditorState extends State<_Editor> {
         problem = inputError(e.message);
       }
     }
+    final qualityErrors = <String>[];
+    if (preview != null) {
+      final notes = preview.notes;
+      var onsets = 0;
+      var restBeats = 0.0;
+      for (final bar in preview.measures) {
+        for (final beat in bar) {
+          var rests = 0;
+          for (final step in beat) {
+            if (step.noteIndex == null) {
+              rests++;
+            } else if (step.symbol != '-') {
+              onsets++;
+            }
+          }
+          restBeats += rests / beat.length;
+        }
+      }
+      final missing = (tiles ? 6 : 10) - onsets;
+      if (missing > 0) {
+        qualityErrors.add(
+          tiles
+              ? t(
+                  '投稿还需再加 $missing 处发声位置，双音算一处。',
+                  'Add $missing more ${missing == 1 ? "position" : "positions"} to submit. Paired tiles count as one.',
+                  'あと$missingか所に音を追加してください。同時に鳴るタイルは1か所と数えます。',
+                )
+              : t(
+                  '投稿还需再写 $missing 个音。',
+                  'Add $missing more ${missing == 1 ? "note" : "notes"} to reach the minimum length.',
+                  'あと$missing音追加すると必要な長さになります。',
+                ),
+        );
+      }
+      if (notes.every((n) => n[0] == notes.first[0])) {
+        qualityErrors.add(
+          t(
+            '整首只有一个音高，请加入其他音高。',
+            'The score uses only one pitch. Add another pitch.',
+            '音の高さが1種類だけです。別の高さの音を加えてください。',
+          ),
+        );
+      }
+      if (restBeats + 1e-9 >= preview.beats * 0.9) {
+        qualityErrors.add(
+          t(
+            '休止占了全曲的 90% 或更多，请删减空拍或补充旋律。',
+            'Rests take up at least 90% of the score. Remove empty beats or add notes.',
+            '休符が全体の90%以上です。休符を減らすか、音を追加してください。',
+          ),
+        );
+      }
+    }
     String? tempoError;
     if (tiles) {
       final limit = preview == null ? null : tileBpmLimit(preview);
@@ -1234,6 +1287,18 @@ class _EditorState extends State<_Editor> {
               ),
             ),
           ),
+        if (qualityErrors.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              qualityErrors.join('\n'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Color(0xff925026),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -1267,7 +1332,7 @@ class _EditorState extends State<_Editor> {
               height: 46,
               fontSize: 14,
               tone: Tone.white,
-              onPressed: busy || tempoError != null
+              onPressed: busy || tempoError != null || qualityErrors.isNotEmpty
                   ? null
                   : () => finish('submit'),
             ),

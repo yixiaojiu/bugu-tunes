@@ -180,7 +180,8 @@
     "confirmDelete": "Delete this submission?",
     "deleteWarning": "This submission, all revisions and review history will be permanently deleted. You can’t undo this.",
     "title": "Submissions by {{user}}",
-    "x": "X"
+    "x": "X",
+    "needsChanges": "Unpublished · Changes requested"
   },
   "library": {
     "sources": "All sources",
@@ -424,6 +425,18 @@
     "stopPreview": "■ Stop preview",
     "wrong": "Played {{played}}, expected {{target}}"
   },
+  "report": {
+    "title": "Report a score issue",
+    "login": "Sign in to report a score issue.",
+    "melody": "Melody differs from the original",
+    "rhythm": "Wrong rhythm or notes",
+    "short": "Too short or incomplete",
+    "invalid": "Garbled or meaningless score",
+    "other": "Other",
+    "details": "Details (optional)",
+    "submit": "Send report",
+    "sent": "Report sent. Thank you!"
+  },
   "admin": {
     "approved": "Approved",
     "rejected": "Rejected",
@@ -458,15 +471,15 @@
     "unchanged": " · Notes unchanged",
     "notePlaceholder": "Optional note visible to the creator. Please explain any rejection.",
     "approve": "Approve and publish",
-    "approveAll": "Approve all ({{count}})",
+    "approveAll": "Batch approve ({{count}})",
     "approveAllBusy": "Approving all…",
-    "approveAllConfirmTitle": "Approve and publish all?",
-    "approveAllConfirmBody": "This will approve and publish the {{count}} pending submissions currently listed. Newly submitted scores arriving during this action will not be affected.",
+    "approveAllConfirmTitle": "Publish these scores?",
+    "approveAllConfirmBody": "This will publish {{count}} submissions. Scores marked for individual review will stay pending.",
     "approveAllConfirmAction": "Approve {{count}}",
     "approveAllDone": "Approved and published {{count}} submissions.",
-    "approveAllPartial": "Approved {{approved}} submissions; skipped {{skipped}} that were already edited or processed.",
+    "approveAllPartial": "Approved {{approved}}. Skipped {{skipped}} changed submissions or scores requiring individual review.",
     "reject": "Reject",
-    "remove": "Unpublish score",
+    "remove": "Unpublish for revision",
     "play": "▶ Preview score",
     "restricted": "The account “{{name}}” does not have permission to review submissions.",
     "intro": "Listen to submissions and review them here. Publishing or unpublishing can take up to {{minutes}} minutes to reach other players.",
@@ -477,7 +490,15 @@
     "analyticsUnconfigured": "CF_ACCOUNT_ID or CF_ANALYTICS_TOKEN is not configured yet.",
     "analyticsEmpty": "No analytics data yet. Waiting for the first client requests.",
     "analyticsSummary": "Total PV {{pv}} · Daily avg UV {{uv}}",
-    "analyticsColDay": "Date (UTC+8)"
+    "analyticsColDay": "Date (UTC+8)",
+    "searchId": "Score ID",
+    "search": "Find",
+    "correction": "Resubmission · Review individually",
+    "confirmRemove": "Unpublish “{{title}}”?",
+    "changeHint": "The creator will see your reason in My submissions. Any pending revision will also be returned. Changes require a new review.",
+    "reason": "What should the creator change? (required)",
+    "returned": "“{{title}}” was unpublished and returned for revision.",
+    "viewLive": "View published score"
   },
   "editor": {
     "offline": "Editing submissions requires the community API.",

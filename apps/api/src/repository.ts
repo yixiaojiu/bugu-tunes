@@ -7,6 +7,7 @@ import {
   DEFAULT_INSTRUMENT,
   generateSongId,
   type InstrumentId,
+  NOTE_KEYS,
   numericSong,
   SONG_FIELDS,
   type SongPayload,
@@ -17,6 +18,23 @@ import {
 } from "@bugu-tunes/shared";
 import { generateSubmissionId, generateUserId } from "./crypto";
 import { messages } from "./messages";
+
+// 历史谱面可能是字母谱。忽略排版，保留分拍、延音、休止与双音。
+const numericSheetSql = NOTE_KEYS.reduce(
+  (sql, { key, degree }) => `replace(${sql}, '${key}', '${degree}')`,
+  "upper(sheet)",
+);
+const compactSheetSql = [..." |\t\r\n\v\f\u00a0\u3000"].reduce(
+  (sql, char) => `replace(${sql}, char(${char.charCodeAt(0)}), '')`,
+  numericSheetSql,
+);
+const duplicateSongSql = `SELECT song_id, title FROM (
+  SELECT id AS song_id, title, sheet FROM community_songs
+  WHERE owner_user_id = ? AND instrument = ? AND id <> ? AND deleted_at IS NULL
+  UNION ALL
+  SELECT song_id, title, sheet FROM song_submissions
+  WHERE owner_user_id = ? AND instrument = ? AND song_id <> ? AND status = 'pending'
+) WHERE ${compactSheetSql} = ? LIMIT 1`;
 
 interface UserRow {
   id: string;
@@ -540,6 +558,9 @@ export class CommunityRepository {
     }
 
     const songId = params.songId ?? (await this.allocateUniqueSongId());
+    // 查重和入队使用同一条 SQL，防止连点或并发请求各自插入一份。
+    const scope = [ownerUserId, payload.instrument ?? DEFAULT_INSTRUMENT, songId];
+    const duplicateArgs = [...scope, ...scope, payload.sheet.replace(/[\s|]/g, "")];
     // 新入队和覆盖待审稿分别绑定不同的审核 ID。根据 RETURNING 判断实际写入分支，
     // 并发改稿时只有插入者需要发通知，旧页面也无法批准新内容。
     // 修订写入时原投稿必须仍然存在，避免并发删除后重新创建。
@@ -551,14 +572,18 @@ export class CommunityRepository {
            id, song_id, owner_user_id, action, instrument, title, subtitle, author,
            author_url, notes, tags_json, blueprint_codes_json, ensemble_json, difficulty, bpm, sheet, created_at
          )
-         SELECT ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM community_songs WHERE id = ?)
+         SELECT ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM song_submissions WHERE song_id = ? AND status = 'approved')
            THEN 'update' ELSE 'create' END, ?, ?, ?, ?, ?, ?, ?, ?,
-           CASE WHEN ? THEN (SELECT ensemble_json FROM community_songs WHERE id = ?) ELSE ? END,
+           CASE WHEN ? THEN CASE WHEN EXISTS (SELECT 1 FROM community_songs WHERE id = ?)
+             THEN (SELECT ensemble_json FROM community_songs WHERE id = ?)
+             ELSE (SELECT ensemble_json FROM song_submissions WHERE song_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1)
+           END ELSE ? END,
            ?, ?, ?, ?
          WHERE NOT EXISTS (SELECT 1 FROM community_songs WHERE id = ? AND deleted_at IS NOT NULL)
            AND (? IS NULL OR EXISTS (
              SELECT 1 FROM song_submissions WHERE song_id = ? AND owner_user_id = ?
            ))
+           AND NOT EXISTS (${duplicateSongSql})
            AND (? IS NULL OR (SELECT COUNT(*) FROM song_submissions
              WHERE owner_user_id = ? AND status = 'pending' AND song_id <> ?) < ?)
          ON CONFLICT(song_id) WHERE status = 'pending' DO UPDATE SET
@@ -586,6 +611,8 @@ export class CommunityRepository {
         codes,
         Number(keepLinks),
         songId,
+        songId,
+        songId,
         ensemble,
         payload.difficulty ?? null,
         payload.bpm,
@@ -595,6 +622,7 @@ export class CommunityRepository {
         params.songId,
         songId,
         ownerUserId,
+        ...duplicateArgs,
         maxPending,
         ownerUserId,
         songId,
@@ -618,6 +646,21 @@ export class CommunityRepository {
         .first())
     ) {
       return { ok: false, status: 409, error: messages.deleted };
+    }
+    const duplicate = await this.db
+      .prepare(duplicateSongSql)
+      .bind(...duplicateArgs)
+      .first<{ song_id: string; title: string }>();
+    if (duplicate) {
+      return {
+        ok: false,
+        status: 409,
+        error: {
+          "zh-CN": `你已投稿过相同的谱面《${duplicate.title}》（${duplicate.song_id}），请在「我的投稿」里修改原谱。`,
+          en: `You already submitted this score as “${duplicate.title}” (${duplicate.song_id}). Edit it in My submissions.`,
+          ja: `同じ楽譜「${duplicate.title}」（${duplicate.song_id}）を投稿済みです。自分の投稿から元の楽譜を編集してください。`,
+        },
+      };
     }
     return {
       ok: false,
@@ -698,7 +741,20 @@ export class CommunityRepository {
 
   // --- 管理员审核 ---
 
-  async listSubmissionsForAdmin(status: SubmissionStatus | "all"): Promise<AdminSubmissionItem[]> {
+  async listSubmissionsForAdmin(
+    status: SubmissionStatus | "all",
+    songId?: string,
+  ): Promise<AdminSubmissionItem[]> {
+    const filters: string[] = [];
+    const values: string[] = [];
+    if (status !== "all") {
+      filters.push("sub.status = ?");
+      values.push(status);
+    }
+    if (songId) {
+      filters.push("sub.song_id = ?");
+      values.push(songId);
+    }
     const query = this.db.prepare(
       `SELECT sub.*, u.username AS owner_username,
          CASE WHEN s.id IS NOT NULL THEN json_object(
@@ -712,11 +768,11 @@ export class CommunityRepository {
        FROM song_submissions sub
        JOIN users u ON u.id = sub.owner_user_id
        LEFT JOIN community_songs s ON s.id = sub.song_id AND s.deleted_at IS NULL
-       ${status === "all" ? "" : "WHERE sub.status = ?"}
+       ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
        ORDER BY sub.created_at DESC, sub.rowid DESC
        LIMIT 100`,
     );
-    const rows = await (status === "all" ? query : query.bind(status)).all<
+    const rows = await (values.length ? query.bind(...values) : query).all<
       SubmissionRow & { owner_username: string; current_song: string | null }
     >();
     return rows.results.map((row) => ({
@@ -790,7 +846,21 @@ export class CommunityRepository {
   }): Promise<{ approvedIds: string[]; skippedIds: string[] }> {
     const approvedIds: string[] = [];
     const skippedIds: string[] = [];
+    const pending = await this.db
+      .prepare(
+        `SELECT sub.id FROM song_submissions sub
+       LEFT JOIN community_songs s ON s.id = sub.song_id AND s.deleted_at IS NULL
+       WHERE sub.status = 'pending' AND sub.id IN (SELECT value FROM json_each(?))
+         AND (sub.action = 'create' OR s.id IS NOT NULL)`,
+      )
+      .bind(JSON.stringify(params.submissionIds))
+      .all<{ id: string }>();
+    const eligible = new Set(pending.results.map((row) => row.id));
     for (const submissionId of params.submissionIds) {
+      if (!eligible.has(submissionId)) {
+        skippedIds.push(submissionId);
+        continue;
+      }
       const result = await this.reviewSubmission({
         submissionId,
         decision: "approve",
@@ -804,6 +874,44 @@ export class CommunityRepository {
       }
     }
     return { approvedIds, skippedIds };
+  }
+
+  async requestChanges(
+    songId: string,
+    updatedAt: string,
+    note: string,
+    now: string,
+  ): Promise<boolean> {
+    // 同一事务退回最新待审稿；没有待审稿时从线上版本生成可编辑的驳回记录。
+    // 保留已批准的历史和原曲 ID。作者自行下架的 deleted_at 记录不参与此流程。
+    const [, , removed] = await this.db.batch([
+      this.db
+        .prepare(
+          `UPDATE song_submissions SET status = 'rejected', review_note = ?, reviewed_at = ?
+         WHERE song_id = ? AND status = 'pending' AND EXISTS (
+           SELECT 1 FROM community_songs WHERE id = ? AND deleted_at IS NULL AND updated_at = ?
+         )`,
+        )
+        .bind(note, now, songId, songId, updatedAt),
+      this.db
+        .prepare(
+          `INSERT INTO song_submissions (
+           id, song_id, owner_user_id, action, status, instrument, title, subtitle, author,
+           author_url, notes, tags_json, blueprint_codes_json, ensemble_json, difficulty, bpm, sheet,
+           review_note, created_at, reviewed_at
+         )
+         SELECT ?, id, owner_user_id, 'update', 'rejected', instrument, title, subtitle, author,
+                author_url, notes, tags_json, blueprint_codes_json, ensemble_json, difficulty, bpm, sheet, ?, ?, ?
+         FROM community_songs WHERE id = ? AND deleted_at IS NULL AND updated_at = ? AND changes() = 0`,
+        )
+        .bind(generateSubmissionId(), note, now, now, songId, updatedAt),
+      this.db
+        .prepare(
+          "DELETE FROM community_songs WHERE id = ? AND deleted_at IS NULL AND updated_at = ?",
+        )
+        .bind(songId, updatedAt),
+    ]);
+    return removed.meta.changes === 1;
   }
 
   async takedownByAdmin(songId: string, now: string): Promise<boolean> {

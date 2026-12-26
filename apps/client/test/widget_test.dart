@@ -24,6 +24,7 @@ void main() {
   late Map pressed;
   late Size pngSize;
   String? link;
+  String? session;
   setUp(() {
     dir = Directory.systemTemp.createTempSync('bugu-ui');
     for (final feed in Feed.values) {
@@ -50,6 +51,7 @@ void main() {
     openedUrl = null;
     sharedText = null;
     link = null;
+    session = null;
     prefs = {
       'song': null,
       'bpm': 0,
@@ -73,6 +75,7 @@ void main() {
           sharedText = a as String;
           return null;
         case 'readSession':
+          return session;
         case 'accessibilityVideo':
         case 'panelVideo':
         case 'openPractice':
@@ -812,6 +815,43 @@ void main() {
     expect(openedUrl, song['author_url']);
   });
 
+  testWidgets('未登录反馈先打开登录，取消后仍在曲谱页', (tester) async {
+    final data = jsonDecode(
+      File('${dir.path}/builtin.json').readAsStringSync(),
+    );
+    link = data['data']['songs'][0]['id'];
+    await open(tester, size: const Size(360, 800));
+    await tester.tap(find.byTooltip('反馈曲谱问题'));
+    await tester.pumpAndSettle();
+    expect(find.text('注册新账号'), findsOneWidget);
+    await tap(tester, '取消');
+    expect(find.byTooltip('反馈曲谱问题'), findsOneWidget);
+  });
+
+  testWidgets('登录后选中反馈原因才能提交，取消不发送', (tester) async {
+    final data = jsonDecode(
+      File('${dir.path}/builtin.json').readAsStringSync(),
+    );
+    link = data['data']['songs'][0]['id'];
+    session = jsonEncode({
+      'id': 'test',
+      'name': '测试用户',
+      'token': 'fake',
+      'until': DateTime.now()
+          .add(const Duration(hours: 1))
+          .millisecondsSinceEpoch,
+    });
+    await open(tester, size: const Size(360, 800));
+    await tester.tap(find.byTooltip('反馈曲谱问题'));
+    await tester.pumpAndSettle();
+    final submit = find.widgetWithText(FilledButton, '提交反馈');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tap(tester, '节奏或音符错误');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    await tap(tester, '取消');
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   testWidgets('安卓导出按当前键位复制，JSON 保留数字谱，分享公开链接', (tester) async {
     final data = jsonDecode(
       File('${dir.path}/builtin.json').readAsStringSync(),
@@ -1012,6 +1052,28 @@ void main() {
     expect(previewDuration, 1200);
   });
 
+  testWidgets('投稿提示一次显示，修改后恢复提交，短谱仍可本机保存', (tester) async {
+    await open(tester, size: const Size(360, 800));
+    await editTap(tester, '创作');
+    await editTap(tester, '自己写谱');
+    final input = find.byKey(const ValueKey('editor-sheet'));
+    final submit = find.widgetWithText(Chunky, '提交审核');
+    await tester.enterText(input, '1 0 0 0 0 0 0 0 0 0');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('再写 9 个音'), findsOneWidget);
+    expect(find.textContaining('一个音高'), findsOneWidget);
+    expect(find.textContaining('90%'), findsOneWidget);
+    expect(tester.widget<Chunky>(submit).onPressed, isNull);
+    expect(
+      tester.widget<Chunky>(find.widgetWithText(Chunky, '保存到本机')).onPressed,
+      isNotNull,
+    );
+    await tester.enterText(input, '[12345] [54321]');
+    await tester.pumpAndSettle();
+    expect(tester.widget<Chunky>(submit).onPressed, isNotNull);
+    expect(find.textContaining('再写'), findsNothing);
+  });
+
   testWidgets('地砖超速禁投稿，减速恢复，蓝图码可逐项增删', (tester) async {
     await open(tester, size: const Size(400, 1600));
     for (final label in ['创作', '自己写谱', '音乐地砖']) {
@@ -1019,7 +1081,13 @@ void main() {
     }
     await tester.enterText(
       find.byKey(const ValueKey('editor-sheet')),
-      '1 | [1234]',
+      '(15) (15) (15) (15) (15)',
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('再加 1 处'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('editor-sheet')),
+      '1 2 | [1234]',
     );
     await tester.enterText(find.byKey(const ValueKey('editor-bpm')), '209');
     await tester.pumpAndSettle();

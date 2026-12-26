@@ -1,6 +1,26 @@
 import type { LocalizedText } from "@bugu-tunes/shared";
 
 export const messages = {
+  reportInvalid: {
+    "zh-CN": "请选择反馈原因，补充说明请控制在 200 字以内。",
+    en: "Select a reason and limit the details to 200 characters.",
+    ja: "理由を選び、詳細は200文字以内で入力してください。",
+  },
+  reportBusy: {
+    "zh-CN": "反馈太频繁，请稍等一分钟再试。",
+    en: "Please wait a minute before sending another report.",
+    ja: "次の報告まで1分ほどお待ちください。",
+  },
+  reportFailed: {
+    "zh-CN": "反馈未能送达，请稍后重试。",
+    en: "Could not deliver your report. Please try again later.",
+    ja: "報告を送信できませんでした。しばらくしてから再度お試しください。",
+  },
+  changesRequired: {
+    "zh-CN": "请填写下架原因，告诉作者如何修改。",
+    en: "Explain why the score is being taken down and what to change.",
+    ja: "公開を停止する理由と修正点を入力してください。",
+  },
   login: {
     "zh-CN": "请先登录账号",
     en: "Sign in first.",
