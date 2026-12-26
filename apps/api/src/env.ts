@@ -6,6 +6,7 @@ export interface Env {
   ANALYTICS_DATASET?: string;
   ANALYTICS_SALT?: string;
   TURNSTILE_SECRET_KEY?: string;
+  AI_REVIEW_ENABLED?: string;
   FEISHU_APP_ID?: string;
   FEISHU_APP_SECRET?: string;
   FEISHU_CHAT_ID?: string;

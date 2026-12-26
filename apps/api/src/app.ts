@@ -8,8 +8,8 @@ import {
   legacySong,
   normalizeOptionalEmail,
   numericSong,
-  type RegisterRequest,
   REPORT_REASONS,
+  type RegisterRequest,
   type RequestChanges,
   type Song,
   type SongReportRequest,
@@ -551,7 +551,13 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ song: result.song });
     }
     const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
-    if (result.enteredPending && appId && appSecret && chatId) {
+    if (
+      result.enteredPending &&
+      c.env.AI_REVIEW_ENABLED !== "true" &&
+      appId &&
+      appSecret &&
+      chatId
+    ) {
       // 跨域开发时使用已通过上方来源校验的前端地址，同域请求直接使用站点地址。
       const siteUrl = c.req.header("Origin") ?? c.req.url;
       await runBackground(

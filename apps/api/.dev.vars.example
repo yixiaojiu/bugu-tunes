@@ -6,3 +6,12 @@ TURNSTILE_SECRET_KEY=
 FEISHU_APP_ID=
 FEISHU_APP_SECRET=
 FEISHU_CHAT_ID=
+
+# 仅审核 Worker 使用。以下三项和飞书三项在线上均配置为 Worker Secret。
+# 基础地址包含版本路径，末尾不加斜杠。
+AI_REVIEW_BASE_URL=
+AI_REVIEW_MODEL=
+AI_REVIEW_API_KEY=
+
+# Pages 端仅在审核 Worker 已正常运行后设为 true，停止逐条发送待审通知。
+AI_REVIEW_ENABLED=false
