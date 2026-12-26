@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bugu_tunes/catalog.dart';
+import 'package:bugu_tunes/songs.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,6 +65,45 @@ void main() {
     );
     await catalog.load();
   });
+  test('接入列表走静态站，复用缓存，过滤本机谱面和不安全的目标', () async {
+    final app = {
+      'id': 'demo',
+      'name': 'Player',
+      'homepage': 'https://example.com',
+      'instruments': ['recorder'],
+      'targets': {'web': 'https://example.com/import'},
+    };
+    payload = [app];
+    final source = Catalog(
+      dir,
+      origin: catalog.origin,
+      api: 'http://127.0.0.1:1',
+    );
+    await source.update(Feed.integrations);
+    await catalog.load();
+    await catalog.update(Feed.integrations);
+    expect(paths, ['/client/integrations.json']);
+    final entry = catalog.integrations.single;
+    expect(
+      entry.linksFor(Song(item))['web'].toString(),
+      'https://example.com/import?from=bugu-tunes&song_id=abcdefgh',
+    );
+    expect(entry.linksFor(Song({...item, 'id': 'local-1'})), isEmpty);
+    for (final url in [
+      'file:///x',
+      'bugu-other://import',
+      'https://other.example/import',
+    ]) {
+      expect(
+        () => SongIntegration({
+          ...app,
+          'targets': {'android': url},
+        }),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('公告走静态地址，版本区间含端点，已读和清单重启后复用', () async {
     payload = [
       {

@@ -6,9 +6,9 @@
 
 # ブグメロディ
 
-**『プチプラネット』のリコーダーを、キーを見ながら一音ずつ。**
+**『プチプラネット』のプレイヤーが作る楽譜集。リコーダーやギターを練習したり、音楽タイルでメロディーの道を作ったりできます。**
 
-[曲を探す](https://bugu-tunes.yixiaojiu.top) · [きらきら星を弾く](https://bugu-tunes.yixiaojiu.top/song?id=plgvcyls) · [楽譜を作る](https://bugu-tunes.yixiaojiu.top/create)
+[曲を探す](https://bugu-tunes.yixiaojiu.top) · [きらきら星を弾く](https://bugu-tunes.yixiaojiu.top/song?id=plgvcyls) · [楽譜を作る](https://bugu-tunes.yixiaojiu.top/create) · [アプリをダウンロード](https://bugu-tunes.yixiaojiu.top/download) · [開発者ドキュメント](https://bugu-tunes.yixiaojiu.top/usage)
 
 ![Next.js](https://img.shields.io/badge/Next.js-16-000?logo=nextdotjs)
 ![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
@@ -32,13 +32,20 @@
 
 小節を1つタップするとその小節を、別の小節もタップするとその範囲を練習できます。英字（ASD）と数字（123）の表示はいつでも切り替えられ、選択はブラウザに保存されます。タッチ端末の初期表示は数字です。対応端末では楽譜の表示中に画面が消えないようにします。
 
-## 🎵 曲を探す・保存する
+## 🎵 曲探し・合奏・音楽タイル
 
-[曲一覧](https://bugu-tunes.yixiaojiu.top) には収録曲と審査に通った投稿が並びます。トップには新着3曲と日替わり9曲を表示します。曲名、作者、出典、タグで検索し、難易度や提供元で絞り込めます。ハートを押すとお気に入りに追加できます。お気に入り、最近の練習、端末の楽譜はブラウザ内に保存され、サイトデータを消去すると削除されます。
+- **曲探し**　曲名、編曲者、タグで検索し、楽器、難易度、提供元で絞り込めます。ハートを押しておくと、お気に入りだけを表示できます。Web 版のお気に入り、練習履歴、端末の楽譜はブラウザに保存されます。
+- **合奏**　「合奏のみ」で組み合わせ済みの楽譜を探すか、曲一覧から自分で2曲を選びます。同時に試聴しながら音量を個別に調整でき、合奏用のリンクも共有できます。
+- **音楽タイル**　配置図を開くと、ユノが道に沿って歩く様子を見ながら試聴できます。自分で操作して音を鳴らすことも、設計図コード付きの楽譜だけを探すこともできます。
+- **言語**　日本語、簡体字中国語、英語に対応し、選んだ言語を記憶します。初回はブラウザの優先言語に中国語が含まれていれば、簡体字中国語で表示します。
 
-ホーム上部、または各ページの下部で **English・简体中文・日本語** を切り替えられます。手動で選んだ言語はこのブラウザに保存され、次回から優先されます。未選択の場合、ブラウザの優先言語に中国語が含まれていれば簡体字中国語で表示します。含まれていなければ英語と日本語のうち優先順位が高い方を使い、どちらもなければ簡体字中国語で表示します。URLや曲名、投稿者の記載内容は変わりません。
+## 📱 Android 版と Windows 版
 
-ゲーム内のリコーダーは1オクターブの7音で、半音がありません。移調して範囲外の音を同じ音名に折り返し、半音は近くの音に置き換えています。サビのみのアレンジもあります。
+[ダウンロードページ](https://bugu-tunes.yixiaojiu.top/download)から Android ARM64 版の APK または Windows x64 版の ZIP を入手できます。初回の読み込み後は、オフラインでもキャッシュした楽譜の閲覧、作譜、試聴ができます。
+
+リコーダーとギターはゲーム内の自動演奏に対応しています。Android 版ではユーザー補助サービスとフローティングボタン、Windows 版ではショートカットキーを使います。音楽タイルは配置の確認や試遊ができます。
+
+**自動演奏はゲームの規約に違反し、アカウントの利用制限や停止につながるおそれがあります。** 試聴、練習、作譜には自動演奏の有効化は不要です。
 
 ## ✍️ 作成・取り込み・投稿
 
@@ -46,37 +53,18 @@
 - **[AIで取り込む](https://bugu-tunes.yixiaojiu.top/import)** で表示言語に合ったプロンプトをコピーし、AIに曲名と一緒に送ります。数字譜があれば添えてください。回答のJSONだけを貼り付け、試聴して確認します。
 - **曲一覧に投稿** するには投稿者アカウントでログインします。メールは任意です。作成画面または端末の楽譜から投稿し、「マイ楽譜 → 投稿履歴」で審査状況を確認できます。改訂版の提出、審査中の投稿の取り消し、公開の取り下げも可能です。改訂版の審査中は元の楽譜が公開されます。
 - 公開中の楽譜は `/song?id=xxxxxxxx` で共有できます。曲名を変更してもIDは変わりません。端末にのみ保存した楽譜は、保存したブラウザでしか開けません。
-- [アプリのダウンロードページ](https://bugu-tunes.yixiaojiu.top/download)で Android 版の公開状況を確認できます。公開後はここからダウンロードできます。
-- 非営利のプロジェクトで公開楽譜を利用する場合は、編曲者名、プロフィールと元の楽譜へのリンクを残してください。[楽譜の利用ガイド](https://bugu-tunes.yixiaojiu.top/usage)に表記例、曲一覧の取得先と同期方法を掲載しています。
+- 音やリズムの間違い、楽譜の欠落を見つけたら、ログインして公開楽譜のページの旗を押してください。該当する小節を添えると確認しやすくなります。
 
-## 📝 記号とJSON
+## 🔗 自分のアプリで楽譜を使う
 
-| 記号 | 意味 |
-| --- | --- |
-| `A S D F J K L` | ドレミファソラシ。スペースで拍を区切ります。数字の `1〜7` も使えます。 |
-| `-` | 前の音や休符を1拍延ばします。 |
-| `0` | 1拍休みます。 |
-| `[AS]` | 1拍を均等に分けます。ここではAとSが半拍ずつです。 |
-| `A [-S]` | Aを1拍半伸ばし、続けてSを半拍弾きます。 |
-| `\|` | 小節線。拍数には含みません。 |
+- **公開楽譜の取得に登録は不要です。** [ID で1曲を取得](https://bugu-tunes.yixiaojiu.top/usage#song)するか、[曲一覧を同期](https://bugu-tunes.yixiaojiu.top/usage#catalogs)できます。非営利のプロジェクトで利用する際は[利用ルール](https://bugu-tunes.yixiaojiu.top/usage#rules)に従い、[編曲者名、プロフィール、元の楽譜へのリンク](https://bugu-tunes.yixiaojiu.top/usage#credit)を残してください。
+- **「アプリで開く」に掲載するには**、[連携ガイド](https://bugu-tunes.yixiaojiu.top/usage#integrations)に沿って GitHub の Issue から申請します。Web 版、Android 版、Windows 版の URL をまとめて登録できます。審査後は対応する公開楽譜からアプリを開けます。[リンク](https://bugu-tunes.yixiaojiu.top/usage#protocol)で渡す情報は `from=bugu-tunes` と `song_id` のみです。
 
-取り込みには `title`、`bpm`、`sheet` が必要です。IDは自動生成されます。`instrument`（`recorder`、`guitar`、`music_tiles`）、`subtitle`、`author`、`author_url`、`notes`、`tags`、`difficulty`（1〜3）は任意です。プロフィールURLを指定するときは `author` を入力し、HTTPまたはHTTPSのリンクを使います。不要な項目は省略してください。未対応の項目や不正な記号があればエラーを表示します。
+## 📝 記譜ルールと JSON
 
-`sheet` は数字で保存します。従来の英字譜も読み込めます。`music_tiles` では `1'` が高いド、`[71']` はシと高いドを半拍ずつ表します。 `(15)` はドとソを並べて同時に鳴らし、`[(15)(26)]` は各組を半拍ずつ鳴らします。2枚の境目を走り、単音は中央に置きます。任意の `blueprint_codes` は設計図コードを順に並べた文字列配列です。1行に1件入力します。公開後、設計図コードだけの変更はすぐに反映されます。それ以外の修正には審査が必要です。配置図の空きマスは空けたまま矢印に沿って走ってください。
+JSON の取り込みには `title`、`bpm`、`sheet` が必要です。新しい楽譜は数字譜で保存します。リコーダーとギターは英字譜も取り込めます。詳しくは[データ形式](https://bugu-tunes.yixiaojiu.top/usage#fields)と[記譜ルール](https://bugu-tunes.yixiaojiu.top/usage#notation)をご覧ください。
 
-```json
-{
-  "title": "团子大家族",
-  "subtitle": "だんご大家族 · 《CLANNAD》· 作曲 麻枝准",
-  "author": "布谷小调",
-  "tags": ["动漫", "治愈"],
-  "difficulty": 2,
-  "bpm": 120,
-  "sheet": "[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 5 6 4 - |\n[21] 4 4 5 | 5 6 4 1 |\n[21] 4 4 5 | 4 - - - |"
-}
-```
-
-[各言語のプロンプト](apps/web/src/features/import/import-prompt.ts) はテスト済みの共通サンプルを使用します。収録曲の形式は [きらきら星](apps/web/src/songs/twinkle-star.ts) と [曲一覧の登録ファイル](apps/web/src/songs/song-list.ts) を参照してください。収録曲には固有のIDと `published_at`、`updated_at` が必要です。プレイヤーの投稿はサイト上で受け付けます。
+音楽タイルの設計図コードは1件ずつ追加します。`blueprint_codes` は入力順の文字列配列です。公開後にコードだけを変更した場合はすぐに反映されます。
 
 ## 🎹 MIDIから変換する
 
@@ -117,9 +105,10 @@ pnpm build
 | パス | 内容 |
 | --- | --- |
 | [apps/web/src/app](apps/web/src/app) | Next.jsのページとメタデータ |
-| [apps/web/src/features](apps/web/src/features) | 曲一覧、演奏、ガイド、編集、取り込み、インストール、アカウント、審査 |
+| [apps/web/src/features](apps/web/src/features) | 曲一覧、演奏、ガイド、編集、取り込み、ダウンロード、アカウント、審査 |
 | [apps/web/src/i18n](apps/web/src/i18n) | i18nextの辞書と言語設定 |
 | [apps/web/src/songs](apps/web/src/songs) | 収録されている楽譜 |
+| [apps/client](apps/client) | Flutter アプリと Android・Windows のネイティブコード |
 | [apps/api](apps/api) | Hono APIと[D1テーブル定義](apps/api/migrations) |
 | [packages/shared](packages/shared) | 楽譜の型、解析、バリデーション |
 

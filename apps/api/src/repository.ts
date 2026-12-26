@@ -378,16 +378,16 @@ export class CommunityRepository {
     return result.results.map(rowToCommunitySong);
   }
 
-  async areEnsembleTargetsPublished(ids: string[]): Promise<boolean> {
-    const count = await this.db
+  async publishedEnsembleIds(ids: string[]): Promise<string[]> {
+    const rows = await this.db
       .prepare(
-        `SELECT COUNT(*) AS count FROM community_songs
+        `SELECT id FROM community_songs
        WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL
          AND instrument IN ('recorder', 'guitar')`,
       )
       .bind(JSON.stringify(ids))
-      .first<number>("count");
-    return count === ids.length;
+      .all<{ id: string }>();
+    return rows.results.map((row) => row.id);
   }
 
   async findPublishedSong(songId: string): Promise<CommunitySong | null> {

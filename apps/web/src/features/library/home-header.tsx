@@ -108,7 +108,7 @@ export function HomeHeader() {
                   >
                     <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" />
                   </svg>
-                  {t("usage.title")}
+                  {t("usage.developers")}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />

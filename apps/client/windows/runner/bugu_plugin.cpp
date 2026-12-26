@@ -10,6 +10,7 @@
 #include <cctype>
 #include <filesystem>
 #include <map>
+#include <regex>
 #include <thread>
 #include <utility>
 
@@ -747,6 +748,21 @@ void BuguPlugin::HandleMethodCall(
                         SW_SHOWNORMAL);
     result->Success(
         flutter::EncodableValue(reinterpret_cast<intptr_t>(res) > 32));
+    return;
+  }
+
+  if (method == "openSongApp") {
+    const std::string url = call.arguments() ? AsString(*call.arguments()) : "";
+    static const std::regex pattern(
+        "bugu-[a-z][a-z0-9-]{1,31}://import[?]from=bugu-tunes&song_id=[a-z0-9]{8}");
+    if (!std::regex_match(url, pattern)) {
+      result->Success(flutter::EncodableValue(false));
+      return;
+    }
+    const std::wstring link = Utf16FromUtf8(url);
+    const HINSTANCE res = ::ShellExecuteW(hwnd_, L"open", link.c_str(),
+                                          nullptr, nullptr, SW_SHOWNORMAL);
+    result->Success(flutter::EncodableValue(reinterpret_cast<intptr_t>(res) > 32));
     return;
   }
 

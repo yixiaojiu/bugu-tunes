@@ -409,10 +409,38 @@ class _SongPageState extends State<_SongPage>
     }
   }
 
+  Future<void> openIntegration(Uri uri) async {
+    if (mode == PlayerMode.rhythm) preview.currentState?._stopRhythm();
+    await home.audio.stop();
+    if (!mounted) return;
+    if (uri.scheme == 'https') {
+      await home.visit(uri.toString());
+      return;
+    }
+    final opened = await controls.invokeMethod<bool>(
+      'openSongApp',
+      uri.toString(),
+    );
+    if (mounted && opened == false) {
+      home.notice(
+        home.t(
+          '无法打开应用，请先确认已安装',
+          'Could not open the app. Check that it is installed.',
+          'アプリを開けません。インストール済みか確認してください',
+        ),
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     controls.invokeMethod<void>('awake', true);
+    if (!song.local) {
+      home.catalog.update(Feed.integrations).then((changed) {
+        if (changed && mounted) setState(() {});
+      });
+    }
   }
 
   @override
@@ -637,6 +665,106 @@ class _SongPageState extends State<_SongPage>
           ),
         ),
     ];
+    Widget appItem(SongIntegration app, Map<String, Uri> links) {
+      final identity = SizedBox(
+        width: 228,
+        child: Row(
+          spacing: 10,
+          children: [
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: cream,
+              foregroundImage: app.icon == null
+                  ? null
+                  : NetworkImage(app.icon!),
+              child: Text(app.name.characters.first),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    app.name,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    app.homepage.host,
+                    style: const TextStyle(color: softInk, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            if (links.length == 1)
+              const Icon(Icons.north_east_rounded, size: 16),
+          ],
+        ),
+      );
+      if (links.length == 1) {
+        return MenuItemButton(
+          onPressed: () => openIntegration(links.values.single),
+          child: identity,
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            identity,
+            SizedBox(
+              width: 228,
+              child: Row(
+                spacing: 6,
+                children: [
+                  for (final link in links.entries)
+                    Expanded(
+                      flex: link.key == 'web' ? 2 : 3,
+                      child: MenuItemButton(
+                        style: MenuItemButton.styleFrom(
+                          backgroundColor: lilac.withValues(alpha: .2),
+                          foregroundColor: ink,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        onPressed: () => openIntegration(link.value),
+                        child: Center(
+                          child: Text(switch (link.key) {
+                            'windows' => t(
+                              'Windows 客户端',
+                              'Windows app',
+                              'Windows 版',
+                            ),
+                            'android' => t(
+                              'Android 客户端',
+                              'Android app',
+                              'Android 版',
+                            ),
+                            'web' => t('网页版', 'Web', 'Web 版'),
+                            _ => throw ArgumentError(link.key),
+                          }),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final apps = [
+      if (!convertedPreview)
+        for (final app in home.catalog.integrations)
+          if (app.linksFor(song) case final links when links.isNotEmpty)
+            appItem(app, links),
+    ];
+    final openLabel = t('打开方式', 'Open with', 'アプリで開く');
     final titleActions = Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -711,6 +839,34 @@ class _SongPageState extends State<_SongPage>
                 child: exportButton,
               ),
             ),
+        if (apps.isNotEmpty)
+          MenuAnchor(
+            alignmentOffset: const Offset(0, 8),
+            style: MenuStyle(
+              backgroundColor: const WidgetStatePropertyAll(Colors.white),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+            ),
+            menuChildren: [
+              ...apps,
+              const Divider(height: 8),
+              MenuItemButton(
+                onPressed: () =>
+                    openIntegration(Uri.parse('$site/usage#integrations')),
+                child: Text(t('应用接入', 'App integration', 'アプリ連携')),
+              ),
+            ],
+            builder: (context, controller, child) => Tooltip(
+              message: openLabel,
+              child: _roundAction(
+                Icons.open_in_new_rounded,
+                label: openLabel,
+                onTap: () =>
+                    controller.isOpen ? controller.close() : controller.open(),
+              ),
+            ),
+          ),
         if (!tile)
           _roundAction(
             Icons.music_note_rounded,

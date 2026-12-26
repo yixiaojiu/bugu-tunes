@@ -1354,7 +1354,7 @@ class _EditorState extends State<_Editor> {
           ],
         ),
         TextButton(
-          onPressed: () => h.visit('$site/usage'),
+          onPressed: () => h.visit('$site/usage#rules'),
           child: Text.rich(
             TextSpan(
               text: t(
@@ -1365,7 +1365,7 @@ class _EditorState extends State<_Editor> {
               style: _fieldLabel,
               children: [
                 TextSpan(
-                  text: t('曲谱使用说明', 'Guide', '利用ガイド'),
+                  text: t('曲谱使用规范', 'Score usage guidelines', '楽譜の利用ルール'),
                   style: const TextStyle(decoration: TextDecoration.underline),
                 ),
               ],

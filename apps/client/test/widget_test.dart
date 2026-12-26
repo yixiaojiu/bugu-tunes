@@ -35,6 +35,7 @@ void main() {
         Feed.community => {'songs': []},
         Feed.version => {'android': null},
         Feed.announcements => [],
+        Feed.integrations => [],
       };
       File('${dir.path}/${feed.name}.json').writeAsStringSync(
         jsonEncode({
@@ -68,6 +69,9 @@ void main() {
       if (call.method != 'writeDiagnostic') calls.add(call.method);
       final a = call.arguments;
       switch (call.method) {
+        case 'openSongApp':
+          openedUrl = a as String;
+          return false;
         case 'openUrl':
           openedUrl = a as String;
           return true;
@@ -852,6 +856,52 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
+  testWidgets('打开方式只显示匹配的应用，原生跳转只传公开 ID 和来源', (tester) async {
+    final file = File('${dir.path}/integrations.json');
+    final config = jsonDecode(file.readAsStringSync());
+    config['data'] = [
+      {
+        'id': 'demo',
+        'name': 'Demo',
+        'homepage': 'https://example.com',
+        'instruments': ['recorder'],
+        'targets': {
+          'android': 'bugu-demo://import',
+          'web': 'https://example.com/import',
+        },
+      },
+      {
+        'id': 'other',
+        'name': 'Other',
+        'homepage': 'https://other.example',
+        'instruments': ['guitar'],
+        'targets': {'web': 'https://other.example/import'},
+      },
+    ];
+    file.writeAsStringSync(jsonEncode(config));
+    link = 'm4g9s2k7';
+    await open(tester, size: const Size(360, 800));
+    await tap(tester, '打开方式');
+    expect(find.text('Other'), findsNothing);
+    expect(find.text('Demo'), findsOneWidget);
+    expect(find.text('Windows 客户端'), findsNothing);
+    expect(
+      tester.getCenter(find.text('Android 客户端')).dx,
+      lessThan(tester.getCenter(find.text('网页版')).dx),
+    );
+    await tap(tester, '网页版');
+    expect(
+      openedUrl,
+      'https://example.com/import?from=bugu-tunes&song_id=m4g9s2k7',
+    );
+    expect(find.text('Demo'), findsNothing);
+    await tap(tester, '打开方式');
+    await tap(tester, 'Android 客户端');
+    expect(find.text('无法打开应用，请先确认已安装'), findsOneWidget);
+    expect(calls, contains('openSongApp'));
+    expect(openedUrl, 'bugu-demo://import?from=bugu-tunes&song_id=m4g9s2k7');
+  });
+
   testWidgets('安卓导出按当前键位复制，JSON 保留数字谱，分享公开链接', (tester) async {
     final data = jsonDecode(
       File('${dir.path}/builtin.json').readAsStringSync(),
@@ -870,6 +920,7 @@ void main() {
       () => channel.setMockMethodCallHandler(SystemChannels.platform, null),
     );
 
+    expect(find.text('打开方式'), findsNothing);
     await tap(tester, 'ASD');
     await tap(tester, '导出');
     expect(find.text('ASD'), findsNWidgets(2));
@@ -1008,17 +1059,17 @@ void main() {
     expect(find.text('复制合奏链接'), findsNothing);
   });
 
-  testWidgets('写谱页可直接打开使用说明，不触发投稿', (tester) async {
+  testWidgets('写谱页可直接打开曲谱使用规范，不触发投稿', (tester) async {
     await open(tester, size: const Size(320, 640));
     await editTap(tester, '创作');
     await editTap(tester, '自己写谱');
-    final usage = find.textContaining('曲谱使用说明');
+    final usage = find.textContaining('曲谱使用规范');
     expect(usage, findsOneWidget);
     expect(openedUrl, isNull);
     await tester.ensureVisible(usage);
     await tester.tap(usage);
     await tester.pumpAndSettle();
-    expect(openedUrl, '$site/usage');
+    expect(openedUrl, '$site/usage#rules');
     expect(find.text('提交审核'), findsOneWidget);
   });
 

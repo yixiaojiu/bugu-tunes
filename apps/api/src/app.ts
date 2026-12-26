@@ -88,6 +88,15 @@ function matchesIfNoneMatch(headerValue: string | undefined, etag: string | null
   });
 }
 
+function conditionalResponse(c: Context<{ Bindings: Env }>, response: Response): Response {
+  if (!matchesIfNoneMatch(c.req.header("If-None-Match"), response.headers.get("ETag"))) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Length");
+  return new Response(null, { status: 304, headers });
+}
+
 function isHttpsRequest(c: Context<{ Bindings: Env }>): boolean {
   return new URL(c.req.url).protocol === "https:";
 }
@@ -110,7 +119,10 @@ export function createApp(options: AppOptions = {}) {
   const app = new Hono<{ Bindings: Env }>();
   const reporting = new Set<string>();
 
-  async function purgeSongsListCache(c: Context<{ Bindings: Env }>): Promise<void> {
+  async function purgeSongsListCache(
+    c: Context<{ Bindings: Env }>,
+    songId?: string,
+  ): Promise<void> {
     const cache = resolveCache();
     if (cache === null) {
       return;
@@ -120,6 +132,7 @@ export function createApp(options: AppOptions = {}) {
       cache.delete(buildSongsListCacheKey(origin, "v1")),
       cache.delete(buildSongsListCacheKey(origin, "v2")),
       cache.delete(buildSongsListCacheKey(origin, "v3")),
+      songId && cache.delete(`${origin}/api/v3/songs/${songId}`),
     ]);
   }
 
@@ -195,6 +208,64 @@ export function createApp(options: AppOptions = {}) {
     return auth;
   }
 
+  // 仅允许单曲公开读取跨域，不经过下方带凭据的站内 CORS 中间件。
+  const songPath = "/api/v3/songs/:id";
+  const publicRead = cors({
+    origin: "*",
+    allowMethods: ["GET", "HEAD"],
+    allowHeaders: ["If-None-Match"],
+    exposeHeaders: ["ETag", "X-Cache"],
+    maxAge: 86400,
+  });
+  app.options(songPath, publicRead);
+  app.get(songPath, publicRead, async (c) => {
+    const id = c.req.param("id");
+    if (!/^[a-z0-9]{8}$/.test(id)) return c.json({ error: "Song not found" }, 404);
+    const cache = resolveCache();
+    const key = `${new URL(c.req.url).origin}/api/v3/songs/${id}`;
+    const cached = await cache?.match(key);
+    if (cached) {
+      const response = new Response(cached.body, cached);
+      response.headers.set("X-Cache", "HIT");
+      return conditionalResponse(c, response);
+    }
+
+    const repo = new CommunityRepository(c.env.DB);
+    const builtin = builtInSongs.find((song) => song.id === id);
+    const published = builtin ?? (await repo.findPublishedSong(id));
+    if (!published) return c.json({ error: "Song not found" }, 404);
+    const song = numericSong(published);
+    if (!builtin && song.ensemble) {
+      const ids = song.ensemble
+        .map((link) => link.song_id)
+        .filter((key) => !builtinInstruments.has(key));
+      const available = ids.length ? await repo.publishedEnsembleIds(ids) : [];
+      song.ensemble = song.ensemble.filter(({ song_id }) =>
+        builtinInstruments.has(song_id)
+          ? builtinInstruments.get(song_id) !== "music_tiles"
+          : available.includes(song_id),
+      );
+      if (!song.ensemble.length) delete song.ensemble;
+    }
+    // 署名使用 author / author_url，跨站导入无需站内账号标识。
+    const { owner_user_id, owner_username, ...score } = song as Song & {
+      owner_user_id?: string;
+      owner_username?: string;
+    };
+    const body = JSON.stringify(score);
+    const response = new Response(body, {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, must-revalidate",
+        Expires: new Date(Date.parse(now()) + PUBLIC_CACHE_TTL_MS).toUTCString(),
+        ETag: `"${(await sha256Hex(body)).slice(0, 16)}"`,
+        "X-Cache": "MISS",
+      },
+    });
+    if (cache) await runBackground(c, cache.put(key, response.clone()));
+    return conditionalResponse(c, response);
+  });
+
   app.use("/api/*", async (c, next) => {
     const origin = c.req.header("Origin");
     if (
@@ -229,7 +300,6 @@ export function createApp(options: AppOptions = {}) {
     await runBackground(c, recordSongsFeedVisit(c, version, now()));
     const cache = resolveCache();
     const cacheKey = buildSongsListCacheKey(new URL(c.req.url).origin, version);
-    const ifNoneMatch = c.req.header("If-None-Match");
 
     const cached = await cache?.match(cacheKey);
     let response: Response;
@@ -277,12 +347,7 @@ export function createApp(options: AppOptions = {}) {
       );
       if (cache !== null) await runBackground(c, cache.put(cacheKey, response.clone()));
     }
-    if (matchesIfNoneMatch(ifNoneMatch, response.headers.get("ETag"))) {
-      const headers = new Headers(response.headers);
-      headers.delete("Content-Length");
-      return new Response(null, { status: 304, headers });
-    }
-    return response;
+    return conditionalResponse(c, response);
   }
 
   app.get("/api/v1/songs", (c) => handlePublicSongsList(c, "v1"));
@@ -531,7 +596,8 @@ export function createApp(options: AppOptions = {}) {
       const communityIds = ids.filter((id) => !builtinInstruments.has(id));
       if (
         ids.some((id) => id === songId || builtinInstruments.get(id) === "music_tiles") ||
-        (communityIds.length && !(await repo.areEnsembleTargetsPublished(communityIds)))
+        (communityIds.length &&
+          (await repo.publishedEnsembleIds(communityIds)).length !== communityIds.length)
       ) {
         return c.json({ error: messages.ensemble[requestLanguage(c)] }, 400);
       }
@@ -547,7 +613,12 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: result.error[requestLanguage(c)] }, result.status);
     }
     if ("song" in result) {
-      await resolveCache()?.delete(buildSongsListCacheKey(new URL(c.req.url).origin, "v3"));
+      const origin = new URL(c.req.url).origin;
+      const cache = resolveCache();
+      await Promise.all([
+        cache?.delete(buildSongsListCacheKey(origin, "v3")),
+        cache?.delete(`${origin}/api/v3/songs/${result.song.id}`),
+      ]);
       return c.json({ song: result.song });
     }
     const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
@@ -594,7 +665,7 @@ export function createApp(options: AppOptions = {}) {
     }
 
     if (result.unpublished) {
-      await purgeSongsListCache(c);
+      await purgeSongsListCache(c, songId);
     }
     return c.json({ deleted: true, song_id: songId, unpublished: result.unpublished });
   });
@@ -718,7 +789,7 @@ export function createApp(options: AppOptions = {}) {
     }
 
     if (body.decision === "approve") {
-      await purgeSongsListCache(c);
+      await purgeSongsListCache(c, result.submission.song_id);
     }
     return c.json({ submission: result.submission, song: result.song });
   });
@@ -770,7 +841,7 @@ export function createApp(options: AppOptions = {}) {
     const repo = new CommunityRepository(c.env.DB);
     const changed = await repo.requestChanges(c.req.param("id"), body.updated_at, note, now());
     if (!changed) return c.json({ error: messages.changed[lang] }, 409);
-    await purgeSongsListCache(c);
+    await purgeSongsListCache(c, c.req.param("id"));
     return c.json({ unpublished: true });
   });
 
@@ -787,7 +858,7 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: messages.missing[requestLanguage(c)] }, 404);
     }
 
-    await purgeSongsListCache(c);
+    await purgeSongsListCache(c, songId);
     return c.json({ deleted: true, song_id: songId });
   });
 

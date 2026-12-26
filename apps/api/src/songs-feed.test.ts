@@ -12,6 +12,43 @@ import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpe
 import { createTestD1Database } from "./test-helpers/sqlite-d1";
 
 describe("公开曲库接口与边缘缓存", () => {
+  it("单曲 GET 可跨域且复用缓存，其他 API 仍限制来源", async () => {
+    const { app, env } = setup({}, undefined, createMemoryCache());
+    const path = `/api/v3/songs/${builtin.builtInSongs[0].id}`;
+    const headers = { Origin: "https://partner.example" };
+    const first = await app.request(path, { headers }, env);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(first.headers.has("Access-Control-Allow-Credentials")).toBe(false);
+    expect(await first.json()).toMatchObject({ id: builtin.builtInSongs[0].id });
+    const preflight = await app.request(
+      path,
+      {
+        method: "OPTIONS",
+        headers: {
+          ...headers,
+          "Access-Control-Request-Method": "GET",
+          "Access-Control-Request-Headers": "If-None-Match",
+        },
+      },
+      env,
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("Access-Control-Allow-Headers")).toContain("If-None-Match");
+    const again = await app.request(
+      path,
+      { headers: { ...headers, "If-None-Match": first.headers.get("ETag")! } },
+      env,
+    );
+    expect(again.status).toBe(304);
+    expect(again.headers.get("X-Cache")).toBe("HIT");
+    expect(again.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    for (const url of ["/api/v3/songs", "/api/v1/auth/me"]) {
+      expect((await app.request(url, { headers }, env)).status).toBe(403);
+    }
+    expect((await app.request(path, { method: "POST", headers }, env)).status).toBe(403);
+  });
+
   it("站长推荐仅随 v3 内置曲库下发，只改搭配也会更新 ETag", async () => {
     const { app, env } = setup({}, undefined, null);
     const picks = vi.spyOn(builtin, "ensemblePicks", "get");
@@ -134,6 +171,8 @@ describe("公开曲库接口与边缘缓存", () => {
       },
       admin.cookie,
     );
+    const single = `/api/v3/songs/${created.data.submission.song_id}`;
+    expect((await app.request(single, {}, env)).status).toBe(404);
     await jsonRequest(
       app,
       env,
@@ -151,6 +190,17 @@ describe("公开曲库接口与边缘缓存", () => {
     expect(afterApprove.headers.get("etag")).not.toBe(firstEtag);
     expect(afterApprove.data.songs).toHaveLength(1);
 
+    const score = await jsonRequest<CommunitySong>(app, env, single);
+    expect(score.data).toMatchObject({
+      id: created.data.submission.song_id,
+      sheet: SAMPLE_SONG.sheet,
+      author: SAMPLE_SONG.author,
+    });
+    expect(score.data).not.toHaveProperty("owner_user_id");
+    expect(score.data).not.toHaveProperty("owner_username");
+    const calls = prepareCalls;
+    expect((await app.request(single, {}, env)).headers.get("X-Cache")).toBe("HIT");
+    expect(prepareCalls).toBe(calls);
     await jsonRequest(
       app,
       env,
@@ -158,6 +208,7 @@ describe("公开曲库接口与边缘缓存", () => {
       { method: "DELETE" },
       admin.cookie,
     );
+    expect((await app.request(single, {}, env)).status).toBe(404);
     const afterAdminDelete = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(afterAdminDelete.headers.get("x-cache")).toBe("MISS");
     expect(afterAdminDelete.data.songs).toHaveLength(0);
