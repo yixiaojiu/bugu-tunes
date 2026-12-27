@@ -80,6 +80,14 @@ export function HomeHeader() {
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
+                <Link href="/support" prefetch={false}>
+                  <svg aria-hidden viewBox="0 0 24 24" className="size-4 fill-[#ef6992]">
+                    <path d="M12 21C9 18.7 2 14 2 8.4a5.6 5.6 0 0 1 10-3.3 5.6 5.6 0 0 1 10 3.3C22 14 15 18.7 12 21Z" />
+                  </svg>
+                  {t("support.title")}
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
                 <Link href="/friends">
                   <svg
                     aria-hidden

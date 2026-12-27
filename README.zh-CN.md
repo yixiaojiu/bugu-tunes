@@ -10,6 +10,8 @@
 
 [逛曲库](https://bugu-tunes.yixiaojiu.top) · [弹一首《小星星》](https://bugu-tunes.yixiaojiu.top/song?id=plgvcyls) · [自己写谱](https://bugu-tunes.yixiaojiu.top/create) · [客户端下载](https://bugu-tunes.yixiaojiu.top/download) · [开发者文档](https://bugu-tunes.yixiaojiu.top/usage)
 
+💗 在爱发电支持布谷小调 · <https://ifdian.net/a/yixiaojiu>
+
 ![Next.js](https://img.shields.io/badge/Next.js-16-000?logo=nextdotjs)
 ![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)

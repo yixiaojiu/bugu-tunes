@@ -15,3 +15,7 @@ AI_REVIEW_API_KEY=
 
 # Pages 端仅在审核 Worker 已正常运行后设为 true，停止逐条发送待审通知。
 AI_REVIEW_ENABLED=false
+
+# 赞助人数统计。爱发电开发者后台获取，线上仅配置为 Pages Secrets。
+AFDIAN_USER_ID=
+AFDIAN_API_TOKEN=

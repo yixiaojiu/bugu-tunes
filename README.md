@@ -10,6 +10,8 @@
 
 [Browse the library](https://bugu-tunes.yixiaojiu.top) · [Play Twinkle, Twinkle, Little Star](https://bugu-tunes.yixiaojiu.top/song?id=plgvcyls) · [Open the editor](https://bugu-tunes.yixiaojiu.top/create) · [Download apps](https://bugu-tunes.yixiaojiu.top/download) · [Developer docs](https://bugu-tunes.yixiaojiu.top/usage)
 
+💗 Support Bugu Tunes on Afdian · <https://ifdian.net/a/yixiaojiu>
+
 ![Next.js](https://img.shields.io/badge/Next.js-16-000?logo=nextdotjs)
 ![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)

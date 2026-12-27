@@ -1,5 +1,8 @@
 export interface Env {
   DB: D1Database;
+  SUPPORT_CACHE?: KVNamespace;
+  AFDIAN_USER_ID?: string;
+  AFDIAN_API_TOKEN?: string;
   ANALYTICS?: AnalyticsEngineDataset;
   CF_ACCOUNT_ID?: string;
   CF_ANALYTICS_TOKEN?: string;
