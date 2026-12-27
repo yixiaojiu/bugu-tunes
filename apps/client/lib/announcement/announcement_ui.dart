@@ -77,7 +77,7 @@ extension _Announcements on _RecorderPageState {
                   const SizedBox(width: 8),
                   if (item.important) ...[
                     _sheetTag(
-                      t('重要', 'Important', '重要'),
+                      t('重要', '重要', 'Important', '重要'),
                       const Color(0xffffe5eb),
                       const Color(0xffb54153),
                     ),
@@ -102,7 +102,7 @@ extension _Announcements on _RecorderPageState {
           ),
         ),
         IconButton(
-          tooltip: t('关闭公告', 'Dismiss announcement', 'お知らせを閉じる'),
+          tooltip: t('关闭公告', '關閉公告', 'Dismiss announcement', 'お知らせを閉じる'),
           icon: const Icon(Icons.close_rounded, size: 18, color: softInk),
           onPressed: () => markRead(item),
         ),
@@ -112,11 +112,11 @@ extension _Announcements on _RecorderPageState {
 
   Widget announcementMeta(Announcement item) {
     final type = switch (item.type) {
-      'update' => t('功能更新', 'Update', 'アップデート'),
-      'maintenance' => t('维护通知', 'Maintenance', 'メンテナンス'),
-      'event' => t('活动', 'Event', 'イベント'),
-      'warning' => t('风险提醒', 'Warning', '注意'),
-      'community' => t('社区', 'Community', 'コミュニティ'),
+      'update' => t('功能更新', '功能更新', 'Update', 'アップデート'),
+      'maintenance' => t('维护通知', '維護通知', 'Maintenance', 'メンテナンス'),
+      'event' => t('活动', '活動', 'Event', 'イベント'),
+      'warning' => t('风险提醒', '風險提醒', 'Warning', '注意'),
+      'community' => t('社区', '社群', 'Community', 'コミュニティ'),
       _ => throw FormatException(item.type),
     };
     return Wrap(
@@ -138,10 +138,10 @@ extension _Announcements on _RecorderPageState {
           style: _fieldLabel,
         ),
         if (item.expired(DateTime.now()))
-          Text(t('已结束', 'Ended', '終了'), style: _fieldLabel)
+          Text(t('已结束', '已結束', 'Ended', '終了'), style: _fieldLabel)
         else if (item.important)
           Text(
-            t('重要', 'Important', '重要'),
+            t('重要', '重要', 'Important', '重要'),
             style: _fieldLabel.copyWith(color: const Color(0xffb54153)),
           ),
       ],
@@ -154,8 +154,8 @@ extension _Announcements on _RecorderPageState {
       builder: (ctx, _, _) => _scrollPage([
         const SizedBox(height: 28),
         _PageIntro(
-          title: t('公告', 'Announcements', 'お知らせ'),
-          back: t('← 返回', '← Back', '← 戻る'),
+          title: t('公告', '公告', 'Announcements', 'お知らせ'),
+          back: t('← 返回', '← 返回', '← Back', '← 戻る'),
           onBack: () => Navigator.pop(ctx),
         ),
         if (announcementHistory.isEmpty)
@@ -164,10 +164,11 @@ extension _Announcements on _RecorderPageState {
               catalog.errors.contains(Feed.announcements)
                   ? t(
                       '公告加载失败',
+                      '公告載入失敗',
                       'Could not load announcements',
                       'お知らせを読み込めませんでした',
                     )
-                  : t('暂无公告', 'No announcements yet', 'お知らせはありません'),
+                  : t('暂无公告', '目前沒有公告', 'No announcements yet', 'お知らせはありません'),
               style: _supportingText,
               textAlign: TextAlign.center,
             ),
@@ -266,7 +267,7 @@ extension _Announcements on _RecorderPageState {
                         style: IconButton.styleFrom(
                           backgroundColor: Colors.white,
                         ),
-                        tooltip: t('关闭', 'Close', '閉じる'),
+                        tooltip: t('关闭', '關閉', 'Close', '閉じる'),
                         icon: const Icon(Icons.close_rounded),
                       ),
                     ),

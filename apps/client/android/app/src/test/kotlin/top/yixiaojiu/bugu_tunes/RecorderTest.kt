@@ -1,5 +1,6 @@
 package top.yixiaojiu.bugu_tunes
 
+import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -143,9 +144,16 @@ class RecorderTest {
     }
 
     @Test fun localeUsesChinesePreferenceThenDeviceOrder() {
-        assertEquals("zh",preferredLanguage(listOf("en","zh")))
-        assertEquals("ja",preferredLanguage(listOf("fr","ja","en")))
-        assertEquals("zh",preferredLanguage(listOf("fr")))
+        fun preferred(vararg tags: String) = preferredLanguage(tags.map(Locale::forLanguageTag))
+        assertEquals("zh", preferred("en", "zh"))
+        assertEquals("zh-TW", preferred("en", "zh-TW", "zh-CN"))
+        assertEquals("zh-TW", preferred("zh-HK"))
+        assertEquals("zh-TW", preferred("zh-MO"))
+        assertEquals("zh-TW", preferred("zh-Hant-CN"))
+        assertEquals("zh", preferred("zh-Hans-TW"))
+        assertEquals("zh", preferred("zh-CN", "zh-TW"))
+        assertEquals("ja", preferred("fr", "ja", "en"))
+        assertEquals("zh", preferred("fr"))
     }
 
     @Test fun referenceScreen() {

@@ -257,7 +257,7 @@ export function TilePlayer({
                           .map((n, i) => (n ? TILE_SYMBOLS[i] + " × " + n : ""))
                           .filter(Boolean)
                           .join("     "),
-                        Array.from(new Set([author, "布谷小调", url].filter(Boolean))).join(
+                        Array.from(new Set([author, t("site.name"), url].filter(Boolean))).join(
                           "    ·    ",
                         ),
                       )

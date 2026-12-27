@@ -4,6 +4,7 @@ import {
   type AuthUser,
   errorMessage,
   type Language,
+  languageFromTag,
   type LoginRequest,
   legacySong,
   normalizeOptionalEmail,
@@ -40,8 +41,8 @@ import { CommunityRepository } from "./repository";
 import { verifyTurnstileToken } from "./turnstile";
 
 function requestLanguage(c: Context<{ Bindings: Env }>): Language {
-  const language = c.req.header("Accept-Language")?.split(/[-,;]/, 1)[0].toLowerCase();
-  return language === "en" || language === "ja" ? language : "zh-CN";
+  const tag = c.req.header("Accept-Language")?.split(/[,;]/, 1)[0];
+  return (tag && languageFromTag(tag)) || "zh-CN";
 }
 
 // 边缘、浏览器和页面内存共用同一个 Expires，命中缓存时不重新计时。

@@ -265,7 +265,7 @@ class _TileGameState extends State<_TileGame>
                     board,
                     -1,
                     null,
-                    t('终点', 'End', 'ゴール'),
+                    t('终点', '終點', 'End', 'ゴール'),
                     scale: scale,
                     origin: center - (const Offset(36, 36) + foot * 24) * scale,
                     feet: hits.keys.toSet(),
@@ -281,7 +281,7 @@ class _TileGameState extends State<_TileGame>
                     children: [
                       IconButton(
                         style: control,
-                        tooltip: t('退出试玩', 'Exit trial', '試遊を終了'),
+                        tooltip: t('退出试玩', '退出試玩', 'Exit trial', '試遊を終了'),
                         icon: const Icon(Icons.arrow_back_rounded),
                         onPressed: () => Navigator.pop(context),
                       ),
@@ -317,7 +317,7 @@ class _TileGameState extends State<_TileGame>
                       ),
                       IconButton(
                         style: control,
-                        tooltip: t('回到起点', 'Restart', 'スタートに戻る'),
+                        tooltip: t('回到起点', '回到起點', 'Restart', 'スタートに戻る'),
                         icon: const Icon(Icons.restart_alt_rounded),
                         onPressed: reset,
                       ),
@@ -349,6 +349,7 @@ class _TileGameState extends State<_TileGame>
                         child: Text(
                           t(
                             'WASD / 方向键移动 · Shift 冲刺 · Space 慢走 · R 重来 · Esc 退出',
+                            'WASD / 方向鍵移動 · Shift 衝刺 · Space 慢走 · R 重來 · Esc 退出',
                             'WASD / Arrows move · Shift sprint · Space walk · R restart · Esc exit',
                             'WASD / 矢印で移動 · Shift ダッシュ · Space 歩く · R リセット · Esc 終了',
                           ),
@@ -366,7 +367,7 @@ class _TileGameState extends State<_TileGame>
                     bottom: 24,
                     left: size.width * .06,
                     child: Semantics(
-                      label: t('移动摇杆', 'Joystick', 'スティック'),
+                      label: t('移动摇杆', '移動搖桿', 'Joystick', 'スティック'),
                       child: Listener(
                         behavior: HitTestBehavior.opaque,
                         onPointerDown: (e) {
@@ -415,7 +416,7 @@ class _TileGameState extends State<_TileGame>
                     bottom: 36,
                     right: size.width * .06,
                     child: Semantics(
-                      label: t('冲刺', 'Sprint', 'ダッシュ'),
+                      label: t('冲刺', '衝刺', 'Sprint', 'ダッシュ'),
                       child: Listener(
                         onPointerDown: (e) => setState(() => dash ??= e.pointer),
                         onPointerUp: lift,

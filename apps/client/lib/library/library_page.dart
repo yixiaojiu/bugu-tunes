@@ -27,7 +27,7 @@ extension _Library on _RecorderPageState {
   Widget _libraryHeader(bool desktopNav) {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= 640;
-    final compact = width < 370 || lang != 'zh';
+    final compact = width < 370 || lang == 'en' || lang == 'ja';
     final logoSize = wide ? 72.0 : 56.0;
     final user = api.username;
     return Column(
@@ -59,7 +59,7 @@ extension _Library on _RecorderPageState {
                           color: Color(0xffef6992),
                         ),
                         Text(
-                          t('我的曲谱', 'My music', 'マイ楽譜'),
+                          t('我的曲谱', '我的曲譜', 'My music', 'マイ楽譜'),
                           style: const TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 12,
@@ -75,7 +75,7 @@ extension _Library on _RecorderPageState {
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: _SelectPill(
-                    label: t('语言', 'Language', '言語'),
+                    label: t('语言', '語言', 'Language', '言語'),
                     value: lang,
                     options: languages,
                     icon: Icons.language_rounded,
@@ -86,12 +86,12 @@ extension _Library on _RecorderPageState {
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: width * .28),
                 child: _toolLink(
-                  user ?? t(compact ? '登录' : '创作者登录', 'Sign in', 'ログイン'),
+                  user ?? t(compact ? '登录' : '创作者登录', compact ? '登入' : '創作者登入', 'Sign in', 'ログイン'),
                   user == null ? login : () => change(() => section = 3),
                 ),
               ),
               PopupMenuButton<String>(
-                tooltip: t('更多', 'More', 'その他'),
+                tooltip: t('更多', '更多', 'More', 'その他'),
                 color: Colors.white,
                 surfaceTintColor: Colors.transparent,
                 shape: RoundedRectangleBorder(
@@ -115,7 +115,7 @@ extension _Library on _RecorderPageState {
                             color: orange,
                           ),
                         ),
-                        Text(t('公告', 'Announcements', 'お知らせ')),
+                        Text(t('公告', '公告', 'Announcements', 'お知らせ')),
                       ],
                     ),
                   ),
@@ -132,7 +132,7 @@ extension _Library on _RecorderPageState {
                             color: softInk,
                           ),
                         ),
-                        Text(t('设置', 'Settings', '設定')),
+                        Text(t('设置', '設定', 'Settings', '設定')),
                       ],
                     ),
                   ),
@@ -214,6 +214,7 @@ extension _Library on _RecorderPageState {
         Text(
           t(
             '星布谷地竖笛按键谱 · 试听、跟弹、练节奏',
+            '星布穀地直笛按鍵譜 · 試聽、跟彈、練節奏',
             'Recorder music for Petit Planet · Listen, play along and practice rhythm',
             'プチプラネットのリコーダー楽譜 · 試聴、練習、リズム',
           ),
@@ -232,13 +233,13 @@ extension _Library on _RecorderPageState {
           runSpacing: 8,
           children: [
             _toolLink(
-              t('自己写谱', 'Compose', '自分で作る'),
+              t('自己写谱', '自己寫譜', 'Compose', '自分で作る'),
               () => edit(),
               icon: Icons.edit_outlined,
               primary: true,
             ),
-            _toolLink(t('AI 导入', 'AI import', 'AI 読込'), importSong),
-            _toolLink(t('弹奏指南', 'Guide', '演奏ガイド'), instrumentGuide),
+            _toolLink(t('AI 导入', 'AI 匯入', 'AI import', 'AI 読込'), importSong),
+            _toolLink(t('弹奏指南', '彈奏指南', 'Guide', '演奏ガイド'), instrumentGuide),
           ],
         ),
         if (announcementBanner case final item?) ...[
@@ -267,9 +268,9 @@ extension _Library on _RecorderPageState {
     final tiles = instrumentFilter == Instrument.musicTiles;
     final narrow = MediaQuery.sizeOf(context).width < 390;
     final sources = {
-      'all': t('全部来源', 'All sources', '全提供元'),
-      'bugu': t('布谷整理', 'Bugu Tunes', 'ブグメロディ'),
-      'player': t('玩家投稿', 'Community', 'プレイヤー投稿'),
+      'all': t('全部来源', '全部來源', 'All sources', '全提供元'),
+      'bugu': t('布谷整理', '布穀整理', 'Bugu Tunes', 'ブグメロディ'),
+      'player': t('玩家投稿', '玩家投稿', 'Community', 'プレイヤー投稿'),
     };
     Widget toggle(
       String label,
@@ -298,7 +299,7 @@ extension _Library on _RecorderPageState {
       ),
     );
     final instruments = {
-      '': t('全部乐器', 'All instruments', 'すべての楽器'),
+      '': t('全部乐器', '全部樂器', 'All instruments', 'すべての楽器'),
       for (final item in Instrument.values) item.id: instrumentName(item),
     };
     return Column(
@@ -348,6 +349,7 @@ extension _Library on _RecorderPageState {
                         contentPadding: const EdgeInsets.symmetric(vertical: 8),
                         hintText: t(
                           '曲名、作者、标签、ID',
+                          '曲名、作者、標籤、ID',
                           'Title, tag, ID',
                           '曲名・タグ・ID',
                         ),
@@ -362,7 +364,7 @@ extension _Library on _RecorderPageState {
                   ),
                   if (search.text.isNotEmpty)
                     IconButton(
-                      tooltip: t('清空搜索', 'Clear search', '検索をクリア'),
+                      tooltip: t('清空搜索', '清空搜尋', 'Clear search', '検索をクリア'),
                       constraints: const BoxConstraints.tightFor(
                         width: 36,
                         height: 40,
@@ -381,7 +383,7 @@ extension _Library on _RecorderPageState {
                     color: ink.withValues(alpha: .15),
                   ),
                   _SelectPill(
-                    label: t('乐器', 'Instrument', '楽器'),
+                    label: t('乐器', '樂器', 'Instrument', '楽器'),
                     value: instrumentFilter?.id ?? '',
                     options: instruments,
                     embedded: true,
@@ -410,10 +412,10 @@ extension _Library on _RecorderPageState {
               fit: BoxFit.scaleDown,
               child: _FilterTabs(
                 labels: [
-                  t('全部', 'All', 'すべて'),
-                  t('入门', 'Easy', '入門'),
-                  t('进阶', 'Medium', '中級'),
-                  t('挑战', 'Hard', '上級'),
+                  t('全部', '全部', 'All', 'すべて'),
+                  t('入门', '入門', 'Easy', '入門'),
+                  t('进阶', '進階', 'Medium', '中級'),
+                  t('挑战', '挑戰', 'Hard', '上級'),
                 ],
                 selected: difficulty ?? 0,
                 onChanged: (index) => _filterLibrary(
@@ -428,7 +430,7 @@ extension _Library on _RecorderPageState {
               children: [
                 if (tiles)
                   toggle(
-                    t('有蓝图码', 'Blueprints', '設計図あり'),
+                    t('有蓝图码', '有藍圖碼', 'Blueprints', '設計図あり'),
                     Icons.tag,
                     const Color(0xff76519f),
                     blueprintOnly,
@@ -436,25 +438,25 @@ extension _Library on _RecorderPageState {
                   )
                 else
                   toggle(
-                    t('仅看合奏', 'Duets only', '合奏のみ'),
+                    t('仅看合奏', '僅看合奏', 'Duets only', '合奏のみ'),
                     Icons.music_note_rounded,
                     const Color(0xff76519f),
                     ensembleOnly,
                     () => ensembleOnly = !ensembleOnly,
                   ),
                 toggle(
-                  t('仅看收藏', 'Favorites', 'お気に入り'),
+                  t('仅看收藏', '僅看收藏', 'Favorites', 'お気に入り'),
                   Icons.favorite_rounded,
                   const Color(0xffac4069),
                   favoritesOnly,
                   () => favoritesOnly = !favoritesOnly,
                 ),
                 _SelectPill(
-                  label: t('曲谱来源', 'Score source', '提供元'),
+                  label: t('曲谱来源', '曲譜來源', 'Score source', '提供元'),
                   value: source,
                   options: sources,
                   selectionLabel: source == 'all'
-                      ? t('来源', 'Source', '提供元')
+                      ? t('来源', '來源', 'Source', '提供元')
                       : null,
                   onChanged: (v) => _filterLibrary(() => source = v),
                 ),
@@ -516,12 +518,12 @@ extension _Library on _RecorderPageState {
             librarySort == LibrarySort.published);
     final sortOptions = {
       LibrarySort.recommended.name: query.isEmpty
-          ? t('默认推荐', 'Recommended', 'おすすめ')
-          : t('相关度', 'Relevance', '関連度順'),
-      LibrarySort.published.name: t('最新发布', 'Newest', '新着順'),
-      LibrarySort.updated.name: t('最近更新', 'Recently updated', '更新順'),
-      LibrarySort.difficulty.name: t('难度从低到高', 'Easiest first', '難易度が低い順'),
-      LibrarySort.bpm.name: t('速度从慢到快', 'Slowest first', 'テンポが遅い順'),
+          ? t('默认推荐', '預設推薦', 'Recommended', 'おすすめ')
+          : t('相关度', '相關度', 'Relevance', '関連度順'),
+      LibrarySort.published.name: t('最新发布', '最新發布', 'Newest', '新着順'),
+      LibrarySort.updated.name: t('最近更新', '最近更新', 'Recently updated', '更新順'),
+      LibrarySort.difficulty.name: t('难度从低到高', '難度從低到高', 'Easiest first', '難易度が低い順'),
+      LibrarySort.bpm.name: t('速度从慢到快', '速度從慢到快', 'Slowest first', 'テンポが遅い順'),
     };
     final recent = _savedSongs('recent').take(6).toList();
     final failed =
@@ -581,8 +583,8 @@ extension _Library on _RecorderPageState {
                           children: [
                             Text(
                               searching
-                                  ? t('搜索结果', 'Search results', '検索結果')
-                                  : t('曲库', 'Library', '曲一覧'),
+                                  ? t('搜索结果', '搜尋結果', 'Search results', '検索結果')
+                                  : t('曲库', '曲庫', 'Library', '曲一覧'),
                               style: titleStyle,
                             ),
                             Container(
@@ -596,8 +598,9 @@ extension _Library on _RecorderPageState {
                               ),
                               child: Text(
                                 syncing && public.isEmpty
-                                    ? t('加载中…', 'Loading…', '読込中…')
+                                    ? t('加载中…', '載入中…', 'Loading…', '読込中…')
                                     : t(
+                                        '$count 首',
                                         '$count 首',
                                         count == 1 ? '1 song' : '$count songs',
                                         '$count 曲',
@@ -640,16 +643,17 @@ extension _Library on _RecorderPageState {
                                   : () => edit(),
                               child: Text(
                                 searching
-                                    ? t('清空筛选', 'Clear filters', '絞り込み解除')
+                                    ? t('清空筛选', '清空篩選', 'Clear filters', '絞り込み解除')
                                     : t(
                                         '投稿谱面 →',
+                                        '投稿譜面 →',
                                         'Submit a score →',
                                         '楽譜を投稿 →',
                                       ),
                               ),
                             ),
                             _SelectPill(
-                              label: t('排序', 'Sort by', '並べ替え'),
+                              label: t('排序', '排序', 'Sort by', '並べ替え'),
                               value: librarySort.name,
                               options: sortOptions,
                               onChanged: (v) => _filterLibrary(
@@ -672,6 +676,7 @@ extension _Library on _RecorderPageState {
                             Text(
                               t(
                                 '曲库同步失败，先显示上次的曲目',
+                                '曲庫同步失敗，先顯示上次的曲目',
                                 'Sync failed. Showing saved songs.',
                                 '同期に失敗しました。保存済みの曲を表示中',
                               ),
@@ -682,7 +687,7 @@ extension _Library on _RecorderPageState {
                             ),
                             TextButton(
                               onPressed: () => sync(manual: true),
-                              child: Text(t('重试', 'Retry', '再試行')),
+                              child: Text(t('重试', '重試', 'Retry', '再試行')),
                             ),
                           ],
                         ),
@@ -701,12 +706,14 @@ extension _Library on _RecorderPageState {
                             public.isEmpty
                                 ? t(
                                     '联网后可获取曲库。离线也能写谱和导入。',
+                                    '聯網後可取得曲庫。離線也能寫譜和匯入。',
                                     'Connect to load songs. You can still create and import offline.',
                                     '接続して曲を取得してください。オフラインでも作成・読込できます。',
                                   )
                                 : favorites != null && favorites.isEmpty
                                 ? t(
                                     '还没有收藏，点曲谱上的爱心就能收藏。',
+                                    '還沒有收藏，點曲譜上的愛心就能收藏。',
                                     'Tap the heart on a score to save it here.',
                                     '楽譜のハートを押すと、ここに表示されます。',
                                   )
@@ -716,11 +723,13 @@ extension _Library on _RecorderPageState {
                                       )
                                 ? t(
                                     '还没有已搭配的合奏谱面',
+                                    '還沒有已搭配的合奏譜面',
                                     'No duet pairings yet',
                                     '合奏の組み合わせはまだありません',
                                   )
                                 : t(
                                     '没有找到匹配的曲谱，试试其他关键词或放宽筛选条件。',
+                                    '找不到符合條件的曲譜，試試其他關鍵字或放寬篩選條件。',
                                     'No matches. Try another keyword or clear a filter.',
                                     '検索条件を変えてみてください。',
                                   ),
@@ -749,8 +758,8 @@ extension _Library on _RecorderPageState {
                   child: Center(
                     child: _toolLink(
                       hasMore
-                          ? t('查看更多 ↓', 'Show more ↓', 'もっと見る ↓')
-                          : t('收起曲库 ↑', 'Show less ↑', '閉じる ↑'),
+                          ? t('查看更多 ↓', '查看更多 ↓', 'Show more ↓', 'もっと見る ↓')
+                          : t('收起曲库 ↑', '收起曲庫 ↑', 'Show less ↑', '閉じる ↑'),
                       () => change(() {
                         if (showPreview || !hasMore) {
                           expanded = showPreview;
@@ -770,7 +779,7 @@ extension _Library on _RecorderPageState {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 40, 16, 16),
                   child: Text(
-                    t('最近练习', 'Recently played', '最近の練習'),
+                    t('最近练习', '最近練習', 'Recently played', '最近の練習'),
                     style: titleStyle,
                   ),
                 ),

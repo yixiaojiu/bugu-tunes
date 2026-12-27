@@ -66,14 +66,20 @@ void main() {
 }
 
 String appName(BuildContext context) =>
-    switch (Localizations.localeOf(context).languageCode) {
+    switch (Localizations.localeOf(context).toLanguageTag()) {
+      'zh-TW' => '布穀小調',
       'en' => 'Bugu Tunes',
       'ja' => 'ブグメロディ',
       _ => '布谷小调',
     };
 
 Locale preferredLocale(List<Locale> locales) {
-  if (locales.any((l) => l.languageCode == 'zh')) return const Locale('zh');
+  for (final locale in locales) {
+    if (locale.languageCode != 'zh') continue;
+    final traditional = locale.scriptCode == 'Hant' ||
+        (locale.scriptCode == null && const ['TW', 'HK', 'MO'].contains(locale.countryCode));
+    return traditional ? const Locale('zh', 'TW') : const Locale('zh');
+  }
   for (final locale in locales) {
     if (['en', 'ja'].contains(locale.languageCode)) {
       return Locale(locale.languageCode);
@@ -95,8 +101,12 @@ class _BuguTunesState extends State<BuguTunes> {
     debugShowCheckedModeBanner: false,
     onGenerateTitle: appName,
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    supportedLocales: const [Locale('zh'), Locale('en'), Locale('ja')],
-    locale: language == 'auto' ? null : Locale(language),
+    supportedLocales: const [Locale('zh'), Locale('zh', 'TW'), Locale('en'), Locale('ja')],
+    locale: switch (language) {
+      'auto' => null,
+      'zh-TW' => const Locale('zh', 'TW'),
+      _ => Locale(language),
+    },
     localeListResolutionCallback: (locales, _) =>
         preferredLocale(locales ?? const []),
     theme: theme,
@@ -304,8 +314,9 @@ class _RecorderPageState extends State<RecorderPage>
   bool syncing = false;
   Future<void> pendingPublish = Future.value();
   bool ready = false;
-  String get lang => Localizations.localeOf(context).languageCode;
-  String t(String zh, String en, String ja) => switch (lang) {
+  String get lang => Localizations.localeOf(context).toLanguageTag();
+  String t(String zh, String zhTW, String en, String ja) => switch (lang) {
+    'zh-TW' => zhTW,
     'en' => en,
     'ja' => ja,
     _ => zh,
@@ -318,13 +329,13 @@ class _RecorderPageState extends State<RecorderPage>
       updateAvailable && catalog.seenVersion != catalog.release!.code;
   Song? get current => songs.where((s) => s.id == player['song']).firstOrNull;
   String instrumentName(Instrument instrument) => switch (instrument) {
-    Instrument.recorder => t('竖笛', 'Recorder', 'リコーダー'),
-    Instrument.musicTiles => t("音乐地砖", "Music tiles", "音楽タイル"),
-    Instrument.guitar => t('吉他', 'Guitar', 'ギター'),
+    Instrument.recorder => t('竖笛', '直笛', 'Recorder', 'リコーダー'),
+    Instrument.musicTiles => t("音乐地砖", "音樂地磚", "Music tiles", "音楽タイル"),
+    Instrument.guitar => t('吉他', '吉他', 'Guitar', 'ギター'),
   };
   String get target => kDebugMode
-      ? t('乐器模拟台', 'Instrument simulator', '楽器シミュレーター')
-      : t('游戏内乐器', 'the in-game instrument', 'ゲーム内の楽器');
+      ? t('乐器模拟台', '樂器模擬器', 'Instrument simulator', '楽器シミュレーター')
+      : t('游戏内乐器', '遊戲內樂器', 'the in-game instrument', 'ゲーム内の楽器');
 
   @override
   void initState() {
@@ -630,7 +641,7 @@ class _RecorderPageState extends State<RecorderPage>
     link = null;
     final song = songs.where((s) => s.id == id).firstOrNull;
     if (song == null) {
-      notice(t('未找到这首曲谱', 'Song unavailable', '曲が見つかりません'));
+      notice(t('未找到这首曲谱', '找不到這首曲譜', 'Song unavailable', '曲が見つかりません'));
       return;
     }
     unawaited(detail(song));
@@ -682,11 +693,12 @@ class _RecorderPageState extends State<RecorderPage>
       builder: (ctx) => AlertDialog(
         scrollable: true,
         title: Text(
-          t('开启全局悬浮球？', 'Enable floating controls?', 'フローティングボタンを有効にしますか？'),
+          t('开启全局悬浮球？', '開啟全域懸浮球？', 'Enable floating controls?', 'フローティングボタンを有効にしますか？'),
         ),
         content: Text(
           t(
             '悬浮球会出现在其他应用上。仅在手动播放后，向$target发送按键。通过无障碍服务检查窗口包名、焦点和位置，不读取文字、不截屏、不上传。\n\n切出或遮挡按键会暂停，返回后手动继续。在游戏内切换界面时，自动按键可能继续。\n\n自动演奏可能违反游戏规则，导致账号受限或封禁。',
+            '懸浮球會出現在其他應用程式上。僅在手動播放後，向$target傳送按鍵。透過無障礙服務檢查視窗套件名稱、焦點和位置，不讀取文字、不截圖、不上傳。\n\n切出或遮擋按鍵會暫停，返回後手動繼續。在遊戲內切換介面時，自動按鍵可能繼續。\n\n自動演奏可能違反遊戲規則，導致帳號受限或遭停權。',
             'Controls appear over other apps. Only manual playback sends taps to $target. Accessibility checks package, focus and window bounds. No text is read, captured or uploaded.\n\nSwitching apps or covering keys pauses playback. Resume manually. Taps may continue when you change screens within the game.\n\nAutomation may violate game rules and result in an account ban.',
             'ほかのアプリにも表示されます。手動で再生すると、$targetにタップを送ります。ユーザー補助でパッケージ名、フォーカス、位置だけを確認します。テキストの読み取り、画面収録、送信はしません。\n\nアプリの切り替えやキーの遮りで一時停止し、手動で再開します。ゲーム内で画面を切り替えてもタップが続く場合があります。\n\n自動演奏は規約違反やアカウント停止につながる可能性があります。',
           ),
@@ -694,11 +706,11 @@ class _RecorderPageState extends State<RecorderPage>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text(t('取消', 'Cancel', 'キャンセル')),
+            child: Text(t('取消', '取消', 'Cancel', 'キャンセル')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(t('了解风险，继续', 'Accept and continue', 'リスクを理解して続行')),
+            child: Text(t('了解风险，继续', '瞭解風險，繼續', 'Accept and continue', 'リスクを理解して続行')),
           ),
         ],
       ),
@@ -706,7 +718,7 @@ class _RecorderPageState extends State<RecorderPage>
     if (yes == true && mounted) {
       await action('enable');
       if (mounted && !floating) {
-        notice(t('请重新连接无障碍服务', 'Reconnect accessibility', 'ユーザー補助を再接続してください'));
+        notice(t('请重新连接无障碍服务', '請重新連線無障礙服務', 'Reconnect accessibility', 'ユーザー補助を再接続してください'));
       }
     }
   }

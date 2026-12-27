@@ -39,7 +39,8 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     val player by lazy { PlayerStore(this) }
     private val prefs get() = player.prefs
     private fun log(event: String) = Diagnostics.write(player.dir, event)
-    fun text(zh: String, en: String, ja: String) = when (player.language()) {
+    fun text(zh: String, zhTW: String, en: String, ja: String) = when (player.language()) {
+        "zh-TW" -> zhTW
         "ja" -> ja
         "en" -> en
         else -> zh
@@ -129,7 +130,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
     private fun checkTarget(): Boolean {
         if (playingId == null) return false
         if (targetWindow(requireNotNull(performance).point) != null) return true
-        pause(text("已离开或被遮挡","Window changed or covered","画面変更・キーの重なり"))
+        pause(text("已离开或被遮挡","已離開或被遮擋","Window changed or covered","画面変更・キーの重なり"))
         return false
     }
 
@@ -231,7 +232,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         panel?.idle()
     }
 
-    fun pause(reason: String = text("已暂停","Paused","一時停止中")) {
+    fun pause(reason: String = text("已暂停","已暫停","Paused","一時停止中")) {
         cancelTiming()
         log("playback.pause reason=$reason")
         panel?.paused(reason)
@@ -278,8 +279,8 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         if (switching || window == null) cancelTiming()
         if (switching) performance = null
         if (window == null) {
-            if (resuming) source.paused(text("请先返回目标应用","Return to the instrument","楽器の画面に戻ってください"))
-            else source.idle(text("请打开乐器并确保按键未被遮挡","Open instrument and uncover keys","楽器を開きキーを表示してください"))
+            if (resuming) source.paused(text("请先返回目标应用","請先返回目標應用程式","Return to the instrument","楽器の画面に戻ってください"))
+            else source.idle(text("请打开乐器并确保按键未被遮挡","請開啟樂器並確保按鍵未被遮擋","Open instrument and uncover keys","楽器を開きキーを表示してください"))
             return
         }
         MainActivity.audio?.stop()
@@ -317,7 +318,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
         song.duration = score.duration
         val hold = tone.holdMillis(SystemClock.uptimeMillis() - origin)
         if (hold <= 0) {
-            pause(text("节拍延迟，请降低速度","Timing delayed · slow down","遅延発生・速度を下げてください"))
+            pause(text("节拍延迟，请降低速度","節拍延遲，請降低速度","Timing delayed · slow down","遅延発生・速度を下げてください"))
             return
         }
         val path = Path().apply { moveTo(song.point.x, song.point.y) }
@@ -338,10 +339,10 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
             }
 
             override fun onCancelled(gestureDescription: GestureDescription) {
-                if (current == generation) pause(text("触控中断","Touch cancelled","タッチ中断"))
+                if (current == generation) pause(text("触控中断","觸控中斷","Touch cancelled","タッチ中断"))
             }
         }, timing)
-        if (!sent) pause(text("触控失败","Touch failed","タッチ失敗"))
+        if (!sent) pause(text("触控失败","觸控失敗","Touch failed","タッチ失敗"))
         else if (song.next == 0) {
             val recent = player.ids("recent")
             if (recent.firstOrNull() != song.songId) {
@@ -364,7 +365,7 @@ class RecorderService : AccessibilityService(), DisplayManager.DisplayListener {
             cancelTiming()
             performance = null
             log("playback.completed")
-            panel?.idle(text("已演奏完","Finished","演奏完了"))
+            panel?.idle(text("已演奏完","已演奏完","Finished","演奏完了"))
         }
     }
 }

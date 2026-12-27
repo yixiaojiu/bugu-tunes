@@ -34,6 +34,7 @@ class _SubmissionsState extends State<_Submissions> {
     final t = h.t;
     final warning = t(
       '这份投稿及其所有修订和审核记录将被永久删除，无法恢复。',
+      '這份投稿及其所有修訂和審核記錄將被永久刪除，無法恢復。',
       'This submission, all revisions and review history will be permanently deleted. You can’t undo this.',
       'この投稿とすべての修正履歴・審査記録が削除されます。元に戻せません。',
     );
@@ -42,22 +43,22 @@ class _SubmissionsState extends State<_Submissions> {
       builder: (ctx) => AlertDialog(
         title: Text(
           deleteRecord
-              ? t('删除这份投稿？', 'Delete this submission?', 'この投稿を削除しますか？')
+              ? t('删除这份投稿？', '刪除這份投稿？', 'Delete this submission?', 'この投稿を削除しますか？')
               : live
-              ? t('确认下架这份谱面？', 'Unpublish this score?', '公開を停止しますか？')
-              : t('确认撤回这份投稿？', 'Withdraw this submission?', '投稿を取り下げますか？'),
+              ? t('确认下架这份谱面？', '確認下架這份譜面？', 'Unpublish this score?', '公開を停止しますか？')
+              : t('确认撤回这份投稿？', '確認撤回這份投稿？', 'Withdraw this submission?', '投稿を取り下げますか？'),
         ),
         content: Text(
           '$title\n\n${deleteRecord
               ? warning
               : live
-              ? t("下架后不能再修订。其他玩家的曲库可能需要 15 分钟才会更新。", "You can’t revise this score after removal. Other libraries may take 15 minutes to update.", "公開停止後は修正できません。反映には最大15分かかります。")
-              : t("撤回后将取消本次审核。", "This cancels the current review.", "今回の審査がキャンセルされます。")}',
+              ? t("下架后不能再修订。其他玩家的曲库可能需要 15 分钟才会更新。", "下架後不能再修訂。其他玩家的曲庫可能需要 15 分鐘才會更新。", "You can’t revise this score after removal. Other libraries may take 15 minutes to update.", "公開停止後は修正できません。反映には最大15分かかります。")
+              : t("撤回后将取消本次审核。", "撤回後將取消本次審核。", "This cancels the current review.", "今回の審査がキャンセルされます。")}',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text(t('取消', 'Cancel', 'キャンセル')),
+            child: Text(t('取消', '取消', 'Cancel', 'キャンセル')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -107,26 +108,26 @@ class _SubmissionsState extends State<_Submissions> {
     final title = payload['title'] as String;
     final withdrawn = rejected && last['review_note'] == '作者已撤回投稿';
     final status = withdrawn && !live
-        ? t('已撤回', 'Withdrawn', '取り下げ済み')
+        ? t('已撤回', '已撤回', 'Withdrawn', '取り下げ済み')
         : deleted
-        ? t('已下架', 'Removed', '公開停止')
+        ? t('已下架', '已下架', 'Removed', '公開停止')
         : pending
         ? live
-              ? t('已上架 · 修订审核中', 'Published · Revision pending', '公開中・修正審査中')
-              : t('待审核', 'Pending', '審査中')
+              ? t('已上架 · 修订审核中', '已上架 · 修訂審核中', 'Published · Revision pending', '公開中・修正審査中')
+              : t('待审核', '待審核', 'Pending', '審査中')
         : rejected
         ? live
-              ? t('已上架 · 上次修订未通过', 'Published · Revision declined', '公開中・修正却下')
+              ? t('已上架 · 上次修订未通过', '已上架 · 上次修訂未通過', 'Published · Revision declined', '公開中・修正却下')
               : last['action'] == 'update'
-              ? t('已下架 · 待修改', 'Unpublished · Changes requested', '公開停止・要修正')
-              : t('审核未通过', 'Declined', '却下')
-        : t('已上架', 'Published', '公開中');
+              ? t('已下架 · 待修改', '已下架 · 待修改', 'Unpublished · Changes requested', '公開停止・要修正')
+              : t('审核未通过', '審核未通過', 'Declined', '却下')
+        : t('已上架', '已上架', 'Published', '公開中');
     final deleteRecord = !live && !pending && (deleted || rejected);
     final label = deleteRecord
-        ? t('删除投稿', 'Delete submission', '投稿を削除')
+        ? t('删除投稿', '刪除投稿', 'Delete submission', '投稿を削除')
         : live
-        ? t('下架', 'Unpublish', '公開停止')
-        : t('撤回', 'Withdraw', '取り下げ');
+        ? t('下架', '下架', 'Unpublish', '公開停止')
+        : t('撤回', '撤回', 'Withdraw', '取り下げ');
     const titleStyle = TextStyle(fontSize: 18, fontWeight: FontWeight.w900);
     final (fill, foreground) = deleted || withdrawn && !live
         ? (const Color(0x114b3a55), softInk)
@@ -178,6 +179,7 @@ class _SubmissionsState extends State<_Submissions> {
           Tooltip(
             message: t(
               '复制曲名和谱面 ID',
+              '複製曲名和譜面 ID',
               'Copy title and score ID',
               'タイトルと ID をコピー',
             ),
@@ -188,13 +190,14 @@ class _SubmissionsState extends State<_Submissions> {
                     text: pending
                         ? t(
                             '《$title》\n谱面 ID $id',
+                            '《$title》\n譜面 ID $id',
                             '$title\nScore ID $id',
                             '「$title」\n楽譜 ID $id',
                           )
                         : id,
                   ),
                 );
-                if (mounted) h.notice(t('已复制', 'Copied', 'コピーしました'));
+                if (mounted) h.notice(t('已复制', '已複製', 'Copied', 'コピーしました'));
               },
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -221,7 +224,7 @@ class _SubmissionsState extends State<_Submissions> {
             children: [
               if (!deleted)
                 _pageLink(
-                  live ? t('修订谱面', 'Revise', '修正') : t('编辑内容', 'Edit', '編集'),
+                  live ? t('修订谱面', '修訂譜面', 'Revise', '修正') : t('编辑内容', '編輯內容', 'Edit', '編集'),
                   () async {
                     if (busy) return;
                     final submitted = await h.edit(
@@ -297,6 +300,7 @@ class _SubmissionsState extends State<_Submissions> {
                       Text(
                         t(
                           '我的投稿（$name）',
+                          '我的投稿（$name）',
                           'My submissions ($name)',
                           '自分の投稿（$name）',
                         ),
@@ -310,6 +314,7 @@ class _SubmissionsState extends State<_Submissions> {
                       Text(
                         t(
                           '已绑定到你的创作者账号，任意设备登录均可查看审核进度、提交修订或下架',
+                          '已綁定到你的創作者帳號，任意裝置登入均可檢視審核進度、提交修訂或下架',
                           'Sign in on any device to check reviews, revise or unpublish your scores.',
                           'どの端末でもログインすれば、審査状況の確認、修正、公開停止ができます。',
                         ),
@@ -329,7 +334,7 @@ class _SubmissionsState extends State<_Submissions> {
                                   ? null
                                   : reload,
                               child: Text(
-                                t('刷新状态', 'Refresh', '更新'),
+                                t('刷新状态', '重新整理狀態', 'Refresh', '更新'),
                                 style: _supportingText,
                               ),
                             ),
@@ -343,7 +348,7 @@ class _SubmissionsState extends State<_Submissions> {
                                     }
                                   },
                             child: Text(
-                              t('+ 新建投稿 →', '+ New submission →', '+ 新規投稿 →'),
+                              t('+ 新建投稿 →', '+ 新增投稿 →', '+ New submission →', '+ 新規投稿 →'),
                               style: _supportingText.copyWith(color: orange),
                             ),
                           ),
@@ -353,7 +358,7 @@ class _SubmissionsState extends State<_Submissions> {
                         TextButton(
                           onPressed: reload,
                           child: Text(
-                            '${h.apiError(s.error!)}  ${t("重试", "Retry", "再試行")}',
+                            '${h.apiError(s.error!)}  ${t("重试", "重試", "Retry", "再試行")}',
                           ),
                         )
                       else if (list == null)
@@ -363,6 +368,7 @@ class _SubmissionsState extends State<_Submissions> {
                           _emptySongList(
                             t(
                               '暂无投稿。去「自己写谱」写完后，就可以投稿到公共曲库。',
+                              '目前沒有投稿。去「自己寫譜」寫完後，就可以投稿到公共曲庫。',
                               'No submissions yet. Submit your score from the editor.',
                               '投稿はまだありません。楽譜を作成して投稿しましょう。',
                             ),
@@ -395,7 +401,7 @@ class _SubmissionsState extends State<_Submissions> {
                         runSpacing: 8,
                         children: [
                           Text(
-                            t('催站长审核', 'Contact reviewer', '審査の問い合わせ'),
+                            t('催站长审核', '催站長審核', 'Contact reviewer', '審査の問い合わせ'),
                             style: TextStyle(
                               color: ink.withValues(alpha: .75),
                               fontWeight: FontWeight.w700,
@@ -412,6 +418,7 @@ class _SubmissionsState extends State<_Submissions> {
                                   'github',
                                   t(
                                     '在 GitHub 新建公开 Issue',
+                                    '在 GitHub 新增公開 Issue',
                                     'Open a public GitHub issue',
                                     'GitHubで公開Issueを作成',
                                   ),
@@ -419,12 +426,12 @@ class _SubmissionsState extends State<_Submissions> {
                                 ),
                                 (
                                   'bili',
-                                  t('B 站', 'Bilibili', 'bilibili'),
+                                  t('B 站', 'B 站', 'Bilibili', 'bilibili'),
                                   'https://space.bilibili.com/412686493',
                                 ),
                                 (
                                   'rednote',
-                                  t('小红书', 'RedNote', '小紅書'),
+                                  t('小红书', '小紅書', 'RedNote', '小紅書'),
                                   'https://www.xiaohongshu.com/user/profile/64570d3d0000000010027733',
                                 ),
                                 ('x', 'X', 'https://x.com/yi_xiao_jiu'),

@@ -24,7 +24,9 @@ function fetchAnnouncements(): Promise<Announcement[]> {
 
 export function announcementText(item: Announcement, language: string) {
   const translated =
-    language === "en" || language === "ja" ? item.translations?.[language] : undefined;
+    language === "zh-TW" || language === "en" || language === "ja"
+      ? item.translations?.[language]
+      : undefined;
   return (
     translated ?? { title: item.title, content: item.content, actionLabel: item.action?.label }
   );

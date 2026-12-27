@@ -37,6 +37,7 @@
   ],
   "action": { "label": "查看投稿说明", "url": "https://bugu-tunes.yixiaojiu.top/usage" },
   "translations": {
+    "zh-TW": { "title": "新年徵稿", "content": "請註明作者。", "actionLabel": "投稿說明" },
     "en": { "title": "New Year submissions", "content": "Please credit the author.", "actionLabel": "Submission guide" },
     "ja": { "title": "新年の楽譜募集", "content": "作者名を明記してください。", "actionLabel": "投稿ガイド" }
   }
@@ -44,6 +45,6 @@
 ```
 
 - 不填 `targets` 时全平台可见。填写时每个平台只能出现一次。客户端按整数版本号筛选，包含上下限，任一端都可省略。Web 不填版本号。
-- 不填译文时使用中文。若有 `action`，每份译文都要填 `actionLabel`。没有按钮时省略该字段。
+- 不填译文时使用简体中文。若有 `action`，每份译文都要填 `actionLabel`。没有按钮时省略该字段。
 - 到达 `expiresAt` 后停止提醒，隐藏操作按钮，历史仍可回看。需彻底撤下时从数组删除。清单为空时保留 `[]`。
 - 在 Web「更多 → 公告」或客户端「我的 → 公告」查看历史。清单缓存 15 分钟，不轮询。定时公告建议提前部署，已加载清单会在到点时更新显示。新部署的内容在缓存到期后下次加载或回到前台时获取。

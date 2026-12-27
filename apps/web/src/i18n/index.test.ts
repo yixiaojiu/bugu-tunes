@@ -12,7 +12,13 @@ import { browserLanguage, i18n, resources } from "./index";
 describe("语言选择", () => {
   it.each([
     [["en-US", "zh-CN"], "zh-CN"],
-    [["ja-JP", "en-US", "zh-Hant-TW"], "zh-CN"],
+    [["ja-JP", "en-US", "zh-Hant-TW"], "zh-TW"],
+    [["zh-TW", "zh-CN"], "zh-TW"],
+    [["zh-CN", "zh-TW"], "zh-CN"],
+    [["zh-HK"], "zh-TW"],
+    [["zh-MO"], "zh-TW"],
+    [["ZH-hant-CN"], "zh-TW"],
+    [["zh-Hans-TW"], "zh-CN"],
     [["fr", "ZH-hans", "en"], "zh-CN"],
     [["zh", "ja"], "zh-CN"],
     [["en-US", "ja-JP"], "en"],
@@ -21,6 +27,12 @@ describe("语言选择", () => {
     [[], "zh-CN"],
   ] as const)("浏览器偏好 %j 中优先匹配中文，其余按顺序匹配", (languages, result) => {
     expect(browserLanguage(languages)).toBe(result);
+  });
+
+  it("繁体中文沿用原曲名并使用繁体界面文案", () => {
+    const t = i18n.getFixedT("zh-TW");
+    expect(t("site.language")).toBe("語言");
+    expect(t("library.add", { title: "风与云" })).toBe("收藏《风与云》");
   });
 
   it("曲库数量使用对应语言的单复数", () => {

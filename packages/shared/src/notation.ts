@@ -290,6 +290,7 @@ export function parseSheet(
             if (!Object.hasOwn(SYMBOL_TO_NOTE_KEY, name)) {
               throw new ValidationError({
                 "zh-CN": `无法识别的谱面记号「${symbol}」，出现在第 ${barIndex + 1} 小节`,
+                "zh-TW": `無法辨識的譜面記號「${symbol}」，出現在第 ${barIndex + 1} 小節`,
                 en: `Unknown symbol “${symbol}” in bar ${barIndex + 1}.`,
                 ja: `第${barIndex + 1}小節の「${symbol}」は使えない記号です。`,
               });

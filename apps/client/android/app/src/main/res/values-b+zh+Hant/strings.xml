@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">布穀小調</string>
+    <string name="recorder_description">全域懸浮球只會在你手動播放後向《星布穀地》傳送按鍵。為避免誤觸，會根據視窗的套件名稱、焦點和位置判斷能否演奏。切換到其他應用程式或按鍵被遮住時會暫停，鎖定螢幕時會停止。不讀取文字、不擷取畫面、不上傳資料。自動操作有帳號遭停權的風險。</string>
+</resources>

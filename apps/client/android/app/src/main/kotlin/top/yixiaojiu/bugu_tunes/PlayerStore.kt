@@ -71,7 +71,6 @@ class PlayerStore(context: Context) {
         val choice = prefs.getString("language", "auto")!!
         if (choice != "auto") return choice
         val locales = android.content.res.Resources.getSystem().configuration.locales
-        val languages = List(locales.size()) { locales[it].language }
-        return preferredLanguage(languages)
+        return preferredLanguage(List(locales.size()) { locales[it] })
     }
 }

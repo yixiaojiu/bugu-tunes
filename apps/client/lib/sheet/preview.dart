@@ -622,7 +622,7 @@ class _PreviewState extends State<_Preview> {
     } on PlatformException {
       if (mounted) {
         widget.home.notice(
-          widget.home.t('请先停止自动演奏', 'Stop auto-play first', '自動演奏を停止してください'),
+          widget.home.t('请先停止自动演奏', '請先停止自動演奏', 'Stop auto-play first', '自動演奏を停止してください'),
         );
       }
     }
@@ -736,7 +736,7 @@ class _PreviewState extends State<_Preview> {
     final notes = previewNotes(song, bpm, from, to);
     final t = widget.home.t;
     if (notes.isEmpty) {
-      widget.home.notice(t('选区没有音符', 'No notes in selection', '選択範囲に音符がありません'));
+      widget.home.notice(t('选区没有音符', '選區沒有音符', 'No notes in selection', '選択範囲に音符がありません'));
       return;
     }
     try {
@@ -754,7 +754,7 @@ class _PreviewState extends State<_Preview> {
     } on PlatformException {
       if (mounted) {
         widget.home.notice(
-          t('请先停止自动演奏', 'Stop auto-play first', '自動演奏を停止してください'),
+          t('请先停止自动演奏', '請先停止自動演奏', 'Stop auto-play first', '自動演奏を停止してください'),
         );
       }
     }
@@ -929,12 +929,12 @@ class _PreviewState extends State<_Preview> {
                 children: [
                   Chunky(
                     label: ready == false
-                        ? t('重试', 'Retry', '再試行')
+                        ? t('重试', '重試', 'Retry', '再試行')
                         : ready == null
-                        ? t('音色加载中…', 'Loading…', '読込中…')
+                        ? t('音色加载中…', '音色載入中…', 'Loading…', '読込中…')
                         : running
-                        ? t('停止试听', 'Stop', '停止')
-                        : t('试听当前谱面', 'Play score', '楽譜を試聴'),
+                        ? t('停止试听', '停止試聽', 'Stop', '停止')
+                        : t('试听当前谱面', '試聽目前譜面', 'Play score', '楽譜を試聴'),
                     height: 44,
                     fontSize: 14,
                     icon: ready == false
@@ -965,7 +965,7 @@ class _PreviewState extends State<_Preview> {
                               : (checked) => setState(() => loop = checked!),
                         ),
                         Text(
-                          t('循环试听', 'Loop', 'ループ'),
+                          t('循环试听', '循環試聽', 'Loop', 'ループ'),
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             color: running ? softInk : ink,
@@ -979,11 +979,13 @@ class _PreviewState extends State<_Preview> {
                       first == last
                           ? t(
                               '第 ${first! + 1} 小节',
+                              '第 ${first! + 1} 小節',
                               'Bar ${first! + 1}',
                               '第${first! + 1}小節',
                             )
                           : t(
                               '第 ${first! + 1}–${last! + 1} 小节',
+                              '第 ${first! + 1}–${last! + 1} 小節',
                               'Bars ${first! + 1}–${last! + 1}',
                               '第${first! + 1}〜${last! + 1}小節',
                             ),
@@ -994,7 +996,7 @@ class _PreviewState extends State<_Preview> {
                       ),
                     ),
                     _pageLink(
-                      t('恢复全曲', 'Full song', '全曲に戻す'),
+                      t('恢复全曲', '恢復全曲', 'Full song', '全曲に戻す'),
                       clearRange,
                       compact: true,
                     ),

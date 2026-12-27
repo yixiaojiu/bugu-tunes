@@ -1,5 +1,6 @@
 package top.yixiaojiu.bugu_tunes
 
+import java.util.Locale
 import kotlin.math.roundToInt
 
 data class KeyPoint(val x: Float, val y: Float)
@@ -59,9 +60,14 @@ fun scoreAt(beats: List<Beat>, total: Int, bpm: Int, from: Int, guitar: Boolean 
     return Score(notes, millis(total.toDouble()))
 }
 
-fun preferredLanguage(languages: List<String>): String {
-    if ("zh" in languages) return "zh"
-    return languages.firstOrNull { it == "en" || it == "ja" } ?: "zh"
+fun preferredLanguage(locales: List<Locale>): String {
+    val chinese = locales.firstOrNull { it.language == "zh" }
+    if (chinese != null) {
+        val traditional = chinese.script == "Hant" ||
+            (chinese.script.isEmpty() && chinese.country in listOf("TW", "HK", "MO"))
+        return if (traditional) "zh-TW" else "zh"
+    }
+    return locales.firstOrNull { it.language == "en" || it.language == "ja" }?.language ?: "zh"
 }
 
 // 焦点窗口和落点所在的最上层窗口必须是同一个。演奏过程中还要保持窗口 ID 不变。

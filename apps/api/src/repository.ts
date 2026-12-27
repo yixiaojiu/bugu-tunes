@@ -658,6 +658,7 @@ export class CommunityRepository {
         status: 409,
         error: {
           "zh-CN": `你已投稿过相同的谱面《${duplicate.title}》（${duplicate.song_id}），请在「我的投稿」里修改原谱。`,
+          "zh-TW": `你已投稿過相同的譜面《${duplicate.title}》（${duplicate.song_id}），請在「我的投稿」裡修改原譜。`,
           en: `You already submitted this score as “${duplicate.title}” (${duplicate.song_id}). Edit it in My submissions.`,
           ja: `同じ楽譜「${duplicate.title}」（${duplicate.song_id}）を投稿済みです。自分の投稿から元の楽譜を編集してください。`,
         },
@@ -668,6 +669,7 @@ export class CommunityRepository {
       status: 429,
       error: {
         "zh-CN": `待审核投稿已达上限（最多同时 ${maxPending} 条），请等待审核完成或撤回旧投稿后再提交`,
+        "zh-TW": `待審核投稿已達上限（最多同時 ${maxPending} 條），請等待審核完成或撤回舊投稿後再提交`,
         en: `You can have up to ${maxPending} pending submissions. Wait for a review or withdraw an earlier submission.`,
         ja: `審査待ちは最大${maxPending}件です。審査が終わるまで待つか、以前の投稿を取り消してください。`,
       },

@@ -178,7 +178,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
     } on PlatformException {
       if (!mounted) return;
       stop();
-      home.notice(home.t('请先停止自动演奏', 'Stop auto-play first', '自動演奏を停止してください'));
+      home.notice(home.t('请先停止自动演奏', '請先停止自動演奏', 'Stop auto-play first', '自動演奏を停止してください'));
     }
   }
 
@@ -201,7 +201,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
     );
     await Clipboard.setData(ClipboardData(text: url.toString()));
     if (mounted) {
-      home.notice(home.t('已复制合奏链接', 'Duet link copied', '合奏リンクをコピーしました'));
+      home.notice(home.t('已复制合奏链接', '已複製合奏連結', 'Duet link copied', '合奏リンクをコピーしました'));
     }
   }
 
@@ -211,8 +211,8 @@ class _EnsemblePageState extends State<_EnsemblePage>
     final title = song.title;
     final silent = muted[index] || volume[index] == 0;
     final label = silent
-        ? t('取消静音《$title》', 'Unmute $title', '$titleのミュートを解除')
-        : t('静音《$title》', 'Mute $title', '$titleをミュート');
+        ? t('取消静音《$title》', '取消靜音《$title》', 'Unmute $title', '$titleのミュートを解除')
+        : t('静音《$title》', '靜音《$title》', 'Mute $title', '$titleをミュート');
     final mixer = Row(
       children: [
         IconButton(
@@ -226,7 +226,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
         ),
         Expanded(
           child: Semantics(
-            label: t('《$title》音量', '$title volume', '$titleの音量'),
+            label: t('《$title》音量', '《$title》音量', '$title volume', '$titleの音量'),
             child: Slider(
               activeColor: index == 0 ? sky : peach,
               max: 100,
@@ -249,7 +249,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
                   const SizedBox(width: 8),
                   Expanded(
                     child: Tooltip(
-                      message: t('替换《$title》', 'Replace $title', '$titleを変更'),
+                      message: t('替换《$title》', '替換《$title》', 'Replace $title', '$titleを変更'),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: () => pick(index),
@@ -271,7 +271,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
                   ),
                   if (paired && wide) SizedBox(width: 204, child: mixer),
                   IconButton(
-                    tooltip: t('移除《$title》', 'Remove $title', '$titleを外す'),
+                    tooltip: t('移除《$title》', '移除《$title》', 'Remove $title', '$titleを外す'),
                     icon: const Icon(Icons.close_rounded, color: softInk),
                     onPressed: () => select([...chosen]..removeAt(index)),
                   ),
@@ -331,8 +331,8 @@ class _EnsemblePageState extends State<_EnsemblePage>
                     Flexible(
                       child: Text(
                         first
-                            ? t('选择第一份谱面', 'Choose the first score', '最初の楽譜を選ぶ')
-                            : t('选择合奏谱面', 'Choose a score', '合奏の楽譜を選ぶ'),
+                            ? t('选择第一份谱面', '選擇第一份譜面', 'Choose the first score', '最初の楽譜を選ぶ')
+                            : t('选择合奏谱面', '選擇合奏譜面', 'Choose a score', '合奏の楽譜を選ぶ'),
                         style: const TextStyle(
                           fontSize: 16,
                           color: ink,
@@ -400,7 +400,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
         if (suggestions.isNotEmpty)
           Center(
             child: _pageLink(
-              t('自由搭配', 'Custom duet', '自由に組み合わせる'),
+              t('自由搭配', '自由搭配', 'Custom duet', '自由に組み合わせる'),
               () => pick(1),
             ),
           ),
@@ -424,13 +424,13 @@ class _EnsemblePageState extends State<_EnsemblePage>
         Align(
           alignment: Alignment.centerLeft,
           child: _pageLink(
-            t('← 返回曲谱', '← Back to score', '← 楽譜に戻る'),
+            t('← 返回曲谱', '← 返回曲譜', '← Back to score', '← 楽譜に戻る'),
             () => Navigator.pop(context),
           ),
         ),
         const SizedBox(height: 12),
         Text(
-          t('合奏', 'Duet', '合奏'),
+          t('合奏', '合奏', 'Duet', '合奏'),
           style: const TextStyle(
             color: ink,
             fontWeight: FontWeight.w900,
@@ -446,7 +446,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
             children: [
               Text(
                 group == null
-                    ? t('自由搭配', 'Custom duet', '自由に組み合わせる')
+                    ? t('自由搭配', '自由搭配', 'Custom duet', '自由に組み合わせる')
                     : _groupTitle(home, group),
                 style: const TextStyle(
                   fontSize: 14,
@@ -455,7 +455,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
                 ),
               ),
               _pageLink(
-                t('更换搭配', 'Change partner', '組み合わせを変更'),
+                t('更换搭配', '更換搭配', 'Change partner', '組み合わせを変更'),
                 () => pick(1),
                 icon: Icons.swap_horiz_rounded,
               ),
@@ -478,7 +478,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
             children: [
               _pageLink(
                 offset == 0
-                    ? t('起拍设置', 'Timing', '開始位置')
+                    ? t('起拍设置', '起拍設定', 'Timing', '開始位置')
                     : 'B · ${_offsetLabel(home, offset)}',
                 () => setState(() => settings = !settings),
                 icon: Icons.tune_rounded,
@@ -487,6 +487,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
                 Text(
                   t(
                     '含本机谱面，仅本机可用',
+                    '含本機譜面，僅本機可用',
                     'Local score · on this device only',
                     '端末内の楽譜を含むため共有できません',
                   ),
@@ -494,7 +495,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
                 )
               else
                 _pageLink(
-                  t('复制合奏链接', 'Copy duet link', '合奏リンクをコピー'),
+                  t('复制合奏链接', '複製合奏連結', 'Copy duet link', '合奏リンクをコピー'),
                   share,
                   icon: Icons.link_rounded,
                 ),
@@ -567,14 +568,14 @@ class _EnsemblePageState extends State<_EnsemblePage>
                       height: 40,
                       fontSize: 14,
                       label: ready == null
-                          ? t('加载中', 'Loading', '読込中')
+                          ? t('加载中', '載入中', 'Loading', '読込中')
                           : !ready
-                          ? t('重试', 'Retry', '再試行')
+                          ? t('重试', '重試', 'Retry', '再試行')
                           : playing
-                          ? t('暂停', 'Pause', '一時停止')
+                          ? t('暂停', '暫停', 'Pause', '一時停止')
                           : paused
-                          ? t('继续', 'Resume', '再開')
-                          : t('播放', 'Play', '再生'),
+                          ? t('继续', '繼續', 'Resume', '再開')
+                          : t('播放', '播放', 'Play', '再生'),
                       icon: playing
                           ? Icons.pause_rounded
                           : Icons.play_arrow_rounded,
@@ -586,7 +587,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
                     ),
                   ),
                   IconButton(
-                    tooltip: t('停止', 'Stop', '停止'),
+                    tooltip: t('停止', '停止', 'Stop', '停止'),
                     onPressed: playing || paused ? stop : null,
                     icon: const Icon(Icons.stop_rounded),
                   ),
@@ -606,7 +607,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
                     ),
                   ),
                   Tooltip(
-                    message: t('恢复原速', 'Reset tempo', '元のテンポに戻す'),
+                    message: t('恢复原速', '恢復原速', 'Reset tempo', '元のテンポに戻す'),
                     child: TextButton(
                       onPressed: playing
                           ? null
@@ -620,7 +621,7 @@ class _EnsemblePageState extends State<_EnsemblePage>
                 ],
               );
               final loopButton = IconButton(
-                tooltip: t('循环播放', 'Loop', 'ループ'),
+                tooltip: t('循环播放', '循環播放', 'Loop', 'ループ'),
                 isSelected: loop,
                 onPressed: playing ? null : () => setState(() => loop = !loop),
                 icon: Icon(
@@ -647,10 +648,10 @@ class _EnsemblePageState extends State<_EnsemblePage>
               );
               final expand = IconButton(
                 tooltip: fullscreen
-                    ? t('退出全屏', 'Exit fullscreen', '全画面を終了')
+                    ? t('退出全屏', '退出全螢幕', 'Exit fullscreen', '全画面を終了')
                     : isDesktopPlatform
-                    ? t('全屏看谱', 'Fullscreen', '全画面表示')
-                    : t('横屏看谱', 'Landscape', '横画面表示'),
+                    ? t('全屏看谱', '全螢幕看譜', 'Fullscreen', '全画面表示')
+                    : t('横屏看谱', '橫向看譜', 'Landscape', '横画面表示'),
                 onPressed: fullscreen
                     ? () => Navigator.pop(context)
                     : enterFullscreen,

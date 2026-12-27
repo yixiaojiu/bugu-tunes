@@ -365,10 +365,10 @@ Future<void> _tapTiles(
 
 extension _TileLabels on _RecorderPageState {
   String movementLabel(Movement m) => switch (m) {
-    Movement.auto => t("自动", "Auto", "自動"),
-    Movement.walk => t("普通走", "Walk", "歩く"),
-    Movement.run => t("普通跑", "Run", "走る"),
-    Movement.sprint => t("冲刺", "Sprint", "ダッシュ"),
+    Movement.auto => t("自动", "自動", "Auto", "自動"),
+    Movement.walk => t("普通走", "普通走", "Walk", "歩く"),
+    Movement.run => t("普通跑", "普通跑", "Run", "走る"),
+    Movement.sprint => t("冲刺", "衝刺", "Sprint", "ダッシュ"),
   };
 }
 
@@ -435,14 +435,14 @@ class _TilePlayerState extends State<_TilePlayer> {
   late int speed = song.bpm;
   late TilePlan plan = widget.recorderPlan ?? TilePlan(song, speed, movement);
   late TileBoard map = TileBoard(plan, snake ? (width ?? tileSpan) : null);
-  String get start => home.t("起点", "Start", "スタート");
-  String get end => home.t("终点", "End", "ゴール");
+  String get start => home.t("起点", "起點", "Start", "スタート");
+  String get end => home.t("终点", "終點", "End", "ゴール");
   String get details {
     final t = home.t;
     final count = song.notes.length;
     return [
-      t("$count 块地砖", "$count tiles", "タイル $count 枚"),
-      t("${plan.length} 格", "${plan.length} cells", "${plan.length} マス"),
+      t("$count 块地砖", "$count 塊地磚", "$count tiles", "タイル $count 枚"),
+      t("${plan.length} 格", "${plan.length} 格", "${plan.length} cells", "${plan.length} マス"),
       home.movementLabel(plan.mode),
       "≈ ${plan.bpm.round()} BPM",
     ].join(" · ");
@@ -486,7 +486,7 @@ class _TilePlayerState extends State<_TilePlayer> {
       );
     } on PlatformException {
       if (mounted) {
-        home.notice(home.t("无法试听", "Playback unavailable", "再生できません"));
+        home.notice(home.t("无法试听", "無法試聽", "Playback unavailable", "再生できません"));
       }
     }
   }
@@ -510,7 +510,7 @@ class _TilePlayerState extends State<_TilePlayer> {
     _drawLabel(c, song.title, w / 2, 31, 24, ink, maxWidth: w - 32);
     _drawLabel(
       c,
-      "${snake ? t('折返', 'Zigzag', '折り返し') : t('直线', 'Straight', '直線')} · $details",
+      "${snake ? t('折返', '折返', 'Zigzag', '折り返し') : t('直线', '直線', 'Straight', '直線')} · $details",
       w / 2,
       66,
       18,
@@ -521,7 +521,7 @@ class _TilePlayerState extends State<_TilePlayer> {
       c,
       [
         song.author,
-        "布谷小调",
+        appName(context),
         if (!song.local && song.id != 'draft') "$site/song?id=${song.id}",
       ].where((v) => v.isNotEmpty).toSet().join("  ·  "),
       w / 2,
@@ -562,10 +562,10 @@ class _TilePlayerState extends State<_TilePlayer> {
             : bytes,
       );
       if (saved == true && mounted) {
-        home.notice(t("摆放图已保存", "Layout saved", "保存しました"));
+        home.notice(t("摆放图已保存", "擺放圖已儲存", "Layout saved", "保存しました"));
       }
     } on PlatformException {
-      if (mounted) home.notice(t("保存失败", "Save failed", "保存できませんでした"));
+      if (mounted) home.notice(t("保存失败", "儲存失敗", "Save failed", "保存できませんでした"));
     }
   }
 
@@ -577,7 +577,7 @@ class _TilePlayerState extends State<_TilePlayer> {
       await _tapTiles(home.audio, keys, duration, hold: hold);
     } on PlatformException {
       if (mounted) {
-        home.notice(home.t("无法试听", "Playback unavailable", "再生できません"));
+        home.notice(home.t("无法试听", "無法試聽", "Playback unavailable", "再生できません"));
       }
     }
   }
@@ -737,12 +737,12 @@ class _TilePlayerState extends State<_TilePlayer> {
                     children: [
                       Expanded(
                         child: Text(
-                          t("摆放设置", "Layout settings", "配置設定"),
+                          t("摆放设置", "擺放設定", "Layout settings", "配置設定"),
                           style: _subheading,
                         ),
                       ),
                       Tooltip(
-                        message: t('关闭', 'Close', '閉じる'),
+                        message: t('关闭', '關閉', 'Close', '閉じる'),
                         child: _roundAction(
                           Icons.close_rounded,
                           onTap: () => Navigator.pop(context),
@@ -773,8 +773,8 @@ class _TilePlayerState extends State<_TilePlayer> {
                   ),
                   _FilterTabs(
                     labels: [
-                      t("直线", "Straight", "直線"),
-                      t("折返", "Zigzag", "折り返し"),
+                      t("直线", "直線", "Straight", "直線"),
+                      t("折返", "折返", "Zigzag", "折り返し"),
                     ],
                     selected: snake ? 1 : 0,
                     onChanged: (i) => apply(() => snake = i == 1),
@@ -783,7 +783,7 @@ class _TilePlayerState extends State<_TilePlayer> {
                     Row(
                       children: [
                         Text(
-                          "${t('目标列长', 'Column', '列の長さ')} ${width ?? tileSpan}",
+                          "${t('目标列长', '目標列長', 'Column', '列の長さ')} ${width ?? tileSpan}",
                         ),
                         Expanded(
                           child: Slider(
@@ -812,6 +812,7 @@ class _TilePlayerState extends State<_TilePlayer> {
                     Text(
                       t(
                         "音符较密，已降低试听速度。",
+                        "音符較密，已降低試聽速度。",
                         "Tempo reduced to fit every note.",
                         "全音を配置するためテンポを下げました。",
                       ),
@@ -852,7 +853,7 @@ class _TilePlayerState extends State<_TilePlayer> {
       children: [
         if (full) ...[
           Tooltip(
-            message: t('退出全屏', 'Exit fullscreen', '全画面を終了'),
+            message: t('退出全屏', '退出全螢幕', 'Exit fullscreen', '全画面を終了'),
             child: _roundAction(
               Icons.fullscreen_exit_rounded,
               color: ink,
@@ -874,7 +875,7 @@ class _TilePlayerState extends State<_TilePlayer> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: _PillTabs(
-                  labels: [t("摆放图", "Layout", "配置図"), t("曲谱", "Score", "楽譜")],
+                  labels: [t("摆放图", "擺放圖", "Layout", "配置図"), t("曲谱", "曲譜", "Score", "楽譜")],
                   compact: size.width < 360,
                   notation: true,
                   selected: score ? 1 : 0,
@@ -887,7 +888,7 @@ class _TilePlayerState extends State<_TilePlayer> {
           ),
         if (!score && widget.recorderPlan == null)
           Tooltip(
-            message: t("摆放设置", "Layout settings", "配置設定"),
+            message: t("摆放设置", "擺放設定", "Layout settings", "配置設定"),
             child: _roundAction(
               Icons.tune_rounded,
               color: ink,
@@ -896,7 +897,7 @@ class _TilePlayerState extends State<_TilePlayer> {
           ),
         if (!full && widget.onFullscreen != null)
           Tooltip(
-            message: t('全屏', 'Fullscreen', '全画面'),
+            message: t('全屏', '全螢幕', 'Fullscreen', '全画面'),
             child: _roundAction(
               Icons.fullscreen_rounded,
               color: ink,
@@ -924,7 +925,7 @@ class _TilePlayerState extends State<_TilePlayer> {
               children: [
                 if (!narrow)
                   const Icon(Icons.sports_esports_outlined, size: 18),
-                Text(t("试玩", "Try", "試遊")),
+                Text(t("试玩", "試玩", "Try", "試遊")),
               ],
             ),
           ),
@@ -933,8 +934,8 @@ class _TilePlayerState extends State<_TilePlayer> {
           builder: (_, int ms, _) {
             final stop = ms >= 0;
             final label = stop
-                ? t("停止", "Stop", "停止")
-                : t("试听", "Listen", "試聴");
+                ? t("停止", "停止", "Stop", "停止")
+                : t("试听", "試聽", "Listen", "試聴");
             return Tooltip(
               message: label,
               excludeFromSemantics: !narrow || score,
@@ -1016,7 +1017,7 @@ class _TilePlayerState extends State<_TilePlayer> {
                 children: [
                   Expanded(
                     child: Text(
-                      t("$count 块地砖", "$count tiles", "タイル $count 枚"),
+                      t("$count 块地砖", "$count 塊地磚", "$count tiles", "タイル $count 枚"),
                       style: const TextStyle(
                         color: Color(0xbf4b3a55),
                         fontWeight: FontWeight.w900,
@@ -1036,7 +1037,7 @@ class _TilePlayerState extends State<_TilePlayer> {
                       ),
                     ),
                     icon: const Icon(Icons.file_download_outlined, size: 16),
-                    label: Text(t("保存", "Save", "保存")),
+                    label: Text(t("保存", "儲存", "Save", "保存")),
                     onPressed: export,
                   ),
                 ],
@@ -1175,7 +1176,7 @@ class _TilePlayerState extends State<_TilePlayer> {
                         spacing: 8,
                         children: [
                           Text(
-                            t('蓝图码', 'Blueprints', '設計図コード'),
+                            t('蓝图码', '藍圖碼', 'Blueprints', '設計図コード'),
                             style: _subheading,
                           ),
                           for (final code in codes)
@@ -1191,14 +1192,14 @@ class _TilePlayerState extends State<_TilePlayer> {
                                   ),
                                 ),
                                 _pageLink(
-                                  t('复制', 'Copy', 'コピー'),
+                                  t('复制', '複製', 'Copy', 'コピー'),
                                   () async {
                                     await Clipboard.setData(
                                       ClipboardData(text: code),
                                     );
                                     if (mounted) {
                                       home.notice(
-                                        t('已复制', 'Copied', 'コピーしました'),
+                                        t('已复制', '已複製', 'Copied', 'コピーしました'),
                                       );
                                     }
                                   },
