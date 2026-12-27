@@ -115,10 +115,12 @@ describe("定时批量审核", () => {
     expect(await cache.match(url)).toBeUndefined();
     expect(await repo.findPublishedSong(a.song_id)).toMatchObject({ title: "样例1" });
     expect(await repo.findPublishedSong(b.song_id)).toBeNull();
-    expect(await repo.listSubmissionsForAdmin("rejected")).toMatchObject([
-      { id: b.id, review_note: "AI 审核 · 请补充后半段的旋律变化" },
+    expect(await repo.listSubmissionsForAdmin("rejected")).toHaveLength(0);
+    expect(await repo.listSubmissionsForAdmin("pending", b.song_id)).toMatchObject([
+      { id: b.id, review_note: "已转人工复核", reviewed_at: null },
     ]);
     expect(cards).toHaveBeenCalledTimes(1);
+    expect(cards.mock.calls[0][0]).toContain("请补充后半段的旋律变化");
     expect(cards.mock.calls[0][0]).toContain("需要了解练习用途");
     expect(cards.mock.calls[0][0]).not.toContain("样例1");
     const changed = await submit(4, c.song_id);
@@ -126,6 +128,34 @@ describe("定时批量审核", () => {
     model.mockResolvedValueOnce(reply([{ id: changed.id, decision: "approve" }]));
     await run();
     expect(await repo.findPublishedSong(c.song_id)).toMatchObject({ title: "样例4" });
+  });
+
+  it("AI 建议驳回修订时保留已上架版本，人工通过后才更新", async () => {
+    const { run, model, cards, repo, submit } = await fixture();
+    const original = await submit(1);
+    model.mockResolvedValueOnce(reply([{ id: original.id, decision: "approve" }]));
+    await run();
+
+    const revision = await submit(2, original.song_id);
+    model.mockResolvedValueOnce(
+      reply([{ id: revision.id, decision: "reject", reason: "乐句重复" }]),
+    );
+    await run();
+    await run();
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(cards).toHaveBeenCalledTimes(1);
+    expect(await repo.findPublishedSong(original.song_id)).toMatchObject({ title: "样例1" });
+    expect(await repo.listSubmissionsForAdmin("pending")).toMatchObject([
+      { id: revision.id, review_note: "已转人工复核", reviewed_at: null },
+    ]);
+
+    await repo.reviewSubmission({
+      submissionId: revision.id,
+      decision: "approve",
+      reviewNote: null,
+      now: new Date().toISOString(),
+    });
+    expect(await repo.findPublishedSong(original.song_id)).toMatchObject({ title: "样例2" });
   });
 
   it("模型返回前已被修改、撤回、人工处理的旧版本全部失效", async () => {
