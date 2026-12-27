@@ -11,3 +11,7 @@ database_name = "bugu-tunes-db"
 # 首次部署前请执行 `wrangler d1 create bugu-tunes-db` 并将返回的 database_id 填到这里
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+# 本地使用 Wrangler 模拟 KV。线上在 Pages 中绑定同名的 KV 命名空间。
+[[kv_namespaces]]
+binding = "SUPPORT_CACHE"

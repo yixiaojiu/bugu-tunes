@@ -10,6 +10,8 @@
 
 [曲を探す](https://bugu-tunes.yixiaojiu.top) · [きらきら星を弾く](https://bugu-tunes.yixiaojiu.top/song?id=plgvcyls) · [楽譜を作る](https://bugu-tunes.yixiaojiu.top/create) · [アプリをダウンロード](https://bugu-tunes.yixiaojiu.top/download) · [開発者ドキュメント](https://bugu-tunes.yixiaojiu.top/usage)
 
+💗 愛発電でブグメロディを応援する · <https://ifdian.net/a/yixiaojiu>
+
 ![Next.js](https://img.shields.io/badge/Next.js-16-000?logo=nextdotjs)
 ![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)

@@ -34,6 +34,18 @@
     "warning": "Warning",
     "community": "Community"
   },
+  "support": {
+    "title": "Support us",
+    "heading": "Treat Yuno to bubble tea!",
+    "intro": "I build Bugu Tunes in my spare time as an open-source project. If you’ve learned a favorite song here, you can treat Yuno to bubble tea and help me keep the site running.",
+    "action": "Support on Afdian",
+    "free": "Support is optional. All features are free.",
+    "thanks": "Thank you to all {{count}} supporters on Afdian!",
+    "thanks_one": "Thank you to our {{count}} supporter on Afdian!",
+    "thanks_other": "Thank you to all {{count}} supporters on Afdian!",
+    "credits": "Special thanks",
+    "consent": "Only supporters who asked to be listed appear here. Thank you to our anonymous supporters, too!"
+  },
   "friends": {
     "title": "Friends",
     "invite": "Be the first to share your site with Bugu Tunes.",

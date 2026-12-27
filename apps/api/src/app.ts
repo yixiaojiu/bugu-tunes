@@ -23,6 +23,7 @@ import {
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
+import { fetchSponsorCount } from "./afdian";
 import { queryAdminAnalytics, recordSongsFeedVisit } from "./analytics";
 import { builtInSongs as defaultBuiltInSongs, ensemblePicks } from "./builtin-songs";
 import {
@@ -290,6 +291,28 @@ export function createApp(options: AppOptions = {}) {
   );
 
   app.get("/api/v1/health", (c) => c.json({ ok: true }));
+
+  app.get("/api/v1/support", async (c) => {
+    const { SUPPORT_CACHE: kv, AFDIAN_USER_ID: userId, AFDIAN_API_TOKEN: token } = c.env;
+    if (!kv || !userId || !token) return c.json({ count: null }, 200, { "Cache-Control": "public, max-age=300" });
+
+    const key = `afdian:${userId}`;
+    const current = Date.parse(now());
+    const cached = await kv.get<{ count: number; updatedAt: number }>(key, "json");
+    const refresh = async () => {
+      const count = await fetchSponsorCount(userId, token, Math.floor(current / 1000), fetchImpl);
+      await kv.put(key, JSON.stringify({ count, updatedAt: current }));
+      return count;
+    };
+
+    if (cached && current - cached.updatedAt >= 6 * 60 * 60 * 1000) {
+      await runBackground(c, refresh());
+      return c.json({ count: cached.count }, 200, { "Cache-Control": "no-store" });
+    }
+    const count = cached ? cached.count : await refresh().catch(() => null);
+    if (count === null) return c.body(null, 502);
+    return c.json({ count }, 200, { "Cache-Control": "public, max-age=300" });
+  });
 
   // --- 公开曲库读接口：v1 仅下发竖笛兼容旧版客户端，v2 竖笛和吉他，v3 包含地砖（边缘缓存优先，写操作同时失效） ---
 
