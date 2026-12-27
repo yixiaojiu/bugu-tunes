@@ -63,16 +63,17 @@ export async function runReview(
       const result = review.decisions.get(score.id);
       if (!result) {
         manual.set(score.id, "模型未提供唯一有效的结论");
-      } else if (result.decision === "manual") {
+      } else if (result.decision !== "approve") {
+        // 驳回只能由管理员决定，模型的理由仅用于飞书复核通知。
         manual.set(score.id, result.reason);
       } else {
         const reviewed = await repo.reviewSubmission({
           submissionId: score.id,
-          decision: result.decision,
-          reviewNote: result.decision === "reject" ? `AI 审核 · ${result.reason}` : null,
+          decision: "approve",
+          reviewNote: null,
           now: new Date().toISOString(),
         });
-        if (reviewed.ok && result.decision === "approve") published = true;
+        if (reviewed.ok) published = true;
       }
     }
   }
