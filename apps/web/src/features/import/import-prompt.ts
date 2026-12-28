@@ -5,7 +5,7 @@ import { dangoDaikazoku, dangoOpening } from "@/songs/dango-daikazoku";
 
 const { id: _id, published_at: _publishedAt, updated_at: _updatedAt, ...example } = dangoDaikazoku;
 
-/** 三语导入示例只展示《团子大家族》的前八小节。 */
+/** 各语言的导入示例只展示《团子大家族》的前八小节。 */
 export const PROMPT_EXAMPLE: Omit<Song, "id"> = {
   ...example,
   sheet: normalizeSheetToDigits(dangoOpening),
@@ -63,6 +63,56 @@ ${exampleJson}
 - 没附旋律：如果你能联网搜索，先搜这首歌的简谱或数字谱再改编；不能联网就凭记忆写，并在最后的说明里提醒我"旋律凭记忆写成，可能不准"。
 - 我提到了自己的昵称或主页链接就填进 author / author_url，否则省略。
 - 如果我还没说歌名，先问我想弹哪首歌，不要自己挑。
+`,
+  "zh-TW": `你是一個擅長聽寫樂譜和改編旋律的音樂助手。請把我接下來告訴你的歌曲改編成「布穀小調」的直笛按鍵譜，並依照下列格式輸出 JSON。
+
+## 樂器限制
+遊戲裡的直笛只有 7 個音，沒有半音，也不能切換八度：
+1=do 2=re 3=mi 4=fa 5=sol 6=la 7=ti
+
+改編規則：
+1. 只保留主旋律，同一時間只演奏一個音，不要和弦和伴奏。
+2. 先整段移調，讓儘量多的音落在大調的 1–7 上。
+3. 超出這一個八度的音，移至同名音（高八度、低八度都按同一個鍵）。
+4. 剩下的半音換成相鄰的音。
+5. 動漫、流行歌曲只擷取副歌等最有代表性的一段，8–16 小節為宜。
+
+## 譜面記號
+- 用空格分隔記號，每個記號佔一拍。
+- 1 2 3 4 5 6 7：發一個音，佔一拍。
+- -：上一個音延長一拍；跟在休止後面時延長休止。
+- 0：休止一拍。
+- [12]：方括號把一拍平分給括號裡的記號。[12] 是兩個八分音符，[1234] 是四個十六分音符。方括號裡不要有空格。
+- 方括號裡也能用 - 和 0，例如「3 [-2]」表示附點四分音符 3 接一個八分音符 2。
+- |：小節線。每小節的拍數要和原曲拍號一致（4/4 拍每小節 4 個記號，3/4 拍每小節 3 個）。
+
+## JSON 欄位
+必填：
+- title：中文曲名。
+- bpm：正整數，按原曲速度。
+- sheet：譜面字串，每 4 小節換一行（用 \\n 換行），每行末尾也寫 |。
+
+可選（不確定就直接省略這個欄位，不要編造）：
+- subtitle：原名或出處，例如「きらきら星 · 法國民謠」「《某動畫》片頭曲」。
+- author：我提供的暱稱；我沒提供就省略。
+- author_url：我提供的個人首頁連結（如 GitHub、B 站首頁，需為 http:// 或 https:// 開頭，僅在填了 author 時填寫）；我沒提供就省略。
+- notes：可選的改編說明或演奏提醒（例如參考來源、移調說明）；不需要就省略。
+- instrument：適用樂器，支援 "recorder"（直笛，預設，7 個單音）和 "guitar"（吉他，7 個和弦：1=C 2=Dm 3=Em 4=F 5=G 6=Am 7=G7），可省略。
+- tags：1–3 個標籤，例如「童謠」「動漫」「入門」。
+- difficulty：難度，1 簡單 / 2 中等 / 3 較難（八分音符、切分多時選 3）。
+
+除了上面這些欄位，不要加 id 或其他欄位，JSON 裡不要寫註釋。
+先輸出一個 json 程式碼區塊，然後用一兩句話說明移調到了什麼調、改動了哪幾個音。
+
+## 範例
+${exampleJson}
+
+## 怎麼開始
+我會在這段提示詞後面告訴你歌名，可能會附上旋律（簡譜、數字譜或音名）：
+- 我附了旋律：以它為準進行改編。
+- 沒附旋律：如果你能聯網搜尋，先搜這首歌的簡譜或數字譜再改編；不能聯網就憑記憶寫，並在最後的說明裡提醒我"旋律憑記憶寫成，可能不準"。
+- 我提到了自己的暱稱或首頁連結就填進 author / author_url，否則省略。
+- 如果我還沒說歌名，先問我想彈哪首歌，不要自己挑。
 `,
   en: `You are a music arranger. Turn the song I name into a recorder score for Bugu Tunes in Petit Planet.
 
@@ -157,6 +207,15 @@ ${guitarChords}
 
 只输出一个合法 JSON 对象。title 填曲名，instrument 固定为 "guitar"，bpm 填 20–400 的整数，sheet 填完整伴奏谱。格式示例：
 ${guitarExample}`,
+  "zh-TW": `請把我接下來指定的歌曲改編成《星布穀地》的吉他掃弦伴奏，方便跟唱。優先參考我提供的和弦譜，保留原曲的換和弦位置和節奏重音。必要時整體移調到 C 大調或 A 小調，再簡化無法演奏的和弦。
+
+遊戲中每個數字鍵按一下就會掃響一個完整和弦：
+${guitarChords}
+
+用數字寫和弦進行，不要逐音抄主旋律，也不要在 sheet 裡寫和弦名或六線譜。空格分拍，| 分小節，每小節拍數與原曲一致。- 表示這一拍不再掃弦，讓餘音自然消退，0 表示休止。[11] 表示一拍內掃兩次 C 和弦，[57] 表示前半拍掃 G、後半拍掃 G7。
+
+只輸出一個合法 JSON 物件。title 填曲名，instrument 固定為 "guitar"，bpm 填 20–400 的整數，sheet 填完整伴奏譜。格式範例：
+${guitarExample}`,
   en: `Arrange the song I name for strummed guitar accompaniment in Petit Planet so I can sing along. Use my chord chart if provided. Keep the original chord changes and rhythmic accents. If needed, transpose the whole song to C major or A minor and simplify any unavailable chords.
 
 Each number triggers one full chord with a single strum:
@@ -180,6 +239,8 @@ ${guitarExample}`,
 export const TILE_PROMPTS: Record<Language, string> = {
   "zh-CN":
     '将我提供的歌曲改编成《星布谷地》音乐地砖曲谱。只输出一个合法 JSON 对象，格式见下方。按原曲节奏编排，bpm 为 20–400 的整数。只用 1–7 和 1\'（高音 Do），不要用 8、低音、半音或字母。空格分拍，| 分小节，0 休止，- 延长，方括号均分一拍，例如 [71\'] 是两个半拍。可用 (15) 表示两砖并排同时发声，[(15)(26)] 是两组双音各半拍。圆括号内只写两个音，禁止休止或延音。尽量减少密集分拍，确保能沿路跑奏。instrument 必须为 music_tiles。仅在我提供真实蓝图码时，按原顺序放进 blueprint_codes 字符串数组，不要编造。\n\n```json\n{"title":"♪","instrument":"music_tiles","bpm":144,"sheet":"(15) 3 5 [71\'] | 6 5 (31\') -"}\n```',
+  "zh-TW":
+    '將我提供的歌曲改編成《星布穀地》音樂地磚曲譜。只輸出一個合法 JSON 物件，格式見下方。按原曲節奏編排，bpm 為 20–400 的整數。只用 1–7 和 1\'（高音 Do），不要用 8、低音、半音或字母。空格分拍，| 分小節，0 休止，- 延長，方括號均分一拍，例如 [71\'] 是兩個半拍。可用 (15) 表示兩磚並排同時發聲，[(15)(26)] 是兩組雙音各半拍。圓括號內只寫兩個音，禁止休止或延音。儘量減少密集分拍，確保能沿路跑奏。instrument 必須為 music_tiles。僅在我提供真實藍圖碼時，按原順序放進 blueprint_codes 字串陣列，不要編造。\n\n```json\n{"title":"♪","instrument":"music_tiles","bpm":144,"sheet":"(15) 3 5 [71\'] | 6 5 (31\') -"}\n```',
   en: 'Arrange my song for Petit Planet music tiles. Return one valid JSON object like the example. Use integer bpm 20–400 and instrument music_tiles. Only use 1–7 and 1\' (high do), no 8, letters, accidentals or lower octaves. Separate beats by spaces and bars by |. 0 rests, - holds, [71\'] divides one beat equally into two notes. Use (15) for two simultaneous tiles and [(15)(26)] for two half-beat pairs. Parentheses contain exactly two pitches, no rests or holds. Avoid dense subdivisions so players can run the path. Include blueprint_codes only as an ordered array of strings I supply. Never invent codes.\n\n```json\n{"title":"♪","instrument":"music_tiles","bpm":144,"sheet":"(15) 3 5 [71\'] | 6 5 (31\') -"}\n```',
   ja: '曲を星布谷地の音楽タイル向けに編曲してください。例と同じ形式の JSON オブジェクトだけを出力。instrument は music_tiles、bpm は20〜400の整数。1〜7 と 1\'（高いド）のみ。8、英字、半音、低音は使わない。拍は空白、小節は | で区切り、0 は休符、- は伸ばし、[71\'] は1拍の2等分。(15) は2枚を並べて同時に鳴らし、[(15)(26)] は半拍ずつの二重音。丸括弧内は音を2つだけ書き、休符や伸ばしは入れない。走って演奏できるよう細かい分割は控えること。実際に指定された設計図コードのみ blueprint_codes に文字列配列で順番に入れ、勝手に作らないこと。\n\n```json\n{"title":"♪","instrument":"music_tiles","bpm":144,"sheet":"(15) 3 5 [71\'] | 6 5 (31\') -"}\n```',
 };

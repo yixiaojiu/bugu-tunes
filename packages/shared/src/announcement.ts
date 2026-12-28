@@ -23,7 +23,11 @@ const announcement = z.strictObject({
   title: text,
   content: text,
   translations: z
-    .strictObject({ en: translation.optional(), ja: translation.optional() })
+    .strictObject({
+      "zh-TW": translation.optional(),
+      en: translation.optional(),
+      ja: translation.optional(),
+    })
     .optional(),
   action: z
     .strictObject({

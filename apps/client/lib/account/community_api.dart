@@ -152,6 +152,7 @@ extension _Community on _RecorderPageState {
       ? e.message
       : t(
           '请求失败，请检查网络后重试',
+          '請求失敗，請檢查網路後重試',
           'Request failed. Check your connection.',
           '通信に失敗しました。再試行してください。',
         );
@@ -171,7 +172,7 @@ extension _Community on _RecorderPageState {
       try {
         return await controls.invokeMethod<String>('turnstile', {
           'url': uri,
-          'title': t('人机验证', 'Verification', '認証'),
+          'title': t('人机验证', '人機驗證', 'Verification', '認証'),
         });
       } on PlatformException catch (error, stack) {
         diagnostic?.call(
@@ -180,6 +181,7 @@ extension _Community on _RecorderPageState {
         notice(
           t(
             '人机验证无法加载，请确认系统已安装 Microsoft Edge WebView2 运行时',
+            '人機驗證無法載入，請確認系統已安裝 Microsoft Edge WebView2 執行階段',
             'Verification failed to load. Please ensure Microsoft Edge WebView2 Runtime is installed.',
             '認証を読み込めませんでした。Microsoft Edge WebView2 Runtime が必要です。',
           ),

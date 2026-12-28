@@ -45,11 +45,11 @@ class _VerificationState extends State<_Verification> {
   Widget build(BuildContext context) {
     final t = widget.home.t;
     return Scaffold(
-      appBar: AppBar(title: Text(t('人机验证', 'Verification', '認証'))),
+      appBar: AppBar(title: Text(t('人机验证', '人機驗證', 'Verification', '認証'))),
       body: failed
           ? Center(
               child: Text(
-                t('验证加载失败', 'Verification failed to load', '認証の読み込みに失敗しました'),
+                t('验证加载失败', '驗證載入失敗', 'Verification failed to load', '認証の読み込みに失敗しました'),
               ),
             )
           : WebViewWidget(controller: controller),

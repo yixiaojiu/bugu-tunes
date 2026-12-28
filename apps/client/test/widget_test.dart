@@ -284,9 +284,24 @@ void main() {
 
   test('自动识别优先中文，其余按顺序匹配', () {
     expect(
-      preferredLocale([const Locale('en'), const Locale('zh', 'TW')])
-          .languageCode,
-      'zh',
+      preferredLocale([const Locale('en'), const Locale('zh', 'TW')]),
+      const Locale('zh', 'TW'),
+    );
+    for (final region in ['HK', 'MO']) {
+      expect(preferredLocale([Locale('zh', region)]), const Locale('zh', 'TW'));
+    }
+    expect(
+      preferredLocale(const [
+        Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+        Locale('zh', 'CN'),
+      ]),
+      const Locale('zh', 'TW'),
+    );
+    expect(
+      preferredLocale(const [
+        Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans', countryCode: 'TW'),
+      ]),
+      const Locale('zh'),
     );
     expect(
       preferredLocale([const Locale('ja'), const Locale('en')]).languageCode,
@@ -1277,6 +1292,7 @@ void main() {
 
   for (final (language, tab, guide, button, risk) in [
     ('zh', '自动演奏', '自动演奏指南', '无障碍设置', '封号'),
+    ('zh-TW', '自動演奏', '自動演奏指南', '無障礙設定', '停權'),
     ('en', 'Auto-play', 'Auto-play guide', 'Accessibility', 'account ban'),
     ('ja', '自動演奏', '自動演奏ガイド', 'ユーザー補助', 'アカウントが停止'),
   ]) {
@@ -1889,6 +1905,19 @@ void main() {
       '千本樱',
     );
     expect(find.textContaining('千本樱（完整版）'), findsWidgets);
+  });
+
+  testWidgets('手动选择繁体中文后保存偏好并更新设置页', (tester) async {
+    await open(tester);
+    await tap(tester, '我的');
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    await tap(tester, '语言');
+    await tap(tester, '繁體中文');
+    expect(prefs['language'], 'zh-TW');
+    expect(find.text('設定'), findsOneWidget);
+    expect(find.text('語言'), findsOneWidget);
+    expect(find.text('繁體中文'), findsOneWidget);
   });
 
   testWidgets('横屏英语、日语和服务断线状态可用', (tester) async {

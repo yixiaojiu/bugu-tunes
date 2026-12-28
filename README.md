@@ -39,7 +39,7 @@ Tap one bar to isolate it, or tap a second to select a range. Switch between **A
 - **Find a score.** Search by title, arranger or tag. Filter by instrument, difficulty or source. Tap the heart to save a score, then use the Favorites filter to find it again. On the web, favorites, recent practice and local scores stay in this browser.
 - **Play a duet.** Choose **Duets only** to find paired scores, or pick two scores from the library. Listen to both together, adjust their volumes independently and share a duet link.
 - **Try music tiles.** Open the layout and listen as Yuno follows the path, or choose **Try** to walk it yourself. Filter music tile scores by **Blueprints** to find layouts with share codes.
-- **Languages.** The site supports English, Simplified Chinese and Japanese. It remembers your choice. On your first visit, it prioritizes Simplified Chinese if Chinese is among your browser languages.
+- **Languages.** Choose English, Simplified Chinese, Traditional Chinese or Japanese. The site remembers your choice. On your first visit, it uses the first Chinese preference in your browser to select Simplified or Traditional Chinese, if present.
 
 ## 📱 Android and Windows
 

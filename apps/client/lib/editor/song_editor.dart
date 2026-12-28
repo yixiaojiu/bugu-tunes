@@ -190,35 +190,41 @@ class _EditorState extends State<_Editor> {
         value('author').isEmpty
             ? t(
                 '填写作者主页时，请同时填写作者名字。',
+                '填寫作者首頁時，請同時填寫作者名字。',
                 'Add the author’s name with their link.',
                 '作者のリンクには作者名も入力してください。',
               )
             : t(
                 '请填写以 https:// 或 http:// 开头的完整作者主页链接。',
+                '請填寫以 https:// 或 http:// 開頭的完整作者首頁連結。',
                 'Enter a full author URL starting with https:// or http://.',
                 '作者のURLは https:// または http:// から入力してください。',
               ),
       'blueprint_codes' => t(
         '蓝图码不能包含空格，多个蓝图码请分开添加。',
+        '藍圖碼不能包含空格，多個藍圖碼請分開新增。',
         'Add each blueprint code separately without spaces.',
         '設計図コードは空白を入れず、1件ずつ追加してください。',
       ),
       'tags' => t(
         '标签之间用逗号分隔，请删掉多余的逗号。',
+        '標籤之間用逗號分隔，請刪掉多餘的逗號。',
         'Remove extra commas between tags.',
         'タグの余分なカンマを削除してください。',
       ),
       'title / sheet / bpm' || 'title / bpm' =>
         value('title').isEmpty
-            ? t('请填写曲名。', 'Enter a title.', '曲名を入力してください。')
+            ? t('请填写曲名。', '請填寫曲名。', 'Enter a title.', '曲名を入力してください。')
             : t(
                 '速度请填写正整数。',
+                '速度請填寫正整數。',
                 'Enter a positive whole number for BPM.',
                 '速度は正の整数で入力してください。',
               ),
-      'sheet' => t('请至少写一个音符。', 'Enter at least one note.', '音符を1つ以上入力してください。'),
+      'sheet' => t('请至少写一个音符。', '請至少寫一個音符。', 'Enter at least one note.', '音符を1つ以上入力してください。'),
       _ => t(
         '请检查谱面中的「$field」。',
+        '請檢查譜面中的「$field」。',
         'Check “$field” in the score.',
         '楽譜の「$field」を確認してください。',
       ),
@@ -238,7 +244,7 @@ class _EditorState extends State<_Editor> {
         await Clipboard.setData(
           ClipboardData(text: buildSongExportJson(Song(data))),
         );
-        if (mounted) h.notice(t('已复制 JSON', 'JSON copied', 'JSON をコピーしました'));
+        if (mounted) h.notice(t('已复制 JSON', '已複製 JSON', 'JSON copied', 'JSON をコピーしました'));
         return;
       }
       if (action == 'submit') {
@@ -262,9 +268,9 @@ class _EditorState extends State<_Editor> {
         if (result['song'] case final Map<String, dynamic> song) {
           await h.catalog.setPublished(song['id'], song);
           await h.publish();
-          if (mounted) h.notice(t('修改成功', 'Changes saved', '変更を保存しました'));
+          if (mounted) h.notice(t('修改成功', '修改成功', 'Changes saved', '変更を保存しました'));
         } else if (mounted) {
-          h.notice(t('投稿成功，等待审核', 'Submitted for review', '投稿しました'));
+          h.notice(t('投稿成功，等待审核', '投稿成功，等待審核', 'Submitted for review', '投稿しました'));
         }
       } else {
         final id = widget.localId;
@@ -326,13 +332,14 @@ class _EditorState extends State<_Editor> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              t('合奏谱面（选填）', 'Ensemble (optional)', '合奏の楽譜（任意）'),
+              t('合奏谱面（选填）', '合奏譜面（選填）', 'Ensemble (optional)', '合奏の楽譜（任意）'),
               style: _fieldLabel,
             ),
             if (links.length == maxEnsembleLinks)
               Text(
                 t(
                   '已关联 $maxEnsembleLinks 份',
+                  '已關聯 $maxEnsembleLinks 份',
                   '$maxEnsembleLinks linked',
                   '$maxEnsembleLinks 件を追加済み',
                 ),
@@ -340,7 +347,7 @@ class _EditorState extends State<_Editor> {
               )
             else
               _pageLink(
-                t('添加合奏谱面', 'Add scores', '合奏の楽譜を追加'),
+                t('添加合奏谱面', '新增合奏譜面', 'Add scores', '合奏の楽譜を追加'),
                 addEnsembleLinks,
                 icon: Icons.add_rounded,
                 compact: true,
@@ -365,11 +372,12 @@ class _EditorState extends State<_Editor> {
                           child: song != null
                               ? _ensembleSummary(h, song)
                               : Text(
-                                  '${t("曲谱不可用", "Score unavailable", "楽譜は利用できません")} · $title',
+                                  '${t("曲谱不可用", "曲譜不可用", "Score unavailable", "楽譜は利用できません")} · $title',
                                 ),
                         ),
                         IconButton(
                           tooltip: t(
+                            '移除《$title》',
                             '移除《$title》',
                             'Remove $title',
                             '$titleを外す',
@@ -401,15 +409,15 @@ class _EditorState extends State<_Editor> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(t('放弃未保存的修改？', 'Discard changes?', '変更を破棄しますか？')),
+        title: Text(t('放弃未保存的修改？', '放棄未儲存的修改？', 'Discard changes?', '変更を破棄しますか？')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text(t('继续编辑', 'Keep editing', '編集に戻る')),
+            child: Text(t('继续编辑', '繼續編輯', 'Keep editing', '編集に戻る')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(t('放弃', 'Discard', '破棄')),
+            child: Text(t('放弃', '放棄', 'Discard', '破棄')),
           ),
         ],
       ),
@@ -464,7 +472,7 @@ class _EditorState extends State<_Editor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: [
-          Text(t('基本信息', 'Basic info', '基本情報'), style: _subheading),
+          Text(t('基本信息', '基本資訊', 'Basic info', '基本情報'), style: _subheading),
           _InstrumentPicker(h, instrument, (next) {
             if (instrument == next) return;
             instrument = next;
@@ -475,15 +483,15 @@ class _EditorState extends State<_Editor> {
           }),
           field(
             'title',
-            t('曲名 *', 'Title *', '曲名 *'),
-            t('例如：小星星', 'e.g. Twinkle, Twinkle, Little Star', '例：きらきら星'),
+            t('曲名 *', '曲名 *', 'Title *', '曲名 *'),
+            t('例如：小星星', '例如：小星星', 'e.g. Twinkle, Twinkle, Little Star', '例：きらきら星'),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 6,
             children: [
               Text(
-                t('速度（BPM）*', 'Tempo (BPM) *', 'テンポ（BPM）*'),
+                t('速度（BPM）*', '速度（BPM）*', 'Tempo (BPM) *', 'テンポ（BPM）*'),
                 style: _fieldLabel,
               ),
               Wrap(
@@ -557,7 +565,7 @@ class _EditorState extends State<_Editor> {
             spacing: 12,
             children: [
               Text(
-                t('难度（可选）', 'Difficulty (optional)', '難易度（任意）'),
+                t('难度（可选）', '難度（可選）', 'Difficulty (optional)', '難易度（任意）'),
                 style: _fieldLabel,
               ),
               Row(
@@ -609,11 +617,13 @@ class _EditorState extends State<_Editor> {
                             tiles
                                 ? t(
                                     '更多信息（出处、整理者、主页链接、标签，均可选）',
+                                    '更多資訊（出處、整理者、首頁連結、標籤，均可選）',
                                     'More info (source, arranger, links, tags)',
                                     '詳細（出典、編曲者、リンク、タグ、すべて任意）',
                                   )
                                 : t(
                                     '更多信息（合奏谱面、出处、整理者、标签等）',
+                                    '更多資訊（合奏譜面、出處、整理者、標籤等）',
                                     'More info (ensemble, source, arranger, tags)',
                                     '詳細（合奏の楽譜、出典、編曲者、タグなど）',
                                   ),
@@ -633,22 +643,24 @@ class _EditorState extends State<_Editor> {
                         if (!tiles) ensembleField(),
                         field(
                           'subtitle',
-                          t('副标题 / 出处', 'Subtitle / source', 'サブタイトル・出典'),
+                          t('副标题 / 出处', '副標題 / 出處', 'Subtitle / source', 'サブタイトル・出典'),
                           t(
                             '例如：法国民谣 / 《某动漫》插曲',
+                            '例如：法國民謠 / 《某動漫》插曲',
                             'e.g. French folk song',
                             '例：フランス民謡',
                           ),
                         ),
                         field(
                           'author',
-                          t('整理者昵称', 'Arranger', '編曲者の名前'),
-                          t('投稿收录后会展示你的署名', 'Shown as your credit', '掲載時の表示名'),
+                          t('整理者昵称', '整理者暱稱', 'Arranger', '編曲者の名前'),
+                          t('投稿收录后会展示你的署名', '投稿收錄後會展示你的署名', 'Shown as your credit', '掲載時の表示名'),
                         ),
                         field(
                           'author_url',
                           t(
                             '个人主页链接（需先填昵称）',
+                            '個人首頁連結（需先填暱稱）',
                             'Profile URL (name required)',
                             'プロフィール URL（名前が必要）',
                           ),
@@ -658,20 +670,23 @@ class _EditorState extends State<_Editor> {
                           'tags',
                           t(
                             '标签（用逗号或空格分隔）',
+                            '標籤（用逗號或空格分隔）',
                             'Tags (comma or space separated)',
                             'タグ（カンマまたは空白区切り）',
                           ),
-                          t('例如：民谣, 治愈', 'e.g. Folk, Relaxing', '例：民謡, 癒し'),
+                          t('例如：民谣, 治愈', '例如：民謠, 治癒', 'e.g. Folk, Relaxing', '例：民謡, 癒し'),
                         ),
                         field(
                           'notes',
                           t(
                             '改编说明 / 备注（可选）',
+                            '改編說明 / 備註（可選）',
                             'Arrangement notes (optional)',
                             'アレンジメモ（任意）',
                           ),
                           t(
                             '例如：参考的简谱出处、移调或演奏提醒',
+                            '例如：參考的簡譜出處、移調或演奏提醒',
                             'Sources, transposition or tips',
                             '参考にした楽譜・移調・演奏のヒント',
                           ),
@@ -688,7 +703,7 @@ class _EditorState extends State<_Editor> {
               spacing: 8,
               children: [
                 Text(
-                  t('蓝图码（选填）', 'Blueprint codes (optional)', '設計図コード（任意）'),
+                  t('蓝图码（选填）', '藍圖碼（選填）', 'Blueprint codes (optional)', '設計図コード（任意）'),
                   style: _fieldLabel,
                 ),
                 for (final (i, code) in codes.indexed)
@@ -702,12 +717,13 @@ class _EditorState extends State<_Editor> {
                       decoration: _textInput(
                         hint: t(
                           '蓝图码 ${i + 1}',
+                          '藍圖碼 ${i + 1}',
                           'Blueprint ${i + 1}',
                           '設計図コード ${i + 1}',
                         ),
                         suffix: codes.length > 1
                             ? IconButton(
-                                tooltip: t('删除蓝图码', 'Remove code', 'コードを削除'),
+                                tooltip: t('删除蓝图码', '刪除藍圖碼', 'Remove code', 'コードを削除'),
                                 icon: const Icon(Icons.close_rounded, size: 18),
                                 onPressed: () {
                                   codes.removeAt(i).dispose();
@@ -721,7 +737,7 @@ class _EditorState extends State<_Editor> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: _pageLink(
-                    t('添加蓝图码', 'Add code', 'コードを追加'),
+                    t('添加蓝图码', '新增藍圖碼', 'Add code', 'コードを追加'),
                     () {
                       codes.add(TextEditingController());
                       changed();
@@ -761,7 +777,7 @@ class _EditorState extends State<_Editor> {
         );
       }
     } on PlatformException {
-      if (mounted) h.notice(h.t('演奏中', 'Playing', '演奏中'));
+      if (mounted) h.notice(h.t('演奏中', '演奏中', 'Playing', '演奏中'));
     }
   }
 
@@ -808,13 +824,13 @@ class _EditorState extends State<_Editor> {
                 spacing: 8,
                 children: [
                   Text(
-                    t('编写谱面 *', 'Write the score *', '楽譜の入力 *'),
+                    t('编写谱面 *', '編寫譜面 *', 'Write the score *', '楽譜の入力 *'),
                     style: _subheading,
                   ),
                   _pageLink(
                     help
-                        ? t('收起写谱说明', 'Hide tips', '閉じる')
-                        : t('? 怎么写谱', '? How to write', '? 書き方'),
+                        ? t('收起写谱说明', '收起寫譜說明', 'Hide tips', '閉じる')
+                        : t('? 怎么写谱', '? 怎麼寫譜', '? How to write', '? 書き方'),
                     () => setState(() => help = !help),
                     compact: true,
                     highlight: true,
@@ -853,17 +869,20 @@ class _EditorState extends State<_Editor> {
                   tiles
                       ? t(
                           "1–7 是七种地砖，1' 是高音 do，(15) 表示两块地砖同时发声。",
+                          "1–7 是七種地磚，1' 是高音 do，(15) 表示兩塊地磚同時發聲。",
                           "Use 1–7 and 1' for high do. (15) sounds two tiles together.",
                           "1〜7 と高いド 1' を使えます。(15) は2音同時です。",
                         )
                       : guitar
                       ? t(
                           'A S D F J K L 或 1–7 对应 C、Dm、Em、F、G、Am、G7 七个和弦。',
+                          'A S D F J K L 或 1–7 對應 C、Dm、Em、F、G、Am、G7 七個和弦。',
                           'A S D F J K L or 1–7 play C, Dm, Em, F, G, Am and G7.',
                           'A S D F J K L または 1〜7 は C、Dm、Em、F、G、Am、G7 です。',
                         )
                       : t(
                           '用 A S D F J K L 或 1–7 写音符。',
+                          '用 A S D F J K L 或 1–7 寫音符。',
                           'Enter notes with A S D F J K L or 1–7.',
                           '音は A S D F J K L または 1〜7 で入力します。',
                         ),
@@ -871,6 +890,7 @@ class _EditorState extends State<_Editor> {
                 Text(
                   t(
                     '用空格分拍，| 分小节。0 休止一拍，- 延长上一音一拍，[12] 表示两个音各占半拍。',
+                    '用空格分拍，| 分小節。0 休止一拍，- 延長上一音一拍，[12] 表示兩個音各佔半拍。',
                     'Separate beats with spaces and bars with |. Use 0 to rest, - to hold, and [12] for two half beats.',
                     '拍は空白、小節は | で区切ります。0 は1拍休み、- は1拍延長、[12] は半拍ずつです。',
                   ),
@@ -940,18 +960,18 @@ class _EditorState extends State<_Editor> {
                         ),
                       );
                       final symbols = [
-                        ('-', t('— 延音', '— Hold', '— 伸ばす')),
-                        ('0', t('○ 休止', '○ Rest', '○ 休符')),
-                        ('|', t('| 小节线', '| Bar', '| 小節線')),
-                        if (tiles) ('( )', t('( ) 双音', '( ) Pair', '( ) 同時')),
+                        ('-', t('— 延音', '— 延音', '— Hold', '— 伸ばす')),
+                        ('0', t('○ 休止', '○ 休止', '○ Rest', '○ 休符')),
+                        ('|', t('| 小节线', '| 小節線', '| Bar', '| 小節線')),
+                        if (tiles) ('( )', t('( ) 双音', '( ) 雙音', '( ) Pair', '( ) 同時')),
                         (
                           '[ ]',
                           inside
-                              ? t('退出半拍 ]', 'End group ]', '分割終了 ]')
-                              : t('[ ] 半拍分组', '[ ] Split beat', '[ ] 拍を分割'),
+                              ? t('退出半拍 ]', '退出半拍 ]', 'End group ]', '分割終了 ]')
+                              : t('[ ] 半拍分组', '[ ] 半拍分組', '[ ] Split beat', '[ ] 拍を分割'),
                         ),
-                        ('\n', t('↵ 换行', '↵ Line', '↵ 改行')),
-                        ('⌫', t('⌫ 退格', '⌫ Delete', '⌫ 削除')),
+                        ('\n', t('↵ 换行', '↵ 換行', '↵ Line', '↵ 改行')),
+                        ('⌫', t('⌫ 退格', '⌫ 退格', '⌫ Delete', '⌫ 削除')),
                       ];
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -989,7 +1009,7 @@ class _EditorState extends State<_Editor> {
                                 maintainSize: true,
                                 visible: value.text.trim().isEmpty,
                                 child: _pageLink(
-                                  t('填入示例', 'Example', '例を入れる'),
+                                  t('填入示例', '填入範例', 'Example', '例を入れる'),
                                   example,
                                   compact: true,
                                 ),
@@ -1002,6 +1022,7 @@ class _EditorState extends State<_Editor> {
                               child: Text(
                                 t(
                                   '半拍分组中，点「退出半拍 ]」结束这一拍。',
+                                  '半拍分組中，點「退出半拍 ]」結束這一拍。',
                                   'Tap “End group ]” to finish this beat.',
                                   '「分割終了 ]」でこの拍を確定します。',
                                 ),
@@ -1044,6 +1065,7 @@ class _EditorState extends State<_Editor> {
             decoration: _textInput(
               hint: t(
                 '点上方按键，或在这里输入曲谱',
+                '點上方按鍵，或在這裡輸入曲譜',
                 'Tap a key above or type here',
                 '上の鍵盤をタップ、またはここに入力',
               ),
@@ -1059,15 +1081,15 @@ class _EditorState extends State<_Editor> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(t('清空已输入的音符？', 'Clear all notes?', '音符をすべて消去しますか？')),
+        title: Text(t('清空已输入的音符？', '清空已輸入的音符？', 'Clear all notes?', '音符をすべて消去しますか？')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text(t('取消', 'Cancel', 'キャンセル')),
+            child: Text(t('取消', '取消', 'Cancel', 'キャンセル')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(t('清空谱面', 'Clear score', '楽譜をクリア')),
+            child: Text(t('清空谱面', '清空譜面', 'Clear score', '楽譜をクリア')),
           ),
         ],
       ),
@@ -1123,11 +1145,13 @@ class _EditorState extends State<_Editor> {
           tiles
               ? t(
                   '投稿还需再加 $missing 处发声位置，双音算一处。',
+                  '投稿還需再加 $missing 處發聲位置，雙音算一處。',
                   'Add $missing more ${missing == 1 ? "position" : "positions"} to submit. Paired tiles count as one.',
                   'あと$missingか所に音を追加してください。同時に鳴るタイルは1か所と数えます。',
                 )
               : t(
                   '投稿还需再写 $missing 个音。',
+                  '投稿還需再寫 $missing 個音。',
                   'Add $missing more ${missing == 1 ? "note" : "notes"} to reach the minimum length.',
                   'あと$missing音追加すると必要な長さになります。',
                 ),
@@ -1137,6 +1161,7 @@ class _EditorState extends State<_Editor> {
         qualityErrors.add(
           t(
             '整首只有一个音高，请加入其他音高。',
+            '整首只有一個音高，請加入其他音高。',
             'The score uses only one pitch. Add another pitch.',
             '音の高さが1種類だけです。別の高さの音を加えてください。',
           ),
@@ -1146,6 +1171,7 @@ class _EditorState extends State<_Editor> {
         qualityErrors.add(
           t(
             '休止占了全曲的 90% 或更多，请删减空拍或补充旋律。',
+            '休止佔了全曲的 90% 或更多，請刪減空拍或補充旋律。',
             'Rests take up at least 90% of the score. Remove empty beats or add notes.',
             '休符が全体の90%以上です。休符を減らすか、音を追加してください。',
           ),
@@ -1160,18 +1186,21 @@ class _EditorState extends State<_Editor> {
       if (limit != null && max < 20) {
         tempoError = t(
           '第 ${limit.bar} 小节附近即使 20 BPM 也摆不下，请把音符分到多拍。',
+          '第 ${limit.bar} 小節附近即使 20 BPM 也擺不下，請把音符分到多拍。',
           'Bar ${limit.bar} is too dense even at 20 BPM. Spread the notes over more beats.',
           '第${limit.bar}小節付近は20 BPMでも置けません。音符を複数の拍に分けてください。',
         );
       } else if (limit != null && max < 400 && bpm != null && bpm > max) {
         tempoError = t(
           '第 ${limit.bar} 小节附近音符太密，请降到 $max BPM 以内或拉开音符间隔。',
+          '第 ${limit.bar} 小節附近音符太密，請降到 $max BPM 以內或拉開音符間隔。',
           'Near bar ${limit.bar}, lower the tempo to $max BPM or less, or space the notes farther apart.',
           '第${limit.bar}小節付近の音符が密集しています。$max BPM以下にするか、間隔を広げてください。',
         );
       } else if (bpm == null || bpm < 20 || bpm > max) {
         tempoError = t(
           '投稿速度请填写 20–$max 之间的整数（BPM）。',
+          '投稿速度請填寫 20–$max 之間的整數（BPM）。',
           'Enter a whole number from 20 to $max BPM to submit.',
           '投稿するには速度を20〜$max BPMの整数で入力してください。',
         );
@@ -1188,26 +1217,28 @@ class _EditorState extends State<_Editor> {
       child: _scrollPage([
         _PageIntro(
           title: revision
-              ? t('修订投稿谱面', 'Revise score', '投稿楽譜を修正')
+              ? t('修订投稿谱面', '修訂投稿譜面', 'Revise score', '投稿楽譜を修正')
               : widget.localId != null
-              ? t('编辑谱面', 'Edit score', '楽譜を編集')
-              : t('自己写谱', 'Write a score', '楽譜を作る'),
-          back: t('← 返回', '← Back', '← 戻る'),
+              ? t('编辑谱面', '編輯譜面', 'Edit score', '楽譜を編集')
+              : t('自己写谱', '自己寫譜', 'Write a score', '楽譜を作る'),
+          back: t('← 返回', '← 返回', '← Back', '← 戻る'),
           onBack: () => Navigator.maybePop(context),
           action: revision
               ? null
               : _pageLink(
-                  t('用 AI 生成谱面 →', 'Import with AI →', 'AI で作成 →'),
+                  t('用 AI 生成谱面 →', '用 AI 生成譜面 →', 'Import with AI →', 'AI で作成 →'),
                   () => h.importSong(fromEditor: true),
                 ),
           description: revision
               ? t(
                   '修订通过前，曲库会继续展示已发布的版本。',
+                  '修訂通過前，曲庫會繼續展示已發布的版本。',
                   'The current score stays public until your revision is approved.',
                   '修正が承認されるまで、公開中の楽譜はそのままです。',
                 )
               : t(
                   '点下方按键可边听音色边录入，也可以直接手敲字母；支持保存到本机或登录账号投稿到公共曲库',
+                  '點下方按鍵可邊聽音色邊輸入，也可以直接手敲字母；支援儲存至本機或登入帳號投稿到公共曲庫',
                   'Tap keys to hear and enter notes or type them below. Save on this device or sign in to publish.',
                   '鍵盤を押して音を聴きながら入力するか、直接入力できます。端末に保存したり、ログインして投稿したりできます。',
                 ),
@@ -1227,13 +1258,14 @@ class _EditorState extends State<_Editor> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    t('实时预览与试听', 'Live preview', 'プレビューと試聴'),
+                    t('实时预览与试听', '即時預覽與試聽', 'Live preview', 'プレビューと試聴'),
                     style: _subheading,
                   ),
                   if (preview != null)
                     Text(
                       t(
                         '${preview.bars.length} 小节 · ${preview.notes.length} 个音',
+                        '${preview.bars.length} 小節 · ${preview.notes.length} 個音',
                         '${preview.bars.length} bars · ${preview.notes.length} notes',
                         '${preview.bars.length} 小節 · ${preview.notes.length} 音',
                       ),
@@ -1249,12 +1281,14 @@ class _EditorState extends State<_Editor> {
                       sheet.text.contains('[]') || sheet.text.contains('()')
                           ? t(
                               '继续点击上方按键录入音符',
+                              '繼續點選上方按鍵輸入音符',
                               'Choose notes to complete the group.',
                               '上の鍵盤から音符を入力してください。',
                             )
                           : problem ??
                                 t(
                                   '在上方录入几个音符后，这里会实时渲染谱面并支持一键试听',
+                                  '在上方輸入幾個音符後，這裡會即時渲染譜面並支援一鍵試聽',
                                   'Enter notes above to see and play the score here.',
                                   '上に音符を入力すると、ここで確認・試聴できます。',
                                 ),
@@ -1278,7 +1312,7 @@ class _EditorState extends State<_Editor> {
             child: TextButton.icon(
               icon: const Icon(Icons.arrow_upward_rounded, size: 16),
               label: Text(
-                t('调整速度后即可投稿', 'Adjust tempo to submit', 'テンポを変更して投稿'),
+                t('调整速度后即可投稿', '調整速度後即可投稿', 'Adjust tempo to submit', 'テンポを変更して投稿'),
               ),
               onPressed: () => Scrollable.ensureVisible(
                 tempoKey.currentContext!,
@@ -1319,7 +1353,7 @@ class _EditorState extends State<_Editor> {
           children: [
             Chunky(
               icon: Icons.save_alt_rounded,
-              label: t('保存到本机', 'Save locally', '端末に保存'),
+              label: t('保存到本机', '儲存至本機', 'Save locally', '端末に保存'),
               height: 46,
               fontSize: 14,
               onPressed: busy ? null : () => finish('save'),
@@ -1327,8 +1361,8 @@ class _EditorState extends State<_Editor> {
             Chunky(
               icon: Icons.cloud_upload_outlined,
               label: tiles && revision
-                  ? t('保存修改', 'Save changes', '変更を保存')
-                  : t('提交审核', 'Submit', '投稿'),
+                  ? t('保存修改', '儲存修改', 'Save changes', '変更を保存')
+                  : t('提交审核', '提交審核', 'Submit', '投稿'),
               height: 46,
               fontSize: 14,
               tone: Tone.white,
@@ -1345,11 +1379,11 @@ class _EditorState extends State<_Editor> {
           children: [
             TextButton(
               onPressed: busy ? null : () => finish('copy'),
-              child: Text(t('复制 JSON', 'Copy JSON', 'JSON コピー')),
+              child: Text(t('复制 JSON', '複製 JSON', 'Copy JSON', 'JSON コピー')),
             ),
             TextButton(
               onPressed: busy || sheet.text.isEmpty ? null : clear,
-              child: Text(t('清空谱面', 'Clear score', '楽譜をクリア')),
+              child: Text(t('清空谱面', '清空譜面', 'Clear score', '楽譜をクリア')),
             ),
           ],
         ),
@@ -1359,13 +1393,14 @@ class _EditorState extends State<_Editor> {
             TextSpan(
               text: t(
                 '公开投稿可能被其他平台署名引用。 ',
+                '公開投稿可能被其他平台署名引用。 ',
                 'Others may share your score with credit. ',
                 '他のサイトにクレジット付きで掲載されることがあります。 ',
               ),
               style: _fieldLabel,
               children: [
                 TextSpan(
-                  text: t('曲谱使用规范', 'Score usage guidelines', '楽譜の利用ルール'),
+                  text: t('曲谱使用规范', '曲譜使用規範', 'Score usage guidelines', '楽譜の利用ルール'),
                   style: const TextStyle(decoration: TextDecoration.underline),
                 ),
               ],

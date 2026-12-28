@@ -1,8 +1,9 @@
-import type { Language } from "@bugu-tunes/shared";
+import { type Language, languageFromTag } from "@bugu-tunes/shared";
 import { createInstance } from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "./en.json";
 import ja from "./ja.json";
+import zhTW from "./zh-TW.json";
 import zh from "./zh.json";
 
 export type { Language };
@@ -13,19 +14,25 @@ declare module "i18next" {
   }
 }
 
-export const languages = { "zh-CN": "简体中文", en: "English", ja: "日本語" } satisfies Record<
-  Language,
-  string
->;
+export const languages = {
+  "zh-CN": "简体中文",
+  "zh-TW": "繁體中文",
+  en: "English",
+  ja: "日本語",
+} satisfies Record<Language, string>;
 
 export function browserLanguage(preferences: readonly string[]): Language {
-  const codes = preferences.map((language) => language.split("-")[0].toLowerCase());
-  if (codes.includes("zh")) return "zh-CN";
-  return codes.find((code) => code === "en" || code === "ja") ?? "zh-CN";
+  const codes = preferences.map(languageFromTag);
+  return (
+    codes.find((code) => code === "zh-CN" || code === "zh-TW") ??
+    codes.find((code) => code === "en" || code === "ja") ??
+    "zh-CN"
+  );
 }
 
 export const resources = {
   "zh-CN": { translation: zh },
+  "zh-TW": { translation: zhTW },
   en: { translation: en },
   ja: { translation: ja },
 } satisfies Record<Language, { translation: typeof zh }>;

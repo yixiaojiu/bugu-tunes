@@ -33,10 +33,10 @@ Color songColor(Song s) =>
 extension _Home on _RecorderPageState {
   Widget home() {
     final titles = [
-      t('曲库', 'Library', '曲一覧'),
-      t('自动演奏', 'Auto-play', '自動演奏'),
-      t('创作', 'Create', '作成'),
-      t('我的', 'Me', 'マイページ'),
+      t('曲库', '曲庫', 'Library', '曲一覧'),
+      t('自动演奏', '自動演奏', 'Auto-play', '自動演奏'),
+      t('创作', '創作', 'Create', '作成'),
+      t('我的', '我的', 'Me', 'マイページ'),
     ];
     const icons = [
       Icons.library_music_rounded,
@@ -245,7 +245,7 @@ extension _Home on _RecorderPageState {
                   spacing: 8,
                   children: [
                     _SelectPill(
-                      label: t('语言', 'Language', '言語'),
+                      label: t('语言', '語言', 'Language', '言語'),
                       value: lang,
                       options: languages,
                       icon: Icons.language_rounded,
@@ -257,7 +257,7 @@ extension _Home on _RecorderPageState {
                           constraints: const BoxConstraints(maxWidth: 156),
                           child: _toolLink(
                             user ??
-                                t(compact ? '登录' : '创作者登录', 'Sign in', 'ログイン'),
+                                t(compact ? '登录' : '创作者登录', compact ? '登入' : '創作者登入', 'Sign in', 'ログイン'),
                             user == null
                                 ? login
                                 : () => change(() => section = 3),
@@ -274,7 +274,7 @@ extension _Home on _RecorderPageState {
                   if (updateAvailable) ...[
                     Tooltip(
                       message:
-                          '${t('发现新版本', 'Update available', '新バージョン')} v${catalog.release!.version}',
+                          '${t('发现新版本', '發現新版本', 'Update available', '新バージョン')} v${catalog.release!.version}',
                       child: Material(
                         color: const Color(0xfffff0c8),
                         shape: const StadiumBorder(
@@ -317,7 +317,7 @@ extension _Home on _RecorderPageState {
                   ],
                   IconButton(
                     visualDensity: iconDensity,
-                    tooltip: t('公告', 'Announcements', 'お知らせ'),
+                    tooltip: t('公告', '公告', 'Announcements', 'お知らせ'),
                     onPressed: showAnnouncements,
                     icon: Badge(
                       isLabelVisible: unreadAnnouncements.isNotEmpty,
@@ -329,7 +329,7 @@ extension _Home on _RecorderPageState {
                   ),
                   IconButton(
                     visualDensity: iconDensity,
-                    tooltip: t('刷新曲库', 'Refresh songs', '曲一覧を更新'),
+                    tooltip: t('刷新曲库', '重新整理曲庫', 'Refresh songs', '曲一覧を更新'),
                     onPressed: syncing ? null : () => sync(manual: true),
                     icon: syncing
                         ? const SizedBox(
@@ -341,7 +341,7 @@ extension _Home on _RecorderPageState {
                   ),
                   IconButton(
                     visualDensity: iconDensity,
-                    tooltip: t('设置', 'Settings', '設定'),
+                    tooltip: t('设置', '設定', 'Settings', '設定'),
                     onPressed: settings,
                     icon: Badge(
                       isLabelVisible: unreadUpdate,
@@ -502,7 +502,7 @@ extension _Home on _RecorderPageState {
                           children: [
                             if (isNew)
                               tag(
-                                t('最新', 'New', '新着'),
+                                t('最新', '最新', 'New', '新着'),
                                 color: const Color(0xff963c15),
                                 background: const Color(0xffffddc7),
                               ),
@@ -512,7 +512,7 @@ extension _Home on _RecorderPageState {
                             ),
                             if (partners.containsKey(s.id))
                               tag(
-                                t('♫ 合奏', '♫ Duet', '♫ 合奏'),
+                                t('♫ 合奏', '♫ 合奏', '♫ Duet', '♫ 合奏'),
                                 color: const Color(0xff6e479e),
                                 background: const Color(0xffeee5ff),
                               ),
@@ -522,6 +522,7 @@ extension _Home on _RecorderPageState {
                                 child: Semantics(
                                   label: t(
                                     '难度 ${s.difficulty} 星',
+                                    '難度 ${s.difficulty} 星',
                                     'Level ${s.difficulty}',
                                     '難易度 ${s.difficulty}',
                                   ),
@@ -549,6 +550,7 @@ extension _Home on _RecorderPageState {
                               Text(
                                 t(
                                   '${s.notes.length} 块地砖',
+                                  '${s.notes.length} 塊地磚',
                                   '${s.notes.length} tiles',
                                   'タイル ${s.notes.length} 枚',
                                 ),
@@ -558,6 +560,7 @@ extension _Home on _RecorderPageState {
                               Text(
                                 t(
                                   '整理 · ${s.author}',
+                                  '整理 · ${s.author}',
                                   'Arranged by · ${s.author}',
                                   '編曲 · ${s.author}',
                                 ),
@@ -566,6 +569,7 @@ extension _Home on _RecorderPageState {
                             if (submitter.isNotEmpty)
                               Text(
                                 t(
+                                  '投稿 · $submitter',
                                   '投稿 · $submitter',
                                   'Submitted by · $submitter',
                                   '投稿 · $submitter',
@@ -583,12 +587,12 @@ extension _Home on _RecorderPageState {
                             runSpacing: 8,
                             children: [
                               _pageLink(
-                                t('编辑与投稿', 'Edit & submit', '編集・投稿'),
+                                t('编辑与投稿', '編輯與投稿', 'Edit & submit', '編集・投稿'),
                                 () => edit(initial: s.payload, localId: s.id),
                                 compact: true,
                               ),
                               _pageLink(
-                                t('分享 JSON', 'Share JSON', 'JSON 共有'),
+                                t('分享 JSON', '分享 JSON', 'Share JSON', 'JSON 共有'),
                                 () {
                                   controls.invokeMethod<void>(
                                     'share',
@@ -598,6 +602,7 @@ extension _Home on _RecorderPageState {
                                     notice(
                                       t(
                                         '已复制谱面 JSON',
+                                        '已複製譜面 JSON',
                                         'Score JSON copied',
                                         '楽譜 JSON をコピーしました',
                                       ),
@@ -607,7 +612,7 @@ extension _Home on _RecorderPageState {
                                 compact: true,
                               ),
                               _pageLink(
-                                t('删除', 'Delete', '削除'),
+                                t('删除', '刪除', 'Delete', '削除'),
                                 () => deleteSong(s),
                                 compact: true,
                               ),
@@ -627,10 +632,12 @@ extension _Home on _RecorderPageState {
                 message: saved
                     ? t(
                         '取消收藏《${s.title}》',
+                        '取消收藏《${s.title}》',
                         'Remove ${s.title} from favorites',
                         '${s.title}をお気に入りから外す',
                       )
                     : t(
+                        '收藏《${s.title}》',
                         '收藏《${s.title}》',
                         'Add ${s.title} to favorites',
                         '${s.title}をお気に入りに追加',
@@ -765,6 +772,7 @@ extension _Home on _RecorderPageState {
                                       if (s.instrument == Instrument.musicTiles)
                                         t(
                                           "${s.notes.length} 块地砖",
+                                          "${s.notes.length} 塊地磚",
                                           "${s.notes.length} tiles",
                                           "タイル ${s.notes.length} 枚",
                                         )
@@ -787,7 +795,7 @@ extension _Home on _RecorderPageState {
                       ),
                       actionIcon ??
                           IconButton(
-                            tooltip: t('收藏', 'Favorite', 'お気に入り'),
+                            tooltip: t('收藏', '收藏', 'Favorite', 'お気に入り'),
                             icon: Icon(
                               saved
                                   ? Icons.favorite_rounded

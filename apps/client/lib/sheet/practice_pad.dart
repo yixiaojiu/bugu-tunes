@@ -136,10 +136,10 @@ class _PracticePadState extends State<_PracticePad> {
         if (!running || !isDesktopPlatform)
           _PracticeButton(
             label: running
-                ? t('暂停', 'Pause', '一時停止')
+                ? t('暂停', '暫停', 'Pause', '一時停止')
                 : paused
-                ? t('继续', 'Resume', '再開')
-                : t('播放', 'Play', '再生'),
+                ? t('继续', '繼續', 'Resume', '再開')
+                : t('播放', '播放', 'Play', '再生'),
             icon: running ? Icons.pause_rounded : Icons.play_arrow_rounded,
             compact: small,
             onTap: player.practiceNotes.isEmpty
@@ -150,7 +150,7 @@ class _PracticePadState extends State<_PracticePad> {
           ),
         if (running || paused)
           _PracticeButton(
-            label: t('停止', 'Stop', '停止'),
+            label: t('停止', '停止', 'Stop', '停止'),
             icon: Icons.stop_rounded,
             compact: small,
             secondary: !isDesktopPlatform,
@@ -167,7 +167,7 @@ class _PracticePadState extends State<_PracticePad> {
     final tempos = [
       if (base > 30) ('0.5x', math.max(30, (base * .5).round())),
       if (base > 30) ('0.75x', math.max(30, (base * .75).round())),
-      (t('原速', 'Normal', '原速'), base),
+      (t('原速', '原速', 'Normal', '原速'), base),
     ];
     final presets = _PillTabs(
       labels: [for (final tempo in tempos) tempo.$1],
@@ -209,7 +209,7 @@ class _PracticePadState extends State<_PracticePad> {
                           disabledInactiveTrackColor: const Color(0xff424242),
                         ),
                         child: Semantics(
-                          label: t('演奏速度（BPM）', 'Tempo (BPM)', 'テンポ（BPM）'),
+                          label: t('演奏速度（BPM）', '演奏速度（BPM）', 'Tempo (BPM)', 'テンポ（BPM）'),
                           child: Slider(
                             padding: EdgeInsets.zero,
                             value: player.bpm.toDouble(),
@@ -280,8 +280,8 @@ class _PracticePadState extends State<_PracticePad> {
             ),
             Text(
               fullscreen
-                  ? t('循环', 'Loop', 'ループ')
-                  : t('循环播放', 'Loop playback', 'ループ再生'),
+                  ? t('循环', '循環', 'Loop', 'ループ')
+                  : t('循环播放', '循環播放', 'Loop playback', 'ループ再生'),
             ),
           ],
         ),
@@ -297,6 +297,7 @@ class _PracticePadState extends State<_PracticePad> {
       return Text(
         t(
           '点击下方任意小节可单独练习该小节，再点另一小节可选中连续区间',
+          '點選下方任意小節可單獨練習該小節，再點另一小節可選取連續區間',
           'Tap a bar to practice it. Tap another to select a range.',
           '小節をタップして練習。別の小節をタップすると範囲を選べます。',
         ),
@@ -308,9 +309,10 @@ class _PracticePadState extends State<_PracticePad> {
       );
     }
     final label = start == end
-        ? t('第 ${start + 1} 小节', 'Bar ${start + 1}', '${start + 1} 小節目')
+        ? t('第 ${start + 1} 小节', '第 ${start + 1} 小節', 'Bar ${start + 1}', '${start + 1} 小節目')
         : t(
             '第 ${start + 1}–${end! + 1} 小节',
+            '第 ${start + 1}–${end + 1} 小節',
             'Bars ${start + 1}–${end + 1}',
             '${start + 1}–${end + 1} 小節目',
           );
@@ -336,7 +338,7 @@ class _PracticePadState extends State<_PracticePad> {
               color: peach.withValues(alpha: .15),
             ),
             child: Text(
-              (fullscreen ? '' : t('练习区间：', 'Practice: ', '練習範囲：')) + label,
+              (fullscreen ? '' : t('练习区间：', '練習區間：', 'Practice: ', '練習範囲：')) + label,
               style: const TextStyle(color: Color(0xffd46f38)),
             ),
           ),
@@ -344,6 +346,7 @@ class _PracticePadState extends State<_PracticePad> {
             Text(
               t(
                 '所选小节没有音符，请扩展区间或切回全曲',
+                '所選小節沒有音符，請擴大範圍或切回全曲',
                 'No notes here. Extend the range or reset it.',
                 '音符がありません。範囲を広げるか全曲に戻してください。',
               ),
@@ -353,6 +356,7 @@ class _PracticePadState extends State<_PracticePad> {
             Text(
               t(
                 '再点另一小节可扩展区间，再点本小节取消',
+                '再點另一小節可擴大範圍，再點本小節取消',
                 'Tap another bar to extend or this one to clear.',
                 '別の小節で範囲を拡大、同じ小節で解除',
               ),
@@ -379,8 +383,8 @@ class _PracticePadState extends State<_PracticePad> {
                 ),
                 child: Text(
                   fullscreen
-                      ? t('全曲', 'All', '全曲')
-                      : t('恢复全曲', 'Reset range', '全曲に戻す'),
+                      ? t('全曲', '全曲', 'All', '全曲')
+                      : t('恢复全曲', '恢復全曲', 'Reset range', '全曲に戻す'),
                   style: TextStyle(color: ink.withValues(alpha: .7)),
                 ),
               ),
@@ -416,7 +420,7 @@ class _PracticePadState extends State<_PracticePad> {
         repeat(running),
       ] else if (wait) ...[
         _PracticeButton(
-          label: t('重来', 'Restart', 'やり直す'),
+          label: t('重来', '重來', 'Restart', 'やり直す'),
           icon: Icons.replay_rounded,
           compact: fullscreen,
           secondary: true,
@@ -424,7 +428,7 @@ class _PracticePadState extends State<_PracticePad> {
         ),
         if (fullscreen)
           Text(
-            '${player.waitIndex}/$n · ${t("错", "Errors", "ミス")} $errors',
+            '${player.waitIndex}/$n · ${t("错", "錯", "Errors", "ミス")} $errors',
             style: TextStyle(color: ink.withValues(alpha: .6)),
           )
         else
@@ -433,7 +437,7 @@ class _PracticePadState extends State<_PracticePad> {
             spacing: 4,
             children: [
               Text(
-                t('进度', 'Progress', '進み具合'),
+                t('进度', '進度', 'Progress', '進み具合'),
                 style: TextStyle(color: ink.withValues(alpha: .6)),
               ),
               Text(
@@ -448,7 +452,7 @@ class _PracticePadState extends State<_PracticePad> {
                 ),
               ),
               Text(
-                t('按错', 'Mistakes', 'ミス'),
+                t('按错', '按錯', 'Mistakes', 'ミス'),
                 style: TextStyle(color: ink.withValues(alpha: .6)),
               ),
               Text(
@@ -459,20 +463,21 @@ class _PracticePadState extends State<_PracticePad> {
           ),
         if (n == 0)
           Text(
-            t('当前选中区间没有音符', 'No notes in selection', '選択範囲に音符がありません'),
+            t('当前选中区间没有音符', '目前選取區間沒有音符', 'No notes in selection', '選択範囲に音符がありません'),
             style: const TextStyle(color: danger),
           )
         else if (player.waitIndex == n)
           Text(
             fullscreen
-                ? t('弹完啦～', 'Complete!', '完奏！')
-                : t('弹完啦，再来一遍会更熟练～', 'Done! Try it again.', '完奏！もう一度挑戦しよう。'),
+                ? t('弹完啦～', '彈完啦～', 'Complete!', '完奏！')
+                : t('弹完啦，再来一遍会更熟练～', '彈完啦，再來一遍會更熟練～', 'Done! Try it again.', '完奏！もう一度挑戦しよう。'),
             style: const TextStyle(color: peach),
           )
         else if (wrong != null)
           Text(
             t(
               '按了 ${player._describeKey(wrong)}，应按 ${player._describeKey(player.practiceNotes[player.waitIndex].key)}',
+              '按了 ${player._describeKey(wrong)}，應按 ${player._describeKey(player.practiceNotes[player.waitIndex].key)}',
               'Played ${player._describeKey(wrong)}. Try ${player._describeKey(player.practiceNotes[player.waitIndex].key)}.',
               '${player._describeKey(wrong)} → ${player._describeKey(player.practiceNotes[player.waitIndex].key)}',
             ),
@@ -482,6 +487,7 @@ class _PracticePadState extends State<_PracticePad> {
           Text(
             t(
               '跟着跳动的按钮按就好，不用管快慢',
+              '跟著跳動的按鈕按就好，不用管快慢',
               'Follow the bouncing keys at your own pace.',
               '跳ねるキーに合わせて、自分のペースで弾こう。',
             ),
@@ -490,12 +496,12 @@ class _PracticePadState extends State<_PracticePad> {
       ] else ...[
         _PracticeButton(
           label: playing
-              ? t('停止', 'Stop', '停止')
+              ? t('停止', '停止', 'Stop', '停止')
               : finished
               ? (fullscreen
-                    ? t('再来', 'Retry', '再挑戦')
-                    : t('再来一次', 'Try again', 'もう一度'))
-              : t('开始', 'Start', '開始'),
+                    ? t('再来', '再來', 'Retry', '再挑戦')
+                    : t('再来一次', '再來一次', 'Try again', 'もう一度'))
+              : t('开始', '開始', 'Start', '開始'),
           icon: playing
               ? Icons.stop_rounded
               : finished
@@ -516,14 +522,14 @@ class _PracticePadState extends State<_PracticePad> {
           children: [
             for (final (label, color) in [
               (
-                t('准 $perfect', 'Perfect $perfect', 'ぴったり $perfect'),
+                t('准 $perfect', '準 $perfect', 'Perfect $perfect', 'ぴったり $perfect'),
                 sunny.withValues(alpha: .60),
               ),
               (
-                t('还行 $good', 'Good $good', '惜しい $good'),
+                t('还行 $good', '還行 $good', 'Good $good', '惜しい $good'),
                 mint.withValues(alpha: .5),
               ),
-              (t('漏 $miss', 'Miss $miss', 'ミス $miss'), const Color(0xfff6d6de)),
+              (t('漏 $miss', '漏 $miss', 'Miss $miss', 'ミス $miss'), const Color(0xfff6d6de)),
             ])
               Container(
                 decoration: ShapeDecoration(
@@ -608,6 +614,7 @@ class _PracticePadState extends State<_PracticePad> {
             child: Text(
               t(
                 '开始后会先响 4 下预备拍，光标走到哪个音就按哪个键。觉得快就先切到 0.5x 或 0.75x 慢速练习。',
+                '開始後會先響 4 下預備拍，游標走到哪個音就按哪個鍵。覺得快就先切到 0.5x 或 0.75x 慢速練習。',
                 'After four beats, play each note as the cursor reaches it. Try 0.5x or 0.75x to slow down.',
                 '4拍のカウント後、カーソルに合わせて弾きましょう。速いときは 0.5x または 0.75x で練習できます。',
               ),
@@ -632,16 +639,19 @@ class _PracticePadState extends State<_PracticePad> {
                     switch (stars) {
                       3 => t(
                         '太棒了，可以去游戏里演奏啦！',
+                        '太棒了，可以去遊戲裡演奏啦！',
                         'Great! Ready to play in the game.',
                         'すごい！ゲームで演奏しよう！',
                       ),
                       2 => t(
                         '很不错，再练一遍会更稳～',
+                        '很不錯，再練一遍會更穩～',
                         'Nice! One more round?',
                         'いい感じ！もう一度挑戦しよう。',
                       ),
                       _ => t(
                         '先用跟弹模式或慢速熟悉音序，再来挑战吧',
+                        '先用跟彈模式或慢速熟悉音序，再來挑戰吧',
                         'Try Follow or a slower tempo first.',
                         'ゆっくりキーの順を覚えて、また挑戦しよう。',
                       ),
@@ -693,14 +703,14 @@ class _PracticePadState extends State<_PracticePad> {
               playback(running, true)
             else ...[
               Text(
-                t('节奏', 'Rhythm', 'リズム'),
+                t('节奏', '節奏', 'Rhythm', 'リズム'),
                 style: TextStyle(
                   color: ink.withValues(alpha: .65),
                   fontSize: 12,
                 ),
               ),
               _PracticeButton(
-                label: t('停止', 'Stop', '停止'),
+                label: t('停止', '停止', 'Stop', '停止'),
                 icon: Icons.stop_rounded,
                 compact: true,
                 secondary: true,
@@ -729,8 +739,8 @@ class _PracticePadState extends State<_PracticePad> {
             onPressed: widget.ready == false ? player.audio.prepare : null,
             child: Text(
               widget.ready == false
-                  ? t('音色加载失败，点击重试', 'Retry loading sounds', '音源の読み込みを再試行')
-                  : t('音色加载中…', 'Loading sounds…', '音源を読み込み中…'),
+                  ? t('音色加载失败，点击重试', '音色載入失敗，點選重試', 'Retry loading sounds', '音源の読み込みを再試行')
+                  : t('音色加载中…', '音色載入中…', 'Loading sounds…', '音源を読み込み中…'),
             ),
           );
     final body = Column(

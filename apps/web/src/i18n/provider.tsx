@@ -5,15 +5,16 @@ import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { LANGUAGE_KEY, LanguageSelect } from "@/components/language-select";
-import { browserLanguage, i18n } from "./index";
+import { browserLanguage, i18n, languages } from "./index";
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const verification = usePathname() === "/client/turnstile";
   useEffect(() => {
     const lang = verification ? new URLSearchParams(location.search).get("lang") : null;
-    const language = lang === "zh-CN" || lang === "en" || lang === "ja"
-      ? lang
-      : localStorage.getItem(LANGUAGE_KEY) ?? browserLanguage(navigator.languages);
+    const language =
+      lang && Object.hasOwn(languages, lang)
+        ? lang
+        : (localStorage.getItem(LANGUAGE_KEY) ?? browserLanguage(navigator.languages));
     const setLang = (code: string) => {
       document.documentElement.lang = code;
     };

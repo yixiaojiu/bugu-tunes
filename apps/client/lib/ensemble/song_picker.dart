@@ -2,11 +2,11 @@ part of '../main.dart';
 
 String _groupTitle(_RecorderPageState home, EnsembleGroup group) =>
     switch (group) {
-      EnsembleGroup.station => home.t('站长推荐', 'Site pick', '管理人のおすすめ'),
-      EnsembleGroup.linked => home.t('创作者搭配', 'Creator pairing', '作者のおすすめ'),
-      EnsembleGroup.reverse => home.t('其他合奏版本', 'Other pairings', 'ほかの合奏版'),
-      EnsembleGroup.sameTitle => home.t('同名曲谱', 'Same title', '同名の楽譜'),
-      EnsembleGroup.library => home.t('曲库', 'Library', '曲一覧'),
+      EnsembleGroup.station => home.t('站长推荐', '站長推薦', 'Site pick', '管理人のおすすめ'),
+      EnsembleGroup.linked => home.t('创作者搭配', '創作者搭配', 'Creator pairing', '作者のおすすめ'),
+      EnsembleGroup.reverse => home.t('其他合奏版本', '其他合奏版本', 'Other pairings', 'ほかの合奏版'),
+      EnsembleGroup.sameTitle => home.t('同名曲谱', '同名曲譜', 'Same title', '同名の楽譜'),
+      EnsembleGroup.library => home.t('曲库', '曲庫', 'Library', '曲一覧'),
     };
 
 Widget _ensembleSummary(_RecorderPageState home, Song song) {
@@ -14,10 +14,11 @@ Widget _ensembleSummary(_RecorderPageState home, Song song) {
     if (song.author.isNotEmpty) song.author,
     if (song.submitter.isNotEmpty && song.submitter != song.author)
       '@${song.submitter}',
-    if (song.local) home.t('本机', 'Local', '端末内'),
+    if (song.local) home.t('本机', '本機', 'Local', '端末内'),
     '${song.bpm} BPM',
     home.t(
       '${song.bars.length} 小节',
+      '${song.bars.length} 小節',
       '${song.bars.length} bars',
       '${song.bars.length} 小節',
     ),
@@ -163,7 +164,7 @@ class _EnsemblePickerState extends State<_EnsemblePicker> {
     } on PlatformException {
       if (!mounted) return;
       setState(() => sample = null);
-      home.notice(home.t('请先停止自动演奏', 'Stop auto-play first', '自動演奏を停止してください'));
+      home.notice(home.t('请先停止自动演奏', '請先停止自動演奏', 'Stop auto-play first', '自動演奏を停止してください'));
     }
   }
 
@@ -202,7 +203,7 @@ class _EnsemblePickerState extends State<_EnsemblePicker> {
             children: [
               Expanded(
                 child: Text(
-                  t('选择合奏谱面', 'Choose a score', '合奏の楽譜を選ぶ'),
+                  t('选择合奏谱面', '選擇合奏譜面', 'Choose a score', '合奏の楽譜を選ぶ'),
                   style: const TextStyle(
                     color: ink,
                     fontWeight: FontWeight.w900,
@@ -216,6 +217,7 @@ class _EnsemblePickerState extends State<_EnsemblePicker> {
                   child: Text(
                     t(
                       '完成 · 已选 ${excluded.length}',
+                      '完成 · 已選 ${excluded.length}',
                       'Done · ${excluded.length}',
                       '完了 · ${excluded.length} 件',
                     ),
@@ -228,7 +230,7 @@ class _EnsemblePickerState extends State<_EnsemblePicker> {
           TextField(
             autofocus: isDesktopPlatform,
             decoration: _textInput(
-              hint: t('曲名、作者、标签', 'Title, author or tag', '曲名、作者、タグ'),
+              hint: t('曲名、作者、标签', '曲名、作者、標籤', 'Title, author or tag', '曲名、作者、タグ'),
               suffix: const Icon(Icons.search_rounded, color: softInk),
             ),
             onChanged: (text) {
@@ -251,7 +253,7 @@ class _EnsemblePickerState extends State<_EnsemblePicker> {
                           labels: [
                             for (final f in filters)
                               f == null
-                                  ? t('全部', 'All', 'すべて')
+                                  ? t('全部', '全部', 'All', 'すべて')
                                   : home.instrumentName(f),
                           ],
                           selected: filter,
@@ -271,6 +273,7 @@ class _EnsemblePickerState extends State<_EnsemblePicker> {
                       child: Text(
                         t(
                           '未找到可用于合奏的谱面',
+                          '找不到可用於合奏的譜面',
                           'No matching scores',
                           '合奏できる楽譜が見つかりません',
                         ),
@@ -311,11 +314,13 @@ class _EnsemblePickerState extends State<_EnsemblePicker> {
                                   tooltip: playing
                                       ? t(
                                           '停止试听《${song.title}》',
+                                          '停止試聽《${song.title}》',
                                           'Stop ${song.title}',
                                           '${song.title}の試聴を停止',
                                         )
                                       : t(
                                           '试听《${song.title}》',
+                                          '試聽《${song.title}》',
                                           'Preview ${song.title}',
                                           '${song.title}を試聴',
                                         ),
@@ -348,16 +353,18 @@ class _EnsemblePickerState extends State<_EnsemblePicker> {
 }
 
 String _offsetLabel(_RecorderPageState home, double offset) {
-  if (offset == 0) return home.t('同时开始', 'Together', '同時に開始');
+  if (offset == 0) return home.t('同时开始', '同時開始', 'Together', '同時に開始');
   final beats = offset.abs().toStringAsFixed(offset % 1 == 0 ? 0 : 1);
   return offset < 0
       ? home.t(
+          '提前 $beats 拍',
           '提前 $beats 拍',
           '$beats beat${beats == "1" ? "" : "s"} early',
           '$beats 拍早く',
         )
       : home.t(
           '延后 $beats 拍',
+          '延後 $beats 拍',
           '$beats beat${beats == "1" ? "" : "s"} late',
           '$beats 拍遅く',
         );
@@ -376,7 +383,7 @@ Widget _offsetControls(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          tooltip: t('提前半拍', 'Half a beat earlier', '半拍早く'),
+          tooltip: t('提前半拍', '提前半拍', 'Half a beat earlier', '半拍早く'),
           icon: const Icon(Icons.remove_rounded),
           onPressed: offset > -maxOffsetBeats
               ? () => onChanged(offset - .5)
@@ -384,7 +391,7 @@ Widget _offsetControls(
         ),
         Flexible(
           child: Tooltip(
-            message: t('恢复同时开始', 'Start together', '同時に開始する'),
+            message: t('恢复同时开始', '恢復同時開始', 'Start together', '同時に開始する'),
             child: TextButton(
               onPressed: () => onChanged(0),
               child: Text(
@@ -395,7 +402,7 @@ Widget _offsetControls(
           ),
         ),
         IconButton(
-          tooltip: t('延后半拍', 'Half a beat later', '半拍遅く'),
+          tooltip: t('延后半拍', '延後半拍', 'Half a beat later', '半拍遅く'),
           icon: const Icon(Icons.add_rounded),
           onPressed: offset < maxOffsetBeats
               ? () => onChanged(offset + .5)

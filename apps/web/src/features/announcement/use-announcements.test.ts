@@ -10,7 +10,10 @@ const item: Announcement = {
   content: "正文",
   publishedAt: "2026-12-03T00:00:00Z",
   action: { label: "详情", url: "https://example.org/" },
-  translations: { en: { title: "New event", content: "Join us", actionLabel: "Details" } },
+  translations: {
+    "zh-TW": { title: "新活動", content: "內文", actionLabel: "詳情" },
+    en: { title: "New event", content: "Join us", actionLabel: "Details" },
+  },
 };
 
 it("重要优先，已读和已结束可回看，定时发布不提前展示", () => {
@@ -37,6 +40,7 @@ it("重要优先，已读和已结束可回看，定时发布不提前展示", (
 });
 
 it("文案和操作按钮一起切换，没有译文时展示原文", () => {
+  expect(announcementText(item, "zh-TW")).toEqual(item.translations?.["zh-TW"]);
   expect(announcementText(item, "en")).toEqual(item.translations?.en);
   expect(announcementText(item, "ja")).toEqual({
     title: item.title,

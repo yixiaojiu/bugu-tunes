@@ -162,7 +162,7 @@ describe("账号认证、权限与安全", () => {
   it("每次请求独立选择校验和鉴权报错语言", async () => {
     const { app, env } = setup();
     const failures = await Promise.all(
-      ["en", "ja-JP", "zh-CN"].map((language) =>
+      ["en", "ja-JP", "zh-CN", "zh-TW", "zh-Hant-HK;q=1,en;q=0.5"].map((language) =>
         jsonRequest<{ error: string }>(app, env, "/api/v1/auth/register", {
           method: "POST",
           headers: { "Accept-Language": language },
@@ -174,6 +174,8 @@ describe("账号认证、权限与安全", () => {
       "Invalid email address.",
       "メールアドレスの形式が正しくありません。",
       "邮箱格式不正确",
+      "電子信箱格式不正確",
+      "電子信箱格式不正確",
     ]);
 
     const guest = await jsonRequest<{ error: string }>(app, env, "/api/v1/my/songs", {

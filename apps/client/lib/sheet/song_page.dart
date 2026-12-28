@@ -149,11 +149,11 @@ class _SongPageState extends State<_SongPage>
     if (!await home.login() || !mounted) return;
     final t = home.t;
     final reasons = {
-      'melody': t('旋律与原曲不符', 'Melody differs from the original', '原曲とメロディが違う'),
-      'rhythm': t('节奏或音符错误', 'Wrong rhythm or notes', 'リズムや音の間違い'),
-      'short': t('内容过短或不完整', 'Too short or incomplete', '短すぎる・未完成'),
-      'invalid': t('乱码、无意义谱面', 'Garbled or meaningless score', '文字化け・意味不明な楽譜'),
-      'other': t('其他问题', 'Other', 'その他'),
+      'melody': t('旋律与原曲不符', '旋律與原曲不符', 'Melody differs from the original', '原曲とメロディが違う'),
+      'rhythm': t('节奏或音符错误', '節奏或音符錯誤', 'Wrong rhythm or notes', 'リズムや音の間違い'),
+      'short': t('内容过短或不完整', '內容過短或不完整', 'Too short or incomplete', '短すぎる・未完成'),
+      'invalid': t('乱码、无意义谱面', '亂碼、無意義譜面', 'Garbled or meaningless score', '文字化け・意味不明な楽譜'),
+      'other': t('其他问题', '其他問題', 'Other', 'その他'),
     };
     String? reason;
     var details = '';
@@ -166,7 +166,7 @@ class _SongPageState extends State<_SongPage>
         builder: (ctx, update) => PopScope(
           canPop: !sending,
           child: AlertDialog(
-            title: Text(t('反馈曲谱问题', 'Report a score issue', '楽譜の問題を報告')),
+            title: Text(t('反馈曲谱问题', '回報曲譜問題', 'Report a score issue', '楽譜の問題を報告')),
             scrollable: true,
             content: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -194,7 +194,7 @@ class _SongPageState extends State<_SongPage>
                   minLines: 2,
                   maxLines: 4,
                   decoration: InputDecoration(
-                    hintText: t('补充说明（选填）', 'Details (optional)', '詳細（任意）'),
+                    hintText: t('补充说明（选填）', '補充說明（選填）', 'Details (optional)', '詳細（任意）'),
                   ),
                   onChanged: (value) => details = value.trim(),
                 ),
@@ -205,7 +205,7 @@ class _SongPageState extends State<_SongPage>
             actions: [
               TextButton(
                 onPressed: sending ? null : () => Navigator.pop(ctx),
-                child: Text(t('取消', 'Cancel', 'キャンセル')),
+                child: Text(t('取消', '取消', 'Cancel', 'キャンセル')),
               ),
               FilledButton(
                 onPressed: sending || reason == null
@@ -233,8 +233,8 @@ class _SongPageState extends State<_SongPage>
                       },
                 child: Text(
                   sending
-                      ? t('发送中…', 'Sending…', '送信中…')
-                      : t('提交反馈', 'Send report', '送信'),
+                      ? t('发送中…', '傳送中…', 'Sending…', '送信中…')
+                      : t('提交反馈', '提交回報', 'Send report', '送信'),
                 ),
               ),
             ],
@@ -243,7 +243,7 @@ class _SongPageState extends State<_SongPage>
       ),
     );
     if (sent == true && mounted) {
-      home.notice(t('反馈已送达，谢谢你！', 'Report sent. Thank you!', 'ご報告ありがとうございます！'));
+      home.notice(t('反馈已送达，谢谢你！', '已收到回報，謝謝你！', 'Report sent. Thank you!', 'ご報告ありがとうございます！'));
     }
   }
 
@@ -254,16 +254,19 @@ class _SongPageState extends State<_SongPage>
       home.notice(switch (error) {
         ConversionError.tooDense => t(
           '音符太密，冲刺也跟不上，无法转换',
+          '音符太密，衝刺也跟不上，無法轉換',
           'Too fast for tiles even at a sprint.',
           '音符が密集し、ダッシュでも追いつけません',
         ),
         ConversionError.timing => t(
           '转成地砖后节奏偏差太大，无法转换',
+          '轉成地磚後節奏偏差太大，無法轉換',
           'Tiles would change the rhythm too much.',
           'タイルにするとリズムが大きくずれるため変換できません',
         ),
         ConversionError.overlap => t(
           '转弯处地砖会重叠，无法转换',
+          '轉彎處地磚會重疊，無法轉換',
           'Tiles would overlap at a turn.',
           '曲がり角でタイルが重なるため変換できません',
         ),
@@ -300,6 +303,7 @@ class _SongPageState extends State<_SongPage>
       '${song.bpm} BPM',
       t(
         '${song.bars.length} 小节',
+        '${song.bars.length} 小節',
         '${song.bars.length} bars',
         '${song.bars.length} 小節',
       ),
@@ -315,8 +319,8 @@ class _SongPageState extends State<_SongPage>
           if (isWindowsPlatform && mounted) {
             home.notice(
               song.local
-                  ? t('已复制谱面 JSON', 'Score JSON copied', '楽譜 JSON をコピーしました')
-                  : t('已复制分享链接', 'Share link copied', '共有リンクをコピーしました'),
+                  ? t('已复制谱面 JSON', '已複製譜面 JSON', 'Score JSON copied', '楽譜 JSON をコピーしました')
+                  : t('已复制分享链接', '已複製分享連結', 'Share link copied', '共有リンクをコピーしました'),
             );
           }
           return;
@@ -341,8 +345,8 @@ class _SongPageState extends State<_SongPage>
           if (mounted) {
             home.notice(
               keys
-                  ? t('已复制按键谱', 'Key sheet copied', 'キー譜をコピーしました')
-                  : t('已复制谱面 JSON', 'Score JSON copied', '楽譜 JSON をコピーしました'),
+                  ? t('已复制按键谱', '已複製按鍵譜', 'Key sheet copied', 'キー譜をコピーしました')
+                  : t('已复制谱面 JSON', '已複製譜面 JSON', 'Score JSON copied', '楽譜 JSON をコピーしました'),
             );
           }
           return;
@@ -358,7 +362,7 @@ class _SongPageState extends State<_SongPage>
             'ext': 'mid',
           });
           if (saved == true && mounted) {
-            home.notice(t('MIDI 已保存', 'MIDI saved', 'MIDI を保存しました'));
+            home.notice(t('MIDI 已保存', 'MIDI 已儲存', 'MIDI saved', 'MIDI を保存しました'));
           }
           return;
         case 'image':
@@ -367,13 +371,14 @@ class _SongPageState extends State<_SongPage>
             letters: letters,
             metaLine: metaLine,
             keyModeTag: song.instrument == Instrument.musicTiles
-                ? t('音乐地砖', 'Music tiles', '音楽タイル')
+                ? t('音乐地砖', '音樂地磚', 'Music tiles', '音楽タイル')
                 : letters
-                ? t('字母键', 'Letters', 'アルファベット')
-                : t('数字键', 'Numbers', '数字'),
-            notesPrefix: t('说明：', 'Notes: ', 'メモ：'),
+                ? t('字母键', '字母鍵', 'Letters', 'アルファベット')
+                : t('数字键', '數字鍵', 'Numbers', '数字'),
+            notesPrefix: t('说明：', '說明：', 'Notes: ', 'メモ：'),
             footerBrand: t(
               '布谷小调 · bugu.yixiaojiu.top',
+              '布穀小調 · bugu.yixiaojiu.top',
               'Bugu Tunes · bugu.yixiaojiu.top',
               'ブグメロディ · bugu.yixiaojiu.top',
             ),
@@ -385,7 +390,7 @@ class _SongPageState extends State<_SongPage>
             'ext': 'png',
           });
           if (saved == true && mounted) {
-            home.notice(t('谱面图片已保存', 'Sheet image saved', '楽譜画像を保存しました'));
+            home.notice(t('谱面图片已保存', '譜面圖片已儲存', 'Sheet image saved', '楽譜画像を保存しました'));
           }
           return;
         case 'download_json':
@@ -398,13 +403,13 @@ class _SongPageState extends State<_SongPage>
             'ext': 'json',
           });
           if (saved == true && mounted) {
-            home.notice(t('JSON 已保存', 'JSON saved', 'JSON を保存しました'));
+            home.notice(t('JSON 已保存', 'JSON 已儲存', 'JSON saved', 'JSON を保存しました'));
           }
           return;
       }
     } on PlatformException {
       if (mounted) {
-        home.notice(t('导出失败', 'Export failed', 'エクスポートできませんでした'));
+        home.notice(t('导出失败', '匯出失敗', 'Export failed', 'エクスポートできませんでした'));
       }
     }
   }
@@ -425,6 +430,7 @@ class _SongPageState extends State<_SongPage>
       home.notice(
         home.t(
           '无法打开应用，请先确认已安装',
+          '無法開啟應用程式，請先確認已安裝',
           'Could not open the app. Check that it is installed.',
           'アプリを開けません。インストール済みか確認してください',
         ),
@@ -470,17 +476,17 @@ class _SongPageState extends State<_SongPage>
     final wide = MediaQuery.sizeOf(context).width >= 640;
     final modes = _PillTabs(
       labels: [
-        t('试听', 'Listen', '試聴'),
-        t('跟弹', 'Follow', '演奏'),
-        t('节奏', 'Rhythm', 'リズム'),
-        t('看谱', 'Sheet', '楽譜'),
+        t('试听', '試聽', 'Listen', '試聴'),
+        t('跟弹', '跟彈', 'Follow', '演奏'),
+        t('节奏', '節奏', 'Rhythm', 'リズム'),
+        t('看谱', '看譜', 'Sheet', '楽譜'),
       ],
       hints: MediaQuery.sizeOf(context).width >= 900 && !fullscreen
           ? [
-              t('先听一遍，键位会跟着亮', 'Listen and watch the keys', 'キーが光る'),
-              t('按对了才往下走，不限速度', 'Waits for your key', '自分のペースで'),
-              t('跟节拍弹，看看有多准', 'Play to the beat', '拍に合わせて判定'),
-              t('整首一屏看完，适合当副屏', 'Compact score', '一覧で楽譜を見る'),
+              t('先听一遍，键位会跟着亮', '先聽一遍，鍵位會跟著亮', 'Listen and watch the keys', 'キーが光る'),
+              t('按对了才往下走，不限速度', '按對了才往下走，不限速度', 'Waits for your key', '自分のペースで'),
+              t('跟节拍弹，看看有多准', '跟節拍彈，看看有多準', 'Play to the beat', '拍に合わせて判定'),
+              t('整首一屏看完，适合当副屏', '一個畫面看完整首，適合在第二個螢幕上使用', 'Compact score', '一覧で楽譜を見る'),
             ]
           : null,
       selected: mode.index,
@@ -520,9 +526,9 @@ class _SongPageState extends State<_SongPage>
                 spacing: 8,
                 children: [
                   Tooltip(
-                    message: t('退出全屏', 'Exit fullscreen', '全画面を終了'),
+                    message: t('退出全屏', '退出全螢幕', 'Exit fullscreen', '全画面を終了'),
                     child: _pageLink(
-                      t('退出', 'Exit', '終了'),
+                      t('退出', '退出', 'Exit', '終了'),
                       () => Navigator.pop(context),
                       icon: Icons.close_rounded,
                       compact: true,
@@ -558,8 +564,8 @@ class _SongPageState extends State<_SongPage>
       children: [
         _pageLink(
           isDesktopPlatform
-              ? t('专注看谱', 'Focus sheet', '集中表示')
-              : t('横屏练', 'Landscape', '横画面'),
+              ? t('专注看谱', '專注看譜', 'Focus sheet', '集中表示')
+              : t('横屏练', '橫向練習', 'Landscape', '横画面'),
           enterFullscreen,
           icon: isDesktopPlatform
               ? Icons.fullscreen_rounded
@@ -572,7 +578,7 @@ class _SongPageState extends State<_SongPage>
     final playerSong = song.data['source'] == 'player';
     final meta = convertedPreview
         ? [
-            t('由竖笛谱转换', 'From the recorder score', 'リコーダー譜から変換'),
+            t('由竖笛谱转换', '由直笛譜轉換', 'From the recorder score', 'リコーダー譜から変換'),
             '${song.bpm} BPM',
             home.movementLabel(recorderPlan!.mode),
           ].join(' · ')
@@ -580,19 +586,21 @@ class _SongPageState extends State<_SongPage>
             '${song.bpm} BPM',
             t(
               '${song.bars.length} 小节',
+              '${song.bars.length} 小節',
               '${song.bars.length} bars',
               '${song.bars.length} 小節',
             ),
             t(
               '${song.notes.length} 个音',
+              '${song.notes.length} 個音',
               '${song.notes.length} notes',
               '${song.notes.length} 音',
             ),
           ].join(' · ');
     final url = song.data['author_url'];
     final credit = playerSong
-        ? t('投稿：', 'By ', '投稿：')
-        : t('整理：', 'Arranged by ', '編曲：');
+        ? t('投稿：', '投稿：', 'By ', '投稿：')
+        : t('整理：', '整理：', 'Arranged by ', '編曲：');
     final metaStyle = TextStyle(color: ink.withValues(alpha: .5));
     final author = url == null
         ? TextSpan(text: song.author)
@@ -617,28 +625,28 @@ class _SongPageState extends State<_SongPage>
     final canRevise =
         home.api.userId != null &&
         home.api.userId == song.data['owner_user_id'];
-    final exportLabel = t('导出', 'Export', 'エクスポート');
+    final exportLabel = t('导出', '匯出', 'Export', 'エクスポート');
     final exportButton = _roundAction(
       copied == null ? Icons.file_download_outlined : Icons.check_rounded,
       color: copied == null ? const Color(0xa64b3a55) : const Color(0xff1f7a4c),
-      label: copied == null ? exportLabel : t('已复制', 'Copied', 'コピーしました'),
+      label: copied == null ? exportLabel : t('已复制', '已複製', 'Copied', 'コピーしました'),
     );
     List<PopupMenuEntry<String>> exportItems(BuildContext context) => [
       for (final (action, label) in [
         (
           'copy_keys',
           tile
-              ? t('复制数字谱', 'Copy numeric score', '数字譜をコピー')
-              : t('复制按键谱', 'Copy key notation', 'キー譜をコピー'),
+              ? t('复制数字谱', '複製數字譜', 'Copy numeric score', '数字譜をコピー')
+              : t('复制按键谱', '複製按鍵譜', 'Copy key notation', 'キー譜をコピー'),
         ),
         if (isDesktopPlatform) ...[
-          ('midi', t('导出 MIDI', 'Export MIDI', 'MIDI を書き出し')),
-          ('image', t('导出谱面图片', 'Export sheet image', '楽譜画像を保存')),
+          ('midi', t('导出 MIDI', '匯出 MIDI', 'Export MIDI', 'MIDI を書き出し')),
+          ('image', t('导出谱面图片', '匯出譜面圖片', 'Export sheet image', '楽譜画像を保存')),
         ],
-        ('copy_json', t('复制 JSON', 'Copy JSON', 'JSONをコピー')),
+        ('copy_json', t('复制 JSON', '複製 JSON', 'Copy JSON', 'JSONをコピー')),
         if (isDesktopPlatform)
-          ('download_json', t('下载 JSON', 'Save JSON', 'JSON を保存')),
-        ('share', t('分享', 'Share', '共有')),
+          ('download_json', t('下载 JSON', '下載 JSON', 'Save JSON', 'JSON を保存')),
+        ('share', t('分享', '分享', 'Share', '共有')),
       ])
         PopupMenuItem(
           value: action,
@@ -736,15 +744,17 @@ class _SongPageState extends State<_SongPage>
                           child: Text(switch (link.key) {
                             'windows' => t(
                               'Windows 客户端',
+                              'Windows 用戶端',
                               'Windows app',
                               'Windows 版',
                             ),
                             'android' => t(
                               'Android 客户端',
+                              'Android 用戶端',
                               'Android app',
                               'Android 版',
                             ),
-                            'web' => t('网页版', 'Web', 'Web 版'),
+                            'web' => t('网页版', '網頁版', 'Web', 'Web 版'),
                             _ => throw ArgumentError(link.key),
                           }),
                         ),
@@ -764,14 +774,14 @@ class _SongPageState extends State<_SongPage>
           if (app.linksFor(song) case final links when links.isNotEmpty)
             appItem(app, links),
     ];
-    final openLabel = t('打开方式', 'Open with', 'アプリで開く');
+    final openLabel = t('打开方式', '開啟方式', 'Open with', 'アプリで開く');
     final titleActions = Wrap(
       spacing: 8,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Tooltip(
-          message: t('收藏', 'Favorite', 'お気に入り'),
+          message: t('收藏', '收藏', 'Favorite', 'お気に入り'),
           child: _roundAction(
             saved ? Icons.favorite_rounded : Icons.favorite_outline_rounded,
             color: saved ? danger : ink.withValues(alpha: .5),
@@ -854,7 +864,7 @@ class _SongPageState extends State<_SongPage>
               MenuItemButton(
                 onPressed: () =>
                     openIntegration(Uri.parse('$site/usage#integrations')),
-                child: Text(t('应用接入', 'App integration', 'アプリ連携')),
+                child: Text(t('应用接入', '應用串接', 'App integration', 'アプリ連携')),
               ),
             ],
             builder: (context, controller, child) => Tooltip(
@@ -873,19 +883,19 @@ class _SongPageState extends State<_SongPage>
             color: paired ? Colors.white : const Color(0xa64b3a55),
             background: paired ? const Color(0xff77559f) : Colors.transparent,
             label: paired
-                ? t('合奏', 'Duet', '合奏')
-                : t('自由搭配', 'Custom duet', '自由に組み合わせる'),
+                ? t('合奏', '合奏', 'Duet', '合奏')
+                : t('自由搭配', '自由搭配', 'Custom duet', '自由に組み合わせる'),
             onTap: openEnsemble,
           ),
         if (recorder)
           _roundAction(
             Icons.grid_view_rounded,
-            label: t('转成音乐地砖', 'Convert to music tiles', 'タイル譜に変換'),
+            label: t('转成音乐地砖', '轉成音樂地磚', 'Convert to music tiles', 'タイル譜に変換'),
             onTap: convert,
           ),
         if (!convertedPreview && !song.local)
           Tooltip(
-            message: t('反馈曲谱问题', 'Report a score issue', '楽譜の問題を報告'),
+            message: t('反馈曲谱问题', '回報曲譜問題', 'Report a score issue', '楽譜の問題を報告'),
             child: _roundAction(
               Icons.outlined_flag_rounded,
               color: softInk,
@@ -911,19 +921,19 @@ class _SongPageState extends State<_SongPage>
                   for (final link in [
                     _pageLink(
                       convertedPreview
-                          ? t('← 返回原谱', '← Back to original score', '← 元の楽譜に戻る')
-                          : t('← 曲库', '← Library', '← 曲一覧'),
+                          ? t('← 返回原谱', '← 返回原譜', '← Back to original score', '← 元の楽譜に戻る')
+                          : t('← 曲库', '← 曲庫', '← Library', '← 曲一覧'),
                       () => Navigator.pop(context),
                     ),
                     if (!tile)
                       _pageLink(
-                        t('自动演奏', 'Auto-play', '自動演奏'),
+                        t('自动演奏', '自動演奏', 'Auto-play', '自動演奏'),
                         () => home.perform(song),
                         icon: Icons.piano_outlined,
                       ),
                     if (!convertedPreview)
                       _pageLink(
-                        t('弹奏小技巧 →', 'Playing tips →', '演奏のコツ →'),
+                        t('弹奏小技巧 →', '彈奏小技巧 →', 'Playing tips →', '演奏のコツ →'),
                         () => home.instrumentGuide(song.instrument),
                       ),
                   ])
@@ -950,8 +960,8 @@ class _SongPageState extends State<_SongPage>
                   if (!convertedPreview && (song.local || canRevise))
                     _pageLink(
                       song.local
-                          ? t('编辑与投稿', 'Edit & submit', '編集・投稿')
-                          : t('修订谱面', 'Revise', '修正'),
+                          ? t('编辑与投稿', '編輯與投稿', 'Edit & submit', '編集・投稿')
+                          : t('修订谱面', '修訂譜面', 'Revise', '修正'),
                       () => home.edit(
                         initial: song.payload,
                         localId: song.local ? song.id : null,
@@ -961,7 +971,7 @@ class _SongPageState extends State<_SongPage>
                       compact: true,
                     ),
                   if (!convertedPreview && song.local)
-                    _pageLink(t('删除', 'Delete', '削除'), () async {
+                    _pageLink(t('删除', '刪除', 'Delete', '削除'), () async {
                       await home.deleteSong(song);
                       if (mounted &&
                           !home.catalog.imports.any(
@@ -1006,12 +1016,12 @@ class _SongPageState extends State<_SongPage>
                   if (!convertedPreview) ...[
                     if (song.local)
                       _sheetTag(
-                        t('本机谱面', 'Local', '端末内'),
+                        t('本机谱面', '本機譜面', 'Local', '端末内'),
                         lilac.withValues(alpha: .3),
                       ),
                     if (song.owner.isNotEmpty || playerSong)
                       _sheetTag(
-                        t('玩家投稿', 'Community', 'プレイヤー投稿'),
+                        t('玩家投稿', '玩家投稿', 'Community', 'プレイヤー投稿'),
                         const Color(0xffdff5e8),
                         const Color(0xff1f7a4c),
                       ),
@@ -1027,7 +1037,7 @@ class _SongPageState extends State<_SongPage>
                         ],
                         if (song.owner.isNotEmpty && song.owner != song.author)
                           TextSpan(
-                            text: ' · ${t("投稿：", "By ", "投稿：")}${song.owner}',
+                            text: ' · ${t("投稿：", "投稿：", "By ", "投稿：")}${song.owner}',
                           ),
                       ],
                     ),
@@ -1056,7 +1066,7 @@ class _SongPageState extends State<_SongPage>
                     ),
                   ),
                   child: Text(
-                    t('说明：', 'Notes: ', 'メモ：') + song.data['notes'],
+                    t('说明：', '說明：', 'Notes: ', 'メモ：') + song.data['notes'],
                     strutStyle: const StrutStyle(
                       fontSize: 12,
                       height: 16 / 12,
