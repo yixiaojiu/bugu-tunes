@@ -28,7 +28,6 @@ import { fetchSponsorCount } from "./afdian";
 import { queryAdminAnalytics, recordSongsFeedVisit } from "./analytics";
 import { builtInSongs as defaultBuiltInSongs, ensemblePicks } from "./builtin-songs";
 import {
-  buildSongsListCacheKey,
   type EdgeCache,
   getDefaultEdgeCache,
   type SongsFeedVersion,
@@ -38,6 +37,7 @@ import type { Env } from "./env";
 import { notifySongReport, notifySubmission } from "./feishu";
 import { messages } from "./messages";
 import { CommunityRepository } from "./repository";
+import { buildSongsFeed, saveSongsFeed } from "./songs-feed";
 import { verifyTurnstileToken } from "./turnstile";
 
 function requestLanguage(c: Context<{ Bindings: Env }>): Language {
@@ -45,8 +45,8 @@ function requestLanguage(c: Context<{ Bindings: Env }>): Language {
   return (tag && languageFromTag(tag)) || "zh-CN";
 }
 
-// 边缘、浏览器和页面内存共用同一个 Expires，命中缓存时不重新计时。
-const PUBLIC_CACHE_TTL_MS = 15 * 60 * 1000;
+// 内置曲库和单曲详情继续使用边缘缓存。
+const EDGE_CACHE_TTL_MS = 15 * 60 * 1000;
 const SESSION_COOKIE_NAME = "bugu_session";
 /** 非敏感登录标记 Cookie（非 HttpOnly），让前端跳过对未登录游客的 /auth/me 请求以省 Worker 额度。 */
 const SESSION_HINT_COOKIE_NAME = "bugu_logged_in";
@@ -94,6 +94,7 @@ function conditionalResponse(c: Context<{ Bindings: Env }>, response: Response):
   if (!matchesIfNoneMatch(c.req.header("If-None-Match"), response.headers.get("ETag"))) {
     return response;
   }
+  void response.body?.cancel();
   const headers = new Headers(response.headers);
   headers.delete("Content-Length");
   return new Response(null, { status: 304, headers });
@@ -121,21 +122,12 @@ export function createApp(options: AppOptions = {}) {
   const app = new Hono<{ Bindings: Env }>();
   const reporting = new Set<string>();
 
-  async function purgeSongsListCache(
-    c: Context<{ Bindings: Env }>,
-    songId?: string,
-  ): Promise<void> {
-    const cache = resolveCache();
-    if (cache === null) {
-      return;
+  async function refreshPublishedSongs(c: Context<{ Bindings: Env }>, songId?: string) {
+    if (songId) {
+      await resolveCache()?.delete(`${new URL(c.req.url).origin}/api/v3/songs/${songId}`);
     }
-    const origin = new URL(c.req.url).origin;
-    await Promise.all([
-      cache.delete(buildSongsListCacheKey(origin, "v1")),
-      cache.delete(buildSongsListCacheKey(origin, "v2")),
-      cache.delete(buildSongsListCacheKey(origin, "v3")),
-      songId && cache.delete(`${origin}/api/v3/songs/${songId}`),
-    ]);
+    const feeds = buildSongsFeed(new CommunityRepository(c.env.DB), builtInSongs, now());
+    await runBackground(c, feeds.then((data) => saveSongsFeed(c.env.SONGS_CACHE, data)));
   }
 
   async function issueSessionCookie(
@@ -259,7 +251,7 @@ export function createApp(options: AppOptions = {}) {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "public, must-revalidate",
-        Expires: new Date(Date.parse(now()) + PUBLIC_CACHE_TTL_MS).toUTCString(),
+        Expires: new Date(Date.parse(now()) + EDGE_CACHE_TTL_MS).toUTCString(),
         ETag: `"${(await sha256Hex(body)).slice(0, 16)}"`,
         "X-Cache": "MISS",
       },
@@ -315,15 +307,42 @@ export function createApp(options: AppOptions = {}) {
     return c.json({ count }, 200, { "Cache-Control": "public, max-age=300" });
   });
 
-  // --- 公开曲库读接口：v1 仅下发竖笛兼容旧版客户端，v2 竖笛和吉他，v3 包含地砖（边缘缓存优先，写操作同时失效） ---
+  // --- 公开曲库读接口：v1 仅下发竖笛兼容旧版客户端，v2 竖笛和吉他，v3 包含地砖 ---
 
   async function handlePublicSongsList(
     c: Context<{ Bindings: Env }>,
     version: SongsFeedVersion,
   ): Promise<Response> {
-    await runBackground(c, recordSongsFeedVisit(c, version, now()));
+    const current = now();
+    await runBackground(c, recordSongsFeedVisit(c, version, current));
+    if (version !== "builtin-v2" && version !== "builtin-v3") {
+      const kv = c.env.SONGS_CACHE;
+      const { value, metadata } = await kv.getWithMetadata<{ etag: string }>(version, {
+        type: "stream",
+        cacheTtl: 30,
+      });
+      let feed: { body: ReadableStream | string; etag: string };
+      if (value === null) {
+        // 冷启动时直接返回本次结果，请求不等待 KV 回填。
+        const feeds = await buildSongsFeed(new CommunityRepository(c.env.DB), builtInSongs, current);
+        await runBackground(c, saveSongsFeed(kv, feeds));
+        feed = feeds[version];
+      } else {
+        feed = { body: value, etag: metadata!.etag };
+      }
+      const response = new Response(feed.body, {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "private, must-revalidate",
+          Expires: new Date(Date.parse(current) + 60_000).toUTCString(),
+          ETag: feed.etag,
+          "X-Cache": value === null ? "MISS" : "HIT",
+        },
+      });
+      return conditionalResponse(c, response);
+    }
     const cache = resolveCache();
-    const cacheKey = buildSongsListCacheKey(new URL(c.req.url).origin, version);
+    const cacheKey = new URL(c.req.path, c.req.url).href;
 
     const cached = await cache?.match(cacheKey);
     let response: Response;
@@ -331,30 +350,11 @@ export function createApp(options: AppOptions = {}) {
       response = new Response(cached.body, cached);
       response.headers.set("X-Cache", "HIT");
     } else {
-      const source =
-        version === "builtin-v2" || version === "builtin-v3"
-          ? builtInSongs
-          : await new CommunityRepository(c.env.DB).listPublishedSongs(
-              version === "v1" ? { instrument: "recorder" } : undefined,
-            );
       const songs =
-        version === "v3" || version === "builtin-v3"
-          ? source.map(numericSong)
-          : source.filter((song) => song.instrument !== "music_tiles").map(legacySong);
-      if (version === "v3" && songs.some((song) => song.ensemble)) {
-        // 复用本次曲库快照，不为下架或改成地砖的关联再查数据库。
-        const available = new Set(
-          [...builtInSongs, ...songs]
-            .filter((song) => song.instrument !== "music_tiles")
-            .map((song) => song.id),
-        );
-        for (const song of songs) {
-          if (!song.ensemble) continue;
-          song.ensemble = song.ensemble.filter(({ song_id }) => available.has(song_id));
-          if (!song.ensemble.length) delete song.ensemble;
-        }
-      }
-      const generatedAt = now();
+        version === "builtin-v3"
+          ? builtInSongs.map(numericSong)
+          : builtInSongs.filter((song) => song.instrument !== "music_tiles").map(legacySong);
+      const generatedAt = current;
       const picks = version === "builtin-v3" && ensemblePicks.length ? ensemblePicks : undefined;
       // 推荐组合变动也需要刷新客户端缓存，生成时间不参与哈希。
       const etag = `"${(await sha256Hex(JSON.stringify(picks ? [songs, picks] : songs))).slice(0, 16)}"`;
@@ -363,7 +363,7 @@ export function createApp(options: AppOptions = {}) {
         {
           headers: {
             "Cache-Control": "public, must-revalidate",
-            Expires: new Date(Date.parse(generatedAt) + PUBLIC_CACHE_TTL_MS).toUTCString(),
+            Expires: new Date(Date.parse(generatedAt) + EDGE_CACHE_TTL_MS).toUTCString(),
             ETag: etag,
             "X-Cache": "MISS",
           },
@@ -550,7 +550,7 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: result.error[requestLanguage(c)] }, result.status);
     }
 
-    await purgeSongsListCache(c);
+    await refreshPublishedSongs(c);
     c.header("Cache-Control", "no-store");
     return c.json({ user: result.user });
   });
@@ -637,12 +637,7 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: result.error[requestLanguage(c)] }, result.status);
     }
     if ("song" in result) {
-      const origin = new URL(c.req.url).origin;
-      const cache = resolveCache();
-      await Promise.all([
-        cache?.delete(buildSongsListCacheKey(origin, "v3")),
-        cache?.delete(`${origin}/api/v3/songs/${result.song.id}`),
-      ]);
+      await refreshPublishedSongs(c, result.song.id);
       return c.json({ song: result.song });
     }
     const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = c.env;
@@ -689,7 +684,7 @@ export function createApp(options: AppOptions = {}) {
     }
 
     if (result.unpublished) {
-      await purgeSongsListCache(c, songId);
+      await refreshPublishedSongs(c, songId);
     }
     return c.json({ deleted: true, song_id: songId, unpublished: result.unpublished });
   });
@@ -813,7 +808,7 @@ export function createApp(options: AppOptions = {}) {
     }
 
     if (body.decision === "approve") {
-      await purgeSongsListCache(c, result.submission.song_id);
+      await refreshPublishedSongs(c, result.submission.song_id);
     }
     return c.json({ submission: result.submission, song: result.song });
   });
@@ -846,7 +841,7 @@ export function createApp(options: AppOptions = {}) {
       now: now(),
     });
     if (approvedIds.length > 0) {
-      await purgeSongsListCache(c);
+      await refreshPublishedSongs(c);
     }
     return c.json({ approved_ids: approvedIds, skipped_ids: skippedIds });
   });
@@ -865,7 +860,7 @@ export function createApp(options: AppOptions = {}) {
     const repo = new CommunityRepository(c.env.DB);
     const changed = await repo.requestChanges(c.req.param("id"), body.updated_at, note, now());
     if (!changed) return c.json({ error: messages.changed[lang] }, 409);
-    await purgeSongsListCache(c, c.req.param("id"));
+    await refreshPublishedSongs(c, c.req.param("id"));
     return c.json({ unpublished: true });
   });
 
@@ -882,7 +877,7 @@ export function createApp(options: AppOptions = {}) {
       return c.json({ error: messages.missing[requestLanguage(c)] }, 404);
     }
 
-    await purgeSongsListCache(c, songId);
+    await refreshPublishedSongs(c, songId);
     return c.json({ deleted: true, song_id: songId });
   });
 

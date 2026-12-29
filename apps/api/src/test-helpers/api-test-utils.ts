@@ -29,7 +29,19 @@ export function setup(
       return new Date(Date.UTC(2026, 11, 12, 0, 0, tick)).toISOString();
     },
   });
+  const feeds = new Map<string, { body: string; metadata: unknown }>();
   const env: Env = {
+    SONGS_CACHE: {
+      async getWithMetadata(key: string) {
+        const feed = feeds.get(key);
+        return feed
+          ? { value: new Response(feed.body).body, metadata: feed.metadata }
+          : { value: null, metadata: null };
+      },
+      async put(key: string, body: string, { metadata }: { metadata: unknown }) {
+        feeds.set(key, { body, metadata });
+      },
+    } as unknown as KVNamespace,
     DB: createTestD1Database(),
     CORS_ORIGINS: "https://bugu-tunes.yixiaojiu.top,http://localhost:3721",
     ...overrides,

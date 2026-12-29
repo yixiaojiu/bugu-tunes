@@ -104,7 +104,7 @@ describe("社区 API", () => {
     });
   });
 
-  it("公开曲库合并请求，沿用边缘剩余有效期，过期由浏览器校验 ETag", async () => {
+  it("公开曲库合并请求，沿用服务端 60 秒有效期，过期由浏览器校验 ETag", async () => {
     const { fetchCommunitySongs, findCommunitySongById } = await import("./api");
     vi.setSystemTime(new Date("2026-12-12T00:14:00Z"));
     const song = { id: "abc", title: "初稿" };
@@ -122,12 +122,12 @@ describe("社区 API", () => {
         Response.json(
           { songs: [song] },
           {
-            headers: { Expires: "Sat, 12 Dec 2026 00:30:00 GMT" },
+            headers: { Expires: "Sat, 12 Dec 2026 00:16:00 GMT" },
           },
         ),
       )
       .mockResolvedValueOnce(
-        Response.json({ songs: [] }, { headers: { Expires: "Sat, 12 Dec 2026 00:45:00 GMT" } }),
+        Response.json({ songs: [] }, { headers: { Expires: "Sat, 12 Dec 2026 00:17:00 GMT" } }),
       );
     vi.stubGlobal("fetch", fetch);
     const [songs, found] = await Promise.all([fetchCommunitySongs(), findCommunitySongById("abc")]);
@@ -139,7 +139,7 @@ describe("社区 API", () => {
     vi.advanceTimersByTime(1);
     expect(await fetchCommunitySongs()).toEqual([song]);
     expect(fetch).toHaveBeenNthCalledWith(2, "/api/v3/songs", { cache: "default" });
-    vi.advanceTimersByTime(899999);
+    vi.advanceTimersByTime(59999);
     expect(await fetchCommunitySongs()).toEqual([song]);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(await fetchCommunitySongs({ force: true })).toEqual([]);

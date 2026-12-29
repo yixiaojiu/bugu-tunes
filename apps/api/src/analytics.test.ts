@@ -57,7 +57,7 @@ describe("analytics piggyback & admin query", () => {
     const etag = newAndroid.headers.get("etag");
     expect(etag).toBeTruthy();
 
-    // 命中边缘缓存 + 304 Not Modified 时依然会记录
+    // 命中 KV + 304 Not Modified 时依然会记录
     const cached304 = await app.request(
       "/api/v2/songs",
       {

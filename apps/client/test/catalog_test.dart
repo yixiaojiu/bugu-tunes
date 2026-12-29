@@ -202,8 +202,9 @@ void main() {
     expect(platforms, ['windows']);
     expect(versions, ['0.2.0']);
   });
-  test('15 分钟缓存，去重、重启、304、下架同步', () async {
-    expect(Feed.community.ttl, const Duration(minutes: 15));
+  test('投稿曲库缓存 60 秒，去重、重启、304、下架同步', () async {
+    expect(Feed.community.ttl, const Duration(seconds: 60));
+    expect(Feed.builtin.ttl, const Duration(minutes: 15));
     await Future.wait(List.generate(6, (_) => catalog.update(Feed.community)));
     expect(tags, [null]);
     expect(catalog.community.single.id, 'abcdefgh');

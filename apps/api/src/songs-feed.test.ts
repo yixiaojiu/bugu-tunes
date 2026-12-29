@@ -7,7 +7,6 @@ import type {
 } from "@bugu-tunes/shared";
 import { describe, expect, it, vi } from "vitest";
 import * as builtin from "./builtin-songs";
-import type { EdgeCache } from "./cache";
 import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
 import { createTestD1Database } from "./test-helpers/sqlite-d1";
 
@@ -76,21 +75,26 @@ describe("公开曲库接口与边缘缓存", () => {
     }
   });
 
-  it("公开曲库命中边缘缓存时不查询 D1，审核通过与下架后主动失效缓存", async () => {
-    const store = new Map<string, Response>();
-    const memoryCache: EdgeCache = {
-      async match(key) {
-        const found = store.get(typeof key === "string" ? key : key.url);
-        return found ? found.clone() : undefined;
+  it("空缓存并发请求时，KV 回填限流不影响列表响应", async () => {
+    const { app, env } = setup();
+    vi.spyOn(env.SONGS_CACHE, "put").mockRejectedValue(new Error("429"));
+    const tasks: Promise<unknown>[] = [];
+    const ctx = {
+      waitUntil(task: Promise<unknown>) {
+        tasks.push(task.catch((error) => error.message));
       },
-      async put(key, response) {
-        store.set(typeof key === "string" ? key : key.url, response.clone());
-      },
-      async delete(key) {
-        return store.delete(typeof key === "string" ? key : key.url);
-      },
-    };
+    } as ExecutionContext;
+    const results = await Promise.all(
+      ["v1", "v3"].map(async (version) => {
+        const response = await app.request(`/api/${version}/songs`, {}, env, ctx);
+        return response.json();
+      }),
+    );
+    expect(results).toMatchObject([{ songs: [] }, { songs: [] }]);
+    expect(await Promise.all(tasks)).toContain("429");
+  });
 
+  it("命中 KV 不查询 D1，304 续期，审核通过与下架后主动更新", async () => {
     const rawDb = createTestD1Database();
     let prepareCalls = 0;
     const countedDb = {
@@ -101,21 +105,22 @@ describe("公开曲库接口与边缘缓存", () => {
       },
     } as unknown as D1Database;
 
-    const { app, env } = setup({ DB: countedDb }, undefined, memoryCache);
+    const { app, env } = setup({ DB: countedDb }, undefined, createMemoryCache());
 
     const first = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(first.headers.get("x-cache")).toBe("MISS");
-    expect(first.headers.get("cache-control")).toBe("public, must-revalidate");
+    expect(first.headers.get("cache-control")).toBe("private, must-revalidate");
     const expires = first.headers.get("expires")!;
-    expect(Date.parse(expires) - Date.parse(first.data.generated_at)).toBe(15 * 60 * 1000);
+    expect(Date.parse(expires) - Date.parse(first.data.generated_at)).toBe(60_000);
     const firstEtag = first.headers.get("etag");
     expect(firstEtag).toBeTruthy();
     const callsAfterFirst = prepareCalls;
-    expect(callsAfterFirst).toBeGreaterThan(0);
+    expect(callsAfterFirst).toBe(1);
 
     const second = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(second.headers.get("x-cache")).toBe("HIT");
-    expect(second.headers.get("expires")).toBe(expires);
+    expect(second.data.generated_at).toBe(first.data.generated_at);
+    expect(Date.parse(second.headers.get("expires")!)).toBe(Date.parse(expires) + 1000);
     expect(prepareCalls).toBe(callsAfterFirst);
 
     // 带 If-None-Match 命中 ETag 直接返回 304（0 字节、0 次 D1 查询）
@@ -126,7 +131,7 @@ describe("公开曲库接口与边缘缓存", () => {
     );
     expect(notModified.status).toBe(304);
     expect(notModified.headers.get("x-cache")).toBe("HIT");
-    expect(notModified.headers.get("expires")).toBe(expires);
+    expect(Date.parse(notModified.headers.get("expires")!)).toBe(Date.parse(expires) + 2000);
     expect(await notModified.text()).toBe("");
     expect(prepareCalls).toBe(callsAfterFirst);
 
@@ -159,7 +164,7 @@ describe("公开曲库接口与边缘缓存", () => {
     expect(withdrawn.data.unpublished).toBe(false);
     const afterWithdraw = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(afterWithdraw.headers.get("x-cache")).toBe("HIT");
-    expect(afterWithdraw.headers.get("expires")).toBe(expires);
+    expect(afterWithdraw.data.generated_at).toBe(first.data.generated_at);
     const created = await jsonRequest<SubmitSongResponse>(
       app,
       env,
@@ -186,7 +191,7 @@ describe("公开曲库接口与边缘缓存", () => {
     );
 
     const afterApprove = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
-    expect(afterApprove.headers.get("x-cache")).toBe("MISS");
+    expect(afterApprove.headers.get("x-cache")).toBe("HIT");
     expect(afterApprove.headers.get("etag")).not.toBe(firstEtag);
     expect(afterApprove.data.songs).toHaveLength(1);
 
@@ -210,7 +215,7 @@ describe("公开曲库接口与边缘缓存", () => {
     );
     expect((await app.request(single, {}, env)).status).toBe(404);
     const afterAdminDelete = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
-    expect(afterAdminDelete.headers.get("x-cache")).toBe("MISS");
+    expect(afterAdminDelete.headers.get("x-cache")).toBe("HIT");
     expect(afterAdminDelete.data.songs).toHaveLength(0);
   });
 
@@ -304,14 +309,14 @@ describe("公开曲库接口与边缘缓存", () => {
     }
 
     const v1 = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
-    expect(v1.headers.get("X-Cache")).toBe("MISS");
+    expect(v1.headers.get("X-Cache")).toBe("HIT");
     expect(v1.data.songs.map((s) => s.title)).toEqual(["竖笛曲"]);
 
     const v1Hit = await jsonRequest<PublicSongsResponse>(app, env, "/api/v1/songs");
     expect(v1Hit.headers.get("X-Cache")).toBe("HIT");
 
     const v2 = await jsonRequest<PublicSongsResponse>(app, env, "/api/v2/songs");
-    expect(v2.headers.get("X-Cache")).toBe("MISS");
+    expect(v2.headers.get("X-Cache")).toBe("HIT");
     expect(v2.data.songs.map((s) => s.title).sort()).toEqual(["吉他曲", "竖笛曲"]);
 
     const v2Hit = await jsonRequest<PublicSongsResponse>(app, env, "/api/v2/songs");
@@ -382,7 +387,7 @@ describe("公开曲库接口与边缘缓存", () => {
       admin.cookie,
     );
     expect(await readTiles()).toMatchObject({ title: "地砖修订", blueprint_codes: ["E"] });
-    // 下架吉他曲后 v2 同步刷新（v1 缓存也一并失效）
+    // 下架吉他曲后 v2 同步刷新
     const removed = await jsonRequest(
       app,
       env,
@@ -393,7 +398,7 @@ describe("公开曲库接口与边缘缓存", () => {
     expect(removed.status).toBe(200);
 
     const v2After = await jsonRequest<PublicSongsResponse>(app, env, "/api/v2/songs");
-    expect(v2After.headers.get("X-Cache")).toBe("MISS");
+    expect(v2After.headers.get("X-Cache")).toBe("HIT");
     expect(v2After.data.songs.map((s) => s.title)).toEqual(["竖笛曲"]);
   });
 });

@@ -52,7 +52,7 @@ class _SubmissionsState extends State<_Submissions> {
           '$title\n\n${deleteRecord
               ? warning
               : live
-              ? t("下架后不能再修订。其他玩家的曲库可能需要 15 分钟才会更新。", "下架後不能再修訂。其他玩家的曲庫可能需要 15 分鐘才會更新。", "You can’t revise this score after removal. Other libraries may take 15 minutes to update.", "公開停止後は修正できません。反映には最大15分かかります。")
+              ? t("下架后不能再修订。其他玩家的曲库会稍后更新。", "下架後不能再修訂。其他玩家的曲庫會稍後更新。", "You can’t revise this score after removal. Other players may still see it briefly.", "公開停止後は修正できません。反映には少し時間がかかります。")
               : t("撤回后将取消本次审核。", "撤回後將取消本次審核。", "This cancels the current review.", "今回の審査がキャンセルされます。")}',
         ),
         actions: [

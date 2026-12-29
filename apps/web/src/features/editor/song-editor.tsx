@@ -26,7 +26,6 @@ import { Dialog } from "@/components/dialog";
 import {
   fetchMySongs,
   isCommunityApiEnabled,
-  PUBLIC_CACHE_MINUTES,
   submitNewSong,
   submitSongRevision,
   TURNSTILE_SITE_KEY,
@@ -1303,7 +1302,6 @@ export function SongEditor() {
                 : "editor.receipt",
               {
                 title: submittedReceipt.title,
-                minutes: PUBLIC_CACHE_MINUTES,
               },
             )}
         </p>

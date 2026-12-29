@@ -61,7 +61,6 @@ export function isCommunityApiEnabled(): boolean {
 const AUTH_CHANGED_EVENT = "bugu-tunes:auth-changed";
 const AUTH_HINT_STORAGE_KEY = "bugu-tunes:auth-hint";
 const AUTH_HINT_COOKIE_PATTERN = /(?:^|;\s*)bugu_logged_in=1(?:;|$)/;
-export const PUBLIC_CACHE_MINUTES = 15;
 const MY_SONGS_TTL_MS = 5 * 60 * 1000;
 
 interface CachedSongsEntry {
