@@ -1,5 +1,12 @@
 import type { InstrumentId } from "@bugu-tunes/shared";
 
+export interface ReviewProvider {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  timeoutMs: number;
+}
+
 export interface ReviewScore {
   id: string;
   instrument: InstrumentId;
@@ -20,43 +27,44 @@ manual：有疑问、缺少上下文或无法判断时转人工，reason 写明�
 
 export async function reviewScores(
   scores: ReviewScore[],
-  { baseUrl, model, apiKey }: { baseUrl: string; model: string; apiKey: string },
+  providers: ReviewProvider[],
   fetchImpl: typeof fetch,
 ): Promise<{ decisions: Map<string, Decision> } | { error: string }> {
-  const body = JSON.stringify({
-    model,
-    stream: false,
-    messages: [
-      { role: "system", content: prompt },
-      { role: "user", content: JSON.stringify(scores) },
-    ],
-  });
+  const messages = [
+    { role: "system", content: prompt },
+    { role: "user", content: JSON.stringify(scores) },
+  ];
 
-  // 仅网络故障和暂时不可用重试一次。鉴权错误、格式错误不会重复消耗额度。
-  let response: Response;
-  for (let attempt = 0; ; attempt++) {
+  // 只有传输失败或服务暂不可用才切换。收到完整响应后只解析一次。
+  let payload: string | undefined;
+  let error = "AI 网关请求失败";
+  for (const [index, { baseUrl, model, apiKey, timeoutMs }] of providers.entries()) {
+    const signal = AbortSignal.timeout(timeoutMs);
     try {
-      response = await fetchImpl(`${baseUrl}/chat/completions`, {
+      const response = await fetchImpl(`${baseUrl}/chat/completions`, {
         method: "POST",
         redirect: "manual",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body,
-        signal: AbortSignal.timeout(30_000),
+        body: JSON.stringify({ model, stream: false, messages }),
+        signal,
       });
-    } catch {
-      if (attempt === 0) continue;
-      return { error: "AI 网关请求失败" };
-    }
-    if (!response.ok) {
+      if (response.ok) {
+        payload = await response.text();
+        break;
+      }
+      const { status } = response;
+      error = `AI 网关 HTTP ${status}`;
+      if (status !== 408 && status !== 429 && status < 500) return { error };
       await response.body?.cancel();
-      if (attempt === 0 && (response.status === 408 || response.status >= 500)) continue;
-      return { error: `AI 网关 HTTP ${response.status}` };
+    } catch {
+      error = signal.aborted ? "AI 网关请求超时" : "AI 网关请求失败";
     }
-    break;
+    if (index + 1 < providers.length) console.warn("审核通道切换", index + 1, error);
   }
-  const data = await response.json<{
+  if (payload === undefined) return { error };
+  const data = JSON.parse(payload) as {
     choices: { finish_reason: string; message: { content: string } }[];
-  }>();
+  };
   const choice = data.choices[0];
   if (choice.finish_reason !== "stop" || typeof choice.message.content !== "string") {
     return { error: "AI 回复不完整" };

@@ -1,6 +1,6 @@
 import type { AuthResponse, SubmitSongResponse } from "@bugu-tunes/shared";
 import { describe, expect, it, vi } from "vitest";
-import type { ReviewScore } from "./ai-review";
+import type { ReviewProvider, ReviewScore } from "./ai-review";
 import { buildSongsListCacheKey } from "./cache";
 import { CommunityRepository } from "./repository";
 import { runReview } from "./review-worker";
@@ -22,11 +22,7 @@ async function fixture() {
     if (url === "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id") {
       return cards(JSON.parse(String(init?.body)).content);
     }
-    expect(url).toBe("https://gateway.example.test/v1/chat/completions");
-    expect(init?.redirect).toBe("manual");
-    expect(init?.headers).toMatchObject({ Authorization: "Bearer mock-key" });
     const request = JSON.parse(String(init?.body));
-    expect(request.model).toBe("mock-review-model");
     return model(JSON.parse(request.messages[1].content));
   });
   const cache = createMemoryCache();
@@ -40,11 +36,29 @@ async function fixture() {
     fetchImpl,
     cache,
   );
+  const providers: ReviewProvider[] = [
+    {
+      baseUrl: "https://gateway.example.test/v1",
+      model: "mock-review-model",
+      apiKey: "mock-key",
+      timeoutMs: 30000,
+    },
+    {
+      baseUrl: "https://fallback.example.test/v1",
+      model: "mock-fallback",
+      apiKey: "fallback-key",
+      timeoutMs: 21000,
+    },
+    {
+      baseUrl: "https://backup.example.test/v1",
+      model: "mock-backup",
+      apiKey: "backup-key",
+      timeoutMs: 15000,
+    },
+  ];
   const worker = {
     DB: env.DB,
-    AI_REVIEW_BASE_URL: "https://gateway.example.test/v1",
-    AI_REVIEW_MODEL: "mock-review-model",
-    AI_REVIEW_API_KEY: "mock-key",
+    AI_REVIEW_PROVIDERS: JSON.stringify(providers),
     FEISHU_APP_ID: "ai-test",
     FEISHU_APP_SECRET: "secret",
     FEISHU_CHAT_ID: "test",
@@ -75,6 +89,8 @@ async function fixture() {
     return result.data.submission;
   }
   return {
+    providers,
+    worker,
     model,
     cards,
     fetchImpl,
@@ -213,7 +229,101 @@ describe("定时批量审核", () => {
     expect(cards.mock.calls[0][0]).toContain(d.song_id);
   });
 
-  it("暂时故障只重试一次，飞书失败下轮只补发通知", async () => {
+  it("主模型 503、第二个模型读取超时后，按配置顺序和各自的密钥、超时审核原批次", async () => {
+    const { run, model, fetchImpl, cards, repo, submit } = await fixture();
+    const a = await submit(1);
+    const b = await submit(2);
+    const interrupted = new Response();
+    vi.spyOn(interrupted, "text").mockRejectedValueOnce(
+      new DOMException("timeout", "TimeoutError"),
+    );
+    model
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(interrupted)
+      .mockResolvedValueOnce(reply([a, b].map(({ id }) => ({ id, decision: "approve" }))));
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      await run();
+      await run();
+      expect(timeout.mock.calls).toEqual([[30000], [21000], [15000]]);
+    } finally {
+      timeout.mockRestore();
+    }
+    expect(
+      fetchImpl.mock.calls.map(([url, init]) => [
+        url,
+        JSON.parse(String(init?.body)).model,
+        new Headers(init?.headers).get("Authorization"),
+        init?.redirect,
+      ]),
+    ).toEqual([
+      [
+        "https://gateway.example.test/v1/chat/completions",
+        "mock-review-model",
+        "Bearer mock-key",
+        "manual",
+      ],
+      [
+        "https://fallback.example.test/v1/chat/completions",
+        "mock-fallback",
+        "Bearer fallback-key",
+        "manual",
+      ],
+      [
+        "https://backup.example.test/v1/chat/completions",
+        "mock-backup",
+        "Bearer backup-key",
+        "manual",
+      ],
+    ]);
+    expect(model.mock.calls[1]).toEqual(model.mock.calls[0]);
+    expect(model.mock.calls[2]).toEqual(model.mock.calls[0]);
+    expect(cards).not.toHaveBeenCalled();
+    expect(await repo.listSubmissionsForAdmin("approved")).toHaveLength(2);
+  });
+
+  it.each([408, 429, "network"])("主模型故障 %s 后第一备用成功就停止", async (failure) => {
+    const { run, model, repo, submit } = await fixture();
+    const a = await submit(1);
+    if (typeof failure === "number")
+      model.mockResolvedValueOnce(new Response(null, { status: failure }));
+    else model.mockRejectedValueOnce(new TypeError("network"));
+    model.mockResolvedValueOnce(reply([{ id: a.id, decision: "approve" }]));
+    await run();
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(await repo.findPublishedSong(a.song_id)).not.toBeNull();
+  });
+
+  it.each([401, 200])("鉴权失败或错误 JSON 不换模型，转人工复核（HTTP %i）", async (status) => {
+    const { run, model, cards, submit } = await fixture();
+    await submit(1);
+    model.mockResolvedValueOnce(new Response("invalid", { status }));
+    await run();
+    expect(model).toHaveBeenCalledTimes(1);
+    expect(cards).toHaveBeenCalledTimes(1);
+    expect(cards.mock.calls[0][0]).not.toContain("invalid");
+  });
+
+  it("无效配置不领取投稿或暴露密钥，修正为单个模型后可直接审核", async () => {
+    const { run, worker, providers, model, submit, fetchImpl } = await fixture();
+    const a = await submit(1);
+    worker.AI_REVIEW_PROVIDERS = "secret-not-json";
+    await expect(run()).rejects.toThrow(/^AI_REVIEW_PROVIDERS 不是有效的 JSON$/);
+    worker.AI_REVIEW_PROVIDERS = "[]";
+    await expect(run()).rejects.toThrow("至少需要一个模型");
+    for (const invalid of [{ apiKey: "" }, { timeoutMs: 0 }, { baseUrl: "" }, { model: "" }]) {
+      worker.AI_REVIEW_PROVIDERS = JSON.stringify([providers[0], { ...providers[1], ...invalid }]);
+      await expect(run()).rejects.toThrow("第 2 项配置无效");
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    worker.AI_REVIEW_PROVIDERS = JSON.stringify([providers[2]]);
+    model.mockResolvedValueOnce(reply([{ id: a.id, decision: "approve" }]));
+    await run();
+    expect(model).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][0]).toBe("https://backup.example.test/v1/chat/completions");
+  });
+
+  it("三个模型均不可用，飞书失败下轮只补发通知", async () => {
     const { run, model, cards, repo, submit } = await fixture();
     const a = await submit(1);
     model.mockResolvedValue(new Response(null, { status: 503 }));
@@ -226,7 +336,7 @@ describe("定时批量审核", () => {
       await run();
       vi.advanceTimersByTime(15 * 60_000);
       await run();
-      expect(model).toHaveBeenCalledTimes(2);
+      expect(model).toHaveBeenCalledTimes(3);
       expect(cards).toHaveBeenCalledTimes(2);
       expect(cards.mock.calls[0][0]).toContain("HTTP 503");
       expect(await repo.listSubmissionsForAdmin("pending")).toMatchObject([

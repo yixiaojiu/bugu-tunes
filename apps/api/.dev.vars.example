@@ -7,11 +7,11 @@ FEISHU_APP_ID=
 FEISHU_APP_SECRET=
 FEISHU_CHAT_ID=
 
-# 仅审核 Worker 使用。以下三项和飞书三项在线上均配置为 Worker Secret。
-# 基础地址包含版本路径，末尾不加斜杠。
-AI_REVIEW_BASE_URL=
-AI_REVIEW_MODEL=
-AI_REVIEW_API_KEY=
+# 仅审核 Worker 使用，线上将整个 JSON 数组存入一个 Secret（不含外层单引号）。
+# 按数组顺序尝试，每项独立配置。HTTPS 地址含版本路径，末尾不加斜杠。
+# 每轮最多 10 批，建议每批所有模型的 timeoutMs 合计不超过 80000。
+# AI_REVIEW_PROVIDERS='[{"baseUrl":"https://a.example/v1","model":"model-a","apiKey":"key-a","timeoutMs":30000},{"baseUrl":"https://b.example/v1","model":"model-b","apiKey":"key-b","timeoutMs":25000}]'
+AI_REVIEW_PROVIDERS=
 
 # Pages 端仅在审核 Worker 已正常运行后设为 true，停止逐条发送待审通知。
 AI_REVIEW_ENABLED=false

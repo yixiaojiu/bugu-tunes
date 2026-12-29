@@ -1,14 +1,12 @@
 import { SUBMISSION_LIMITS } from "@bugu-tunes/shared";
-import { type ReviewScore, reviewScores } from "./ai-review";
+import { type ReviewProvider, type ReviewScore, reviewScores } from "./ai-review";
 import { buildSongsListCacheKey, getDefaultEdgeCache } from "./cache";
 import { notifyManualReviews } from "./feishu";
 import { CommunityRepository } from "./repository";
 
 interface ReviewEnv {
   DB: D1Database;
-  AI_REVIEW_BASE_URL: string;
-  AI_REVIEW_MODEL: string;
-  AI_REVIEW_API_KEY: string;
+  AI_REVIEW_PROVIDERS: string;
   FEISHU_APP_ID: string;
   FEISHU_APP_SECRET: string;
   FEISHU_CHAT_ID: string;
@@ -21,16 +19,39 @@ export async function runReview(
   fetchImpl: typeof fetch = fetch,
   cache = getDefaultEdgeCache(),
 ) {
-  const {
-    AI_REVIEW_BASE_URL: baseUrl,
-    AI_REVIEW_MODEL: model,
-    AI_REVIEW_API_KEY: apiKey,
-    FEISHU_APP_ID: appId,
-    FEISHU_APP_SECRET: appSecret,
-    FEISHU_CHAT_ID: chatId,
-  } = env;
-  if (!baseUrl || !model || !apiKey || !appId || !appSecret || !chatId)
-    throw new Error("请先配置审核 Worker 的 AI 和飞书变量");
+  // 领取投稿前检查整个列表，解析异常可能包含密钥原文。
+  let providers: ReviewProvider[];
+  try {
+    providers = JSON.parse(env.AI_REVIEW_PROVIDERS);
+  } catch {
+    throw new Error("AI_REVIEW_PROVIDERS 不是有效的 JSON");
+  }
+  if (!Array.isArray(providers) || !providers.length)
+    throw new Error("AI_REVIEW_PROVIDERS 至少需要一个模型");
+  for (const [index, p] of providers.entries()) {
+    const invalid = `AI_REVIEW_PROVIDERS 第 ${index + 1} 项配置无效`;
+    let url: URL;
+    try {
+      url = new URL(p.baseUrl);
+    } catch {
+      throw new Error(invalid);
+    }
+    if (
+      typeof p.baseUrl !== "string" ||
+      url.protocol !== "https:" ||
+      p.baseUrl.endsWith("/") ||
+      typeof p.model !== "string" ||
+      !p.model.trim() ||
+      typeof p.apiKey !== "string" ||
+      !p.apiKey.trim() ||
+      !Number.isSafeInteger(p.timeoutMs) ||
+      p.timeoutMs <= 0
+    ) {
+      throw new Error(invalid);
+    }
+  }
+  const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: appSecret, FEISHU_CHAT_ID: chatId } = env;
+  if (!appId || !appSecret || !chatId) throw new Error("请先配置审核 Worker 的飞书变量");
 
   const repo = new CommunityRepository(env.DB);
   const started = Date.now();
@@ -51,7 +72,7 @@ export async function runReview(
   let published = false;
   for (const batch of batches) {
     // JSON 解析错误可能包含原文，不写入日志或飞书。
-    const review = await reviewScores(batch, { baseUrl, model, apiKey }, fetchImpl).catch(() => ({
+    const review = await reviewScores(batch, providers, fetchImpl).catch(() => ({
       error: "AI 响应异常",
     }));
     if ("error" in review) {
