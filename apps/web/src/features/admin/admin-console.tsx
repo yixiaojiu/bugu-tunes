@@ -20,7 +20,6 @@ import {
   isCommunityApiEnabled,
   loginAccount,
   logoutAccount,
-  PUBLIC_CACHE_MINUTES,
   TURNSTILE_SITE_KEY,
   useCurrentUser,
 } from "@/features/community/api";
@@ -360,7 +359,7 @@ export function AdminConsole() {
       <header className="mb-5">
         <h1 className="text-3xl font-black">{t("admin.title")}</h1>
         <p className="mt-1 text-sm font-semibold text-ink/55">
-          {t("admin.intro", { minutes: PUBLIC_CACHE_MINUTES })}
+          {t("admin.intro")}
         </p>
       </header>
 

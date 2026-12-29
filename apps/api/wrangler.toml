@@ -15,3 +15,7 @@ migrations_dir = "migrations"
 # 本地使用 Wrangler 模拟 KV。线上在 Pages 中绑定同名的 KV 命名空间。
 [[kv_namespaces]]
 binding = "SUPPORT_CACHE"
+
+# Pages 和审核 Worker 共享同一环境的曲库 KV，预览与生产分开绑定。
+[[kv_namespaces]]
+binding = "SONGS_CACHE"

@@ -13,7 +13,7 @@ const apiOrigin = kDebugMode ? 'http://localhost:8787' : site;
 
 enum Feed {
   builtin('/api/v3/builtin-songs', Duration(minutes: 15)),
-  community('/api/v3/songs', Duration(minutes: 15)),
+  community('/api/v3/songs', Duration(seconds: 60)),
   version('/client/version.json', Duration(hours: 24)),
   integrations('/client/integrations.json', Duration(minutes: 15)),
   announcements('/announcements.json', Duration(minutes: 15));

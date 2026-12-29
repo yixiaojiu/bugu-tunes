@@ -989,6 +989,8 @@ describe("投稿、审核与并发事务", () => {
     expect(bad.status).toBe(400);
 
     // 批量通过 sub1 + sub2 + 一个不存在的 ID；sub3 未包含在请求中应保持 pending
+    const reads = vi.spyOn(CommunityRepository.prototype, "listPublishedSongs");
+    const writes = vi.spyOn(env.SONGS_CACHE, "put");
     const batch = await jsonRequest<AdminBatchApproveResponse>(
       app,
       env,
@@ -1012,6 +1014,9 @@ describe("投稿、审核与并发事务", () => {
     expect(batch.data.skipped_ids).toEqual(["sub_missing"]);
 
     const published = await jsonRequest<PublicSongsResponse>(app, env, "/api/v2/songs");
+    expect(reads).toHaveBeenCalledTimes(1);
+    reads.mockRestore();
+    expect(writes).toHaveBeenCalledTimes(3);
     expect(published.data.songs.map((song) => song.title).sort()).toEqual([
       "批量曲目一",
       "批量曲目二",

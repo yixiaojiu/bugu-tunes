@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  SONGS_CACHE: KVNamespace;
   SUPPORT_CACHE?: KVNamespace;
   AFDIAN_USER_ID?: string;
   AFDIAN_API_TOKEN?: string;

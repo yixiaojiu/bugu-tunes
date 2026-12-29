@@ -1,11 +1,13 @@
 import { SUBMISSION_LIMITS } from "@bugu-tunes/shared";
 import { type ReviewProvider, type ReviewScore, reviewScores } from "./ai-review";
-import { buildSongsListCacheKey, getDefaultEdgeCache } from "./cache";
+import { builtInSongs } from "./builtin-songs";
 import { notifyManualReviews } from "./feishu";
 import { CommunityRepository } from "./repository";
+import { buildSongsFeed, saveSongsFeed } from "./songs-feed";
 
 interface ReviewEnv {
   DB: D1Database;
+  SONGS_CACHE: KVNamespace;
   AI_REVIEW_PROVIDERS: string;
   FEISHU_APP_ID: string;
   FEISHU_APP_SECRET: string;
@@ -14,11 +16,7 @@ interface ReviewEnv {
 
 const site = "https://bugu-tunes.yixiaojiu.top";
 
-export async function runReview(
-  env: ReviewEnv,
-  fetchImpl: typeof fetch = fetch,
-  cache = getDefaultEdgeCache(),
-) {
+export async function runReview(env: ReviewEnv, fetchImpl: typeof fetch = fetch) {
   // 领取投稿前检查整个列表，解析异常可能包含密钥原文。
   let providers: ReviewProvider[];
   try {
@@ -99,10 +97,9 @@ export async function runReview(
     }
   }
 
-  if (published && cache) {
-    await Promise.all(
-      (["v1", "v2", "v3"] as const).map((v) => cache.delete(buildSongsListCacheKey(site, v))),
-    );
+  if (published) {
+    const feeds = await buildSongsFeed(repo, builtInSongs, new Date().toISOString());
+    await saveSongsFeed(env.SONGS_CACHE, feeds);
   }
 
   const alerts = await repo.pendingReviewAlerts(

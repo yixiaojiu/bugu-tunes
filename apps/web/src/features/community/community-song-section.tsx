@@ -10,7 +10,6 @@ import { Dialog } from "@/components/dialog";
 import {
   deleteMySongRecord,
   fetchMySongs,
-  PUBLIC_CACHE_MINUTES,
   takedownMySong,
   useCurrentUser,
 } from "@/features/community/api";
@@ -367,7 +366,7 @@ function CreatorSongs({ user }: { user: AuthUser }) {
           {pendingDelete?.action === "delete"
             ? t("mine.deleteWarning")
             : pendingDelete?.action === "unpublish"
-              ? t("mine.warning", { minutes: PUBLIC_CACHE_MINUTES })
+              ? t("mine.warning")
               : t("mine.cancelReview")}
         </p>
         {actionError !== null && (

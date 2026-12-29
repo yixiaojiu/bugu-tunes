@@ -1,10 +1,9 @@
 import type { AuthResponse, SubmitSongResponse } from "@bugu-tunes/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { ReviewProvider, ReviewScore } from "./ai-review";
-import { buildSongsListCacheKey } from "./cache";
 import { CommunityRepository } from "./repository";
 import { runReview } from "./review-worker";
-import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
+import { jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
 
 function reply(rows: unknown[], finish_reason = "stop") {
   return Response.json({
@@ -25,7 +24,6 @@ async function fixture() {
     const request = JSON.parse(String(init?.body));
     return model(JSON.parse(request.messages[1].content));
   });
-  const cache = createMemoryCache();
   const { app, env } = setup(
     {
       AI_REVIEW_ENABLED: "true",
@@ -34,7 +32,6 @@ async function fixture() {
       FEISHU_CHAT_ID: "test",
     },
     fetchImpl,
-    cache,
   );
   const providers: ReviewProvider[] = [
     {
@@ -58,6 +55,7 @@ async function fixture() {
   ];
   const worker = {
     DB: env.DB,
+    SONGS_CACHE: env.SONGS_CACHE,
     AI_REVIEW_PROVIDERS: JSON.stringify(providers),
     FEISHU_APP_ID: "ai-test",
     FEISHU_APP_SECRET: "secret",
@@ -94,21 +92,19 @@ async function fixture() {
     model,
     cards,
     fetchImpl,
-    cache,
     repo,
     submit,
-    run: () => runReview(worker, fetchImpl, cache),
+    run: () => runReview(worker, fetchImpl),
   };
 }
 
 describe("定时批量审核", () => {
-  it("无稿不调用，三份投稿按版本匹配逆序结果，统一通知人工并使公开缓存失效", async () => {
-    const { run, model, cards, fetchImpl, repo, cache, submit } = await fixture();
+  it("无稿不调用，三份投稿按版本匹配逆序结果，统一通知人工并刷新公开曲库", async () => {
+    const { run, model, cards, fetchImpl, repo, worker, submit } = await fixture();
     await run();
     const [a, b, c] = await Promise.all([submit(1), submit(2), submit(3)]);
     expect(fetchImpl).not.toHaveBeenCalled();
-    const url = buildSongsListCacheKey("https://bugu-tunes.yixiaojiu.top", "v3");
-    await cache.put(url, new Response("旧曲库"));
+    const writes = vi.spyOn(worker.SONGS_CACHE, "put");
     model.mockResolvedValueOnce(
       reply([
         { id: c.id, decision: "manual", reason: "需要了解练习用途" },
@@ -128,7 +124,9 @@ describe("定时批量审核", () => {
       sheet: a.payload.sheet,
       linked: 0,
     });
-    expect(await cache.match(url)).toBeUndefined();
+    expect(writes).toHaveBeenCalledTimes(3);
+    const v3 = writes.mock.calls.find(([key]) => key === "v3")!;
+    expect(JSON.parse(String(v3[1])).songs).toMatchObject([{ id: a.song_id }]);
     expect(await repo.findPublishedSong(a.song_id)).toMatchObject({ title: "样例1" });
     expect(await repo.findPublishedSong(b.song_id)).toBeNull();
     expect(await repo.listSubmissionsForAdmin("rejected")).toHaveLength(0);

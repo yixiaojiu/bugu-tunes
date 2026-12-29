@@ -13,3 +13,7 @@ database_name = "bugu-tunes-db"
 # 与主 API 一样，部署前在本机填写真实生产库 ID。
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+# Pages 和审核 Worker 共享同一环境的曲库 KV，预览与生产分开绑定。
+[[kv_namespaces]]
+binding = "SONGS_CACHE"
