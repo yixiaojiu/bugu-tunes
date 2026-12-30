@@ -19,6 +19,10 @@
         "name": "百度网盘",
         "url": "https://pan.baidu.com/s/14ATmPnKLCC1s3a2G7QWT3g?pwd=877s",
         "password": "877s"
+      },
+      {
+        "name": "夸克网盘",
+        "url": "https://pan.quark.cn/s/e836e74c1946"
       }
     ]
   },
@@ -42,6 +46,10 @@
         "name": "百度网盘",
         "url": "https://pan.baidu.com/s/1VpleRu1SCKpcLeDHS_avDA?pwd=dtie",
         "password": "dtie"
+      },
+      {
+        "name": "夸克网盘",
+        "url": "https://pan.quark.cn/s/98796f7aa44a"
       }
     ]
   }
