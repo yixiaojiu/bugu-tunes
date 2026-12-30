@@ -15,13 +15,22 @@ type ClientRelease = {
   sources: { name: string; url: string; password?: string }[];
 };
 
+function sourcePriority(name: string) {
+  if (name === "夸克网盘") return -1;
+  if (name === "百度网盘") return 1;
+  return 0;
+}
+
 function ReleaseLinks({ release, heading }: { release: ClientRelease; heading: string }) {
   const { t } = useTranslation();
+  const sources = [...release.sources].sort(
+    (a, b) => sourcePriority(a.name) - sourcePriority(b.name),
+  );
   return (
     <div className="mt-4 text-sm font-bold">
       <h4 className="mb-2 font-black">{heading}</h4>
       <ul className="grid gap-2">
-        {release.sources.map(({ url, name, password }) => (
+        {sources.map(({ url, name, password }) => (
           <li
             key={url}
             className="flex items-center rounded-2xl bg-white ring-1 ring-ink/10 transition hover:ring-peach"
