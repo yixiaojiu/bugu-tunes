@@ -86,6 +86,23 @@ class _SubmissionsState extends State<_Submissions> {
     }
   }
 
+  final updatingReports = <int>{};
+
+  Future<void> markReport(Map report, String status) async {
+    final id = report['last_id'] as int;
+    setState(() => updatingReports.add(id));
+    try {
+      await h.api.request('PATCH', 'my/song-reports/$id', {
+        'status': status,
+      });
+      if (mounted) setState(() => report['status'] = status);
+    } catch (error) {
+      if (mounted) h.notice(h.apiError(error));
+    } finally {
+      if (mounted) setState(() => updatingReports.remove(id));
+    }
+  }
+
   Widget item(Map data) {
     final t = h.t;
     final id = data['song_id'] as String;
@@ -212,6 +229,71 @@ class _SubmissionsState extends State<_Submissions> {
               ),
             ),
           ),
+          if ((data['reports'] as List).isNotEmpty)
+            Text(
+              t('曲谱反馈', '曲譜回報', 'Score reports', '楽譜への報告'),
+              style: _fieldLabel,
+            ),
+          for (final report in data['reports'] as List)
+            ExpansionTile(
+              key: ValueKey(report['last_id']),
+              tilePadding: EdgeInsets.zero,
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              expandedAlignment: Alignment.centerLeft,
+              title: Text(
+                h.reportReasons[report['reason']]!,
+                style: _fieldLabel,
+              ),
+              subtitle: Text(
+                [
+                  switch (report['status']) {
+                    'unread' => t('未读', '未讀', 'Unread', '未読'),
+                    'read' => t(
+                      '已读 · 待处理',
+                      '已讀 · 待處理',
+                      'Read · Open',
+                      '既読・未対応',
+                    ),
+                    'resolved' => t('已处理', '已處理', 'Resolved', '対応済み'),
+                    _ => throw StateError('Unknown report status'),
+                  },
+                  "${report['reporter_count']} ${t('人反馈', '人回報', 'players', '人が報告')}",
+                  if (report['version'] != data['song']?['updated_at'])
+                    t('历史版本', '歷史版本', 'Earlier version', '旧バージョン'),
+                ].join(' · '),
+                style: _supportingText.copyWith(
+                  color: report['status'] == 'unread' ? orange : softInk,
+                ),
+              ),
+              onExpansionChanged: (open) {
+                if (open && report['status'] == 'unread' &&
+                    !updatingReports.contains(report['last_id'])) {
+                  markReport(report, 'read');
+                }
+              },
+              children: [
+                for (final entry in report['entries']) ...[
+                  Text(
+                    DateTime.parse(entry['created_at'])
+                        .toLocal()
+                        .toString()
+                        .substring(0, 16),
+                    style: _supportingText,
+                  ),
+                  if (entry['description'] != '') Text(entry['description']),
+                  const SizedBox(height: 6),
+                ],
+                if (report['status'] != 'resolved')
+                  TextButton(
+                    onPressed: updatingReports.contains(report['last_id'])
+                        ? null
+                        : () => markReport(report, 'resolved'),
+                    child: Text(
+                      t('标为已处理', '標為已處理', 'Mark resolved', '対応済みにする'),
+                    ),
+                  ),
+              ],
+            ),
           if (rejected && !withdrawn && !deleted && last['review_note'] != null)
             Text(
               last['review_note'],

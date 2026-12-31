@@ -863,6 +863,7 @@ void main() {
     await open(tester, size: const Size(360, 800));
     await tester.tap(find.byTooltip('反馈曲谱问题'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('投稿人或维护者可查看反馈内容'), findsOneWidget);
     final submit = find.widgetWithText(FilledButton, '提交反馈');
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     await tap(tester, '节奏或音符错误');

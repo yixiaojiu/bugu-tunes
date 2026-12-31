@@ -15,10 +15,11 @@ import type {
   PublicSongsResponse,
   RegisterRequest,
   RequestChanges,
+  ReviseSongResponse,
+  SongReportGroup,
   SongReportRequest,
   SubmissionStatus,
   SubmitSongRequest,
-  ReviseSongResponse,
   SubmitSongResponse,
   UpdateUsernameRequest,
 } from "@bugu-tunes/shared";
@@ -427,6 +428,23 @@ export async function reportSong(payload: SongReportRequest): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export async function updateSongReport(lastId: number, status: "read" | "resolved") {
+  await requestJson(`/api/v1/my/song-reports/${lastId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  mySongsCache = null;
+}
+
+export async function adminListReports(songId: string) {
+  const query = songId ? `?song_id=${encodeURIComponent(songId)}` : "";
+  const { reports } = await requestJson<{ reports: SongReportGroup[] }>(
+    `/api/v1/admin/song-reports${query}`,
+  );
+  return reports;
 }
 
 export async function adminListSubmissions(

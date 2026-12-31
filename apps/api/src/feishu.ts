@@ -1,9 +1,4 @@
-import type {
-  Song,
-  SongReportReason,
-  SongReportRequest,
-  SubmissionRecord,
-} from "@bugu-tunes/shared";
+import type { Song, SongReportReason, SubmissionRecord } from "@bugu-tunes/shared";
 
 const DIFFICULTIES = { 1: "入门", 2: "进阶", 3: "挑战" } as const;
 
@@ -68,19 +63,22 @@ const reportReasons: Record<SongReportReason, string> = {
 
 export function notifySongReport(
   credentials: Credentials,
-  song: Song,
-  builtin: boolean,
-  report: SongReportRequest,
+  song: Pick<Song, "id" | "title" | "author">,
+  report:
+    | { reason: SongReportReason; description?: string }
+    | { reason: SongReportReason; groupId: string },
   siteUrl: string,
   fetchImpl: typeof fetch,
 ) {
+  const overdue = "groupId" in report;
   const details = [
-    `《${song.title}》 · ${builtin ? "内置曲谱" : "玩家投稿"}`,
+    `《${song.title}》 · ${overdue ? "玩家投稿" : "内置曲谱"}`,
     `ID　${song.id}`,
     ...(song.author ? [`整理　${song.author}`] : []),
     `问题　${reportReasons[report.reason]}`,
   ];
-  if (report.description?.trim()) details.push(`补充　${report.description.trim()}`);
+  if (overdue) details.push("至少 3 位玩家反馈，首次反馈已满 7 天，作者尚未处理。");
+  else if (report.description?.trim()) details.push(`补充　${report.description.trim()}`);
   const button = (label: string, path: string) => ({
     tag: "button",
     text: { tag: "plain_text", content: label },
@@ -96,11 +94,11 @@ export function notifySongReport(
         elements: [
           { tag: "div", text: { tag: "plain_text", content: details.join("\n") } },
           button("查看曲谱", `/song?id=${id}`),
-          ...(builtin ? [] : [button("前往审核", `/admin?song_id=${id}`)]),
+          ...(overdue ? [button("查看反馈", `/admin?song_id=${id}#reports`)] : []),
         ],
       },
     },
-    crypto.randomUUID(),
+    overdue ? report.groupId : crypto.randomUUID(),
     fetchImpl,
   );
 }

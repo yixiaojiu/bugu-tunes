@@ -1,7 +1,7 @@
 import { SUBMISSION_LIMITS } from "@bugu-tunes/shared";
 import { type ReviewProvider, type ReviewScore, reviewScores } from "./ai-review";
 import { builtInSongs } from "./builtin-songs";
-import { notifyManualReviews } from "./feishu";
+import { notifyManualReviews, notifySongReport } from "./feishu";
 import { CommunityRepository } from "./repository";
 import { buildSongsFeed, saveSongsFeed } from "./songs-feed";
 
@@ -106,18 +106,36 @@ export async function runReview(env: ReviewEnv, fetchImpl: typeof fetch = fetch)
     [...manual.keys()],
     new Date(started - 15 * 60_000).toISOString(),
   );
-  if (!alerts.length) return;
-  const sent = await notifyManualReviews(
-    { appId, appSecret, chatId },
-    alerts.map((item) => ({
-      ...item,
-      reason: manual.get(item.id) ?? "上轮未完成自动处理，请人工复核",
-    })),
-    site,
-    fetchImpl,
+  if (alerts.length) {
+    const sent = await notifyManualReviews(
+      { appId, appSecret, chatId },
+      alerts.map((item) => ({
+        ...item,
+        reason: manual.get(item.id) ?? "上轮未完成自动处理，请人工复核",
+      })),
+      site,
+      fetchImpl,
+    );
+    if (!sent) throw new Error("飞书复核通知未送达");
+    await repo.markReviewAlertsSent(alerts.map((item) => item.id));
+  }
+
+  const now = Date.now();
+  const overdue = await repo.claimReportAlerts(
+    new Date(now).toISOString(),
+    new Date(now - 7 * 24 * 60 * 60_000).toISOString(),
+    new Date(now - 15 * 60_000).toISOString(),
   );
-  if (!sent) throw new Error("飞书复核通知未送达");
-  await repo.markReviewAlertsSent(alerts.map((item) => item.id));
+  for (const report of overdue) {
+    const sent = await notifySongReport(
+      { appId, appSecret, chatId },
+      { id: report.song_id, title: report.title },
+      { reason: report.reason, groupId: report.id },
+      site,
+      fetchImpl,
+    );
+    if (sent) await repo.markReportAlertSent(report.id, new Date().toISOString());
+  }
 }
 
 export default {

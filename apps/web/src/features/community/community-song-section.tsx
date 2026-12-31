@@ -14,6 +14,7 @@ import {
   useCurrentUser,
 } from "@/features/community/api";
 import { removeSavedSong } from "@/features/library/saved-songs";
+import { SongReportDetails } from "./song-report-details";
 
 const contacts = [
   {
@@ -291,6 +292,22 @@ function CreatorSongs({ user }: { user: AuthUser }) {
                     </button>
                   ) : (
                     <p className="mt-1 font-mono text-xs text-ink/45">ID: {item.song_id}</p>
+                  )}
+
+                  {item.reports.length > 0 && (
+                    <section className="mt-3">
+                      <h3 className="text-xs font-black text-ink/65">{t("report.heading")}</h3>
+                      {item.reports.map((report) => (
+                        <div key={report.last_id}>
+                          {report.version !== item.song?.updated_at && (
+                            <span className="mt-2 inline-block text-xs text-ink/60">
+                              {t("report.history")}
+                            </span>
+                          )}
+                          <SongReportDetails report={report} author />
+                        </div>
+                      ))}
+                    </section>
                   )}
 
                   {reviewNote !== null && reviewNote !== "作者已撤回投稿" && (

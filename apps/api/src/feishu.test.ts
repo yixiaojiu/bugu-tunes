@@ -39,7 +39,7 @@ describe("曲谱反馈", () => {
       );
     const id = data.submission.song_id;
     expect((await report(id, "")).status).toBe(401);
-    expect((await report(id, user.cookie)).status).toBe(503);
+    expect((await report(builtInSongs[0].id, user.cookie)).status).toBe(503);
     Object.assign(env, {
       FEISHU_APP_ID: "cli_report",
       FEISHU_APP_SECRET: "mock",
@@ -55,15 +55,34 @@ describe("曲谱反馈", () => {
     expect((await report(id, user.cookie, "bad")).status).toBe(400);
     expect((await report(id, user.cookie, "short", "a".repeat(201))).status).toBe(400);
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect((await report(id, user.cookie)).status).toBe(503);
     expect((await report(id, user.cookie)).status).toBe(200);
-    const card = () => JSON.parse(String(fetchImpl.mock.calls.at(-1)?.[1]?.body)).content;
-    expect(card()).toContain(`/admin?song_id=${id}`);
-    expect(card()).toContain("第2小节");
+    expect(fetchImpl).not.toHaveBeenCalled();
     expect((await report(id, user.cookie)).status).toBe(429);
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
     const other = await register("另一位玩家");
-    expect((await report(builtInSongs[0].id, other.cookie)).status).toBe(200);
+    expect((await report(builtInSongs[0].id, other.cookie)).status).toBe(503);
+    const builtin = await jsonRequest(
+      app,
+      env,
+      "/api/v1/song-reports",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          song_id: builtInSongs[0].id,
+          reason: "short",
+          description: "第2小节",
+          groupId: "client",
+        }),
+      },
+      other.cookie,
+    );
+    expect(builtin.status).toBe(200);
+    const card = () => JSON.parse(String(fetchImpl.mock.calls.at(-1)?.[1]?.body)).content;
+    expect(card()).toContain("第2小节");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(await repo.listReports({ songId: "" })).toMatchObject([
+      { song_id: builtInSongs[0].id, status: "forwarded", entries: [{ description: "第2小节" }] },
+      { song_id: id, status: "unread" },
+    ]);
     expect(card()).not.toContain("/admin");
     expect(card()).toContain("/song?id=");
     expect(await repo.findPublishedSong(id)).not.toBeNull();

@@ -48,6 +48,28 @@ describe("社区 API", () => {
     vi.unstubAllEnvs();
   });
 
+  it("标记已读或已处理后刷新作者缓存，管理员可筛选反馈", async () => {
+    const { fetchMySongs, updateSongReport, adminListReports } = await import("./api");
+    const fetch = vi.fn(async () => Response.json({ items: [], reports: [] }));
+    vi.stubGlobal("fetch", fetch);
+    await fetchMySongs("owner");
+    await updateSongReport(7, "read");
+    await fetchMySongs("owner");
+    await updateSongReport(7, "resolved");
+    await fetchMySongs("owner");
+    await adminListReports("id/1");
+    await adminListReports("");
+    expect(fetch.mock.calls).toMatchObject([
+      ["/api/v3/my/songs", {}],
+      ["/api/v1/my/song-reports/7", { method: "PATCH", body: '{"status":"read"}' }],
+      ["/api/v3/my/songs", {}],
+      ["/api/v1/my/song-reports/7", { method: "PATCH", body: '{"status":"resolved"}' }],
+      ["/api/v3/my/songs", {}],
+      ["/api/v1/admin/song-reports?song_id=id%2F1", {}],
+      ["/api/v1/admin/song-reports", {}],
+    ]);
+  });
+
   it("反馈、曲谱 ID 定位和退回修改直接使用当前会话，无额外账号请求", async () => {
     const { reportSong, adminListSubmissions, adminRequestChanges } = await import("./api");
     const fetch = vi

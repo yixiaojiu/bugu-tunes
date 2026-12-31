@@ -471,6 +471,17 @@
     "wrong": "Played {{played}}, expected {{target}}"
   },
   "report": {
+    "visibility": "The contributor or maintainer can read your report. Leave out contact details.",
+    "heading": "Score reports",
+    "players": "Players reporting · {{total}}",
+    "unread": "Unread",
+    "read": "Read · Open",
+    "resolved": "Resolved",
+    "resolve": "Mark resolved",
+    "forwarded": "Maintainers notified",
+    "version": "Version published {{date}}",
+    "empty": "No score reports yet",
+    "history": "Earlier version",
     "title": "Report a score issue",
     "login": "Sign in to report a score issue.",
     "melody": "Melody differs from the original",

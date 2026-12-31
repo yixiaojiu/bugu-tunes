@@ -11,6 +11,8 @@ import {
   numericSong,
   SONG_FIELDS,
   type SongPayload,
+  type SongReportGroup,
+  type SongReportRequest,
   type SubmissionAction,
   type SubmissionRecord,
   type SubmissionStatus,
@@ -427,10 +429,101 @@ export class CommunityRepository {
     throw new Error("分配谱面 ID 失败，请重试");
   }
 
+  async addSongReport(
+    song: { id: string; title: string; version: string; owner: string | null },
+    reporter: string,
+    report: SongReportRequest,
+    now: string,
+  ) {
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO song_report_groups (id, song_id, version, title, owner_user_id, reason)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(song_id, version, reason) DO NOTHING`,
+        )
+        .bind(crypto.randomUUID(), song.id, song.version, song.title, song.owner, report.reason),
+      this.db
+        .prepare(
+          `INSERT INTO song_reports (group_id, reporter_id, description, created_at)
+         SELECT id, ?, ?, ? FROM song_report_groups
+         WHERE song_id = ? AND version = ? AND reason = ?`,
+        )
+        .bind(
+          reporter,
+          report.description?.trim() ?? "",
+          now,
+          song.id,
+          song.version,
+          report.reason,
+        ),
+    ]);
+  }
+
+  async listReports(filter: { owner: string } | { songId: string }): Promise<SongReportGroup[]> {
+    const byOwner = "owner" in filter;
+    const rows = await this.db
+      .prepare(
+        `SELECT g.song_id, g.title, g.version, g.reason, max(r.id) AS last_id,
+         count(DISTINCT r.reporter_id) AS reporter_count,
+         CASE WHEN g.owner_user_id IS NULL THEN 'forwarded'
+              WHEN g.resolved_through >= max(r.id) THEN 'resolved'
+              WHEN g.read_through >= max(r.id) THEN 'read' ELSE 'unread' END AS status,
+         json_group_array(json_object('id',r.id,'description',r.description,'created_at',r.created_at)
+                          ORDER BY r.id DESC) AS entries
+       FROM song_report_groups g JOIN song_reports r ON r.group_id = g.id
+       WHERE ${byOwner ? "g.owner_user_id = ?" : "(?1 = '' OR g.song_id = ?1)"}
+       GROUP BY g.id ORDER BY last_id DESC`,
+      )
+      .bind(byOwner ? filter.owner : filter.songId)
+      .all<Omit<SongReportGroup, "entries"> & { entries: string }>();
+    return rows.results.map((row) => ({ ...row, entries: JSON.parse(row.entries) }));
+  }
+
+  // 只处理作者实际看到的反馈，较晚到达的已读请求也不能回退进度。
+  async updateReport(owner: string, lastId: number, status: "read" | "resolved") {
+    const result = await this.db
+      .prepare(
+        `UPDATE song_report_groups SET read_through = max(read_through, ?1),
+         resolved_through = CASE WHEN ?2 = 'resolved' THEN max(resolved_through, ?1)
+                                 ELSE resolved_through END
+       WHERE owner_user_id = ?3 AND id = (SELECT group_id FROM song_reports WHERE id = ?1)`,
+      )
+      .bind(lastId, status, owner)
+      .run();
+    return result.meta.changes === 1;
+  }
+
+  // 只统计当前线上版本尚未处理的反馈。每组只提醒一次，重叠任务不能重复领取。
+  async claimReportAlerts(now: string, weekAgo: string, previousRun: string) {
+    const rows = await this.db
+      .prepare(
+        `UPDATE song_report_groups SET alert_claimed_at = ? WHERE id IN (
+         SELECT g.id FROM song_report_groups g
+         JOIN community_songs s ON s.id = g.song_id AND s.updated_at = g.version
+           AND s.owner_user_id = g.owner_user_id AND s.deleted_at IS NULL
+         JOIN song_reports r ON r.group_id = g.id AND r.id > g.resolved_through
+         WHERE g.owner_user_id IS NOT NULL AND g.alerted_at IS NULL
+           AND (g.alert_claimed_at IS NULL OR g.alert_claimed_at <= ?)
+         GROUP BY g.id HAVING count(DISTINCT r.reporter_id) >= 3 AND min(r.created_at) <= ?
+         ORDER BY min(r.id) LIMIT 10
+       ) RETURNING id, song_id, title, reason`,
+      )
+      .bind(now, previousRun, weekAgo)
+      .all<Pick<SongReportGroup, "song_id" | "title" | "reason"> & { id: string }>();
+    return rows.results;
+  }
+
+  async markReportAlertSent(id: string, now: string) {
+    await this.db
+      .prepare("UPDATE song_report_groups SET alerted_at = ? WHERE id = ?")
+      .bind(now, id)
+      .run();
+  }
+
   // --- 创作者名下曲目与投稿 ---
 
   async listCreatorSongs(userId: string): Promise<CreatorSongItem[]> {
-    const [songRowsResult, subRowsResult] = await Promise.all([
+    const [songRowsResult, subRowsResult, reports] = await Promise.all([
       this.db
         .prepare(
           `SELECT s.*, u.username AS owner_username
@@ -448,8 +541,15 @@ export class CommunityRepository {
         )
         .bind(userId)
         .all<SubmissionRow>(),
+      this.listReports({ owner: userId }),
     ]);
 
+    const reportsBySong = new Map<string, SongReportGroup[]>();
+    for (const report of reports) {
+      const group = reportsBySong.get(report.song_id);
+      if (group) group.push(report);
+      else reportsBySong.set(report.song_id, [report]);
+    }
     const songById = new Map<string, CommunitySongRow>();
     for (const row of songRowsResult.results) {
       songById.set(row.id, row);
@@ -472,6 +572,7 @@ export class CommunityRepository {
       const sortAt = latestSub?.created_at ?? songRow?.updated_at ?? "";
       items.push({
         song_id: songId,
+        reports: reportsBySong.get(songId) ?? [],
         song: songRow !== null && !deleted ? rowToCommunitySong(songRow) : null,
         deleted,
         latest_submission: latestSub !== null ? rowToSubmission(latestSub) : null,

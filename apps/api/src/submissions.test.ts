@@ -15,6 +15,92 @@ import { CommunityRepository } from "./repository";
 import { createMemoryCache, jsonRequest, SAMPLE_SONG, setup } from "./test-helpers/api-test-utils";
 
 describe("投稿、审核与并发事务", () => {
+  it("反馈按版本、原因和账号归组，作者只能处理已看到的内容，管理页可按 ID 查历史", async () => {
+    const { app, env } = setup();
+    const register = (username: string) =>
+      jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ username, password: "password123" }),
+      });
+    const author = await register("谱主");
+    const player = await register("玩家甲");
+    const other = await register("玩家乙");
+    const repo = new CommunityRepository(env.DB);
+    const {
+      data: { submission },
+    } = await jsonRequest<SubmitSongResponse>(
+      app,
+      env,
+      "/api/v3/my/songs",
+      { method: "POST", body: JSON.stringify({ song: SAMPLE_SONG }) },
+      author.cookie,
+    );
+    await repo.reviewSubmission({
+      submissionId: submission.id,
+      decision: "approve",
+      reviewNote: null,
+      now: "2026-01-01",
+    });
+    const song_id = submission.song_id;
+    const send = (cookie: string, description: string, reason = "rhythm") =>
+      jsonRequest(
+        app,
+        env,
+        "/api/v1/song-reports",
+        { method: "POST", body: JSON.stringify({ song_id, reason, description }) },
+        cookie,
+      );
+    const mine = async () =>
+      (await jsonRequest<CreatorSongsResponse>(app, env, "/api/v3/my/songs", {}, author.cookie))
+        .data.items[0].reports;
+    const mark = (cookie: string, id: number, status: string) =>
+      jsonRequest(
+        app,
+        env,
+        `/api/v1/my/song-reports/${id}`,
+        { method: "PATCH", body: JSON.stringify({ status }) },
+        cookie,
+      );
+    expect((await send(player.cookie, "第一小节")).status).toBe(200);
+    const [first] = await mine();
+    expect(first).toMatchObject({
+      reporter_count: 1,
+      status: "unread",
+      entries: [{ description: "第一小节" }],
+    });
+    expect(JSON.stringify(first)).not.toContain(player.data.user.id);
+    expect(await repo.listReports({ owner: player.data.user.id })).toEqual([]);
+    expect((await mark(player.cookie, first.last_id, "resolved")).status).toBe(404);
+    expect((await mark(author.cookie, first.last_id, "other")).status).toBe(400);
+    expect((await mark(author.cookie, first.last_id, "read")).status).toBe(200);
+    expect((await mine())[0].status).toBe("read");
+    await send(player.cookie, "第二小节");
+    await send(other.cookie, "第三小节");
+    await mark(author.cookie, first.last_id, "resolved");
+    const [next] = await mine();
+    expect(next).toMatchObject({ reporter_count: 2, status: "unread" });
+    expect(next.entries.map((e) => e.description)).toEqual(["第三小节", "第二小节", "第一小节"]);
+    await mark(author.cookie, next.last_id, "resolved");
+    await mark(author.cookie, first.last_id, "read");
+    expect((await mine())[0].status).toBe("resolved");
+    await send(player.cookie, "过短", "short");
+    await env.DB.prepare("UPDATE community_songs SET updated_at = '2026-02-02' WHERE id = ?")
+      .bind(song_id)
+      .run();
+    await send(player.cookie, "新版");
+    const url = "/api/v1/admin/song-reports?song_id=" + song_id;
+    expect((await jsonRequest(app, env, url, {}, author.cookie)).status).toBe(403);
+    await env.DB.prepare("UPDATE users SET role='admin' WHERE id=?").bind(other.data.user.id).run();
+    const result = await jsonRequest(app, env, url, {}, other.cookie);
+    expect(result.data).toEqual({ reports: await mine() });
+    expect(await mine()).toMatchObject([
+      { version: "2026-02-02", reason: "rhythm", status: "unread" },
+      { version: "2026-01-01", reason: "short" },
+      { version: "2026-01-01", reason: "rhythm", status: "resolved" },
+    ]);
+    expect(await repo.listReports({ songId: "absent" })).toEqual([]);
+  });
+
   it("按 ID 找到上架版本，退回保留曲谱或待审稿，原 ID 修改后需逐首复审", async () => {
     const { app, env } = setup({}, undefined, createMemoryCache());
     const { cookie, data } = await jsonRequest<AuthResponse>(app, env, "/api/v1/auth/register", {

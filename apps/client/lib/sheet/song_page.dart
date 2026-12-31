@@ -148,13 +148,7 @@ class _SongPageState extends State<_SongPage>
     final target = song;
     if (!await home.login() || !mounted) return;
     final t = home.t;
-    final reasons = {
-      'melody': t('旋律与原曲不符', '旋律與原曲不符', 'Melody differs from the original', '原曲とメロディが違う'),
-      'rhythm': t('节奏或音符错误', '節奏或音符錯誤', 'Wrong rhythm or notes', 'リズムや音の間違い'),
-      'short': t('内容过短或不完整', '內容過短或不完整', 'Too short or incomplete', '短すぎる・未完成'),
-      'invalid': t('乱码、无意义谱面', '亂碼、無意義譜面', 'Garbled or meaningless score', '文字化け・意味不明な楽譜'),
-      'other': t('其他问题', '其他問題', 'Other', 'その他'),
-    };
+    final reasons = home.reportReasons;
     String? reason;
     var details = '';
     var sending = false;
@@ -197,6 +191,15 @@ class _SongPageState extends State<_SongPage>
                     hintText: t('补充说明（选填）', '補充說明（選填）', 'Details (optional)', '詳細（任意）'),
                   ),
                   onChanged: (value) => details = value.trim(),
+                ),
+                Text(
+                  t(
+                    '投稿人或维护者可查看反馈内容，请勿填写联系方式。',
+                    '投稿者或維護者可查看回報內容，請勿填寫聯絡方式。',
+                    'The contributor or maintainer can read your report. Leave out contact details.',
+                    '投稿者または管理者が報告内容を確認できます。連絡先は入力しないでください。',
+                  ),
+                  style: _supportingText,
                 ),
                 if (error != null)
                   Text(error!, style: const TextStyle(color: danger)),

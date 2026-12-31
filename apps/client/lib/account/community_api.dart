@@ -116,7 +116,10 @@ class CommunityApi {
         changed();
       }
       if (path == 'auth/logout') await clear();
-      if (path.startsWith('my/songs') && method != 'GET') invalidate();
+      if (method != 'GET' &&
+          (path.startsWith('my/songs') || path.startsWith('my/song-reports/'))) {
+        invalidate();
+      }
       log.finish();
       return result;
     } catch (error, stack) {
@@ -148,6 +151,24 @@ class CommunityApi {
 }
 
 extension _Community on _RecorderPageState {
+  Map<String, String> get reportReasons => {
+    'melody': t(
+      '旋律与原曲不符',
+      '旋律與原曲不符',
+      'Melody differs from the original',
+      '原曲とメロディが違う',
+    ),
+    'rhythm': t('节奏或音符错误', '節奏或音符錯誤', 'Wrong rhythm or notes', 'リズムや音の間違い'),
+    'short': t('内容过短或不完整', '內容過短或不完整', 'Too short or incomplete', '短すぎる・未完成'),
+    'invalid': t(
+      '乱码、无意义谱面',
+      '亂碼、無意義譜面',
+      'Garbled or meaningless score',
+      '文字化け・意味不明な楽譜',
+    ),
+    'other': t('其他问题', '其他問題', 'Other', 'その他'),
+  };
+
   String apiError(Object e) => e is HttpException
       ? e.message
       : t(

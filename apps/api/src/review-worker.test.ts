@@ -99,6 +99,68 @@ async function fixture() {
 }
 
 describe("定时批量审核", () => {
+  it("当前版 3 人满 7 天才提醒，已读仍提醒，已处理和旧版不提醒，发送成功只提醒一次", async () => {
+    const { worker, repo, submit, run, cards, model } = await fixture();
+    const active = await submit(1);
+    const fixed = await submit(2);
+    const old = await submit(3);
+    const twoPlayers = await submit(4);
+    const start = "2026-01-01T00:00:00.000Z";
+    for (const player of ["one", "two", "three"]) {
+      await worker.DB.prepare(
+        "INSERT INTO users(id,username,username_lower,password_hash,created_at) VALUES(?,?,?,?,?)",
+      )
+        .bind(player, player, player, "test", start)
+        .run();
+    }
+    for (const submission of [active, fixed, old, twoPlayers]) {
+      await repo.reviewSubmission({
+        submissionId: submission.id,
+        decision: "approve",
+        reviewNote: null,
+        now: start,
+      });
+      const song = (await repo.findPublishedSong(submission.song_id))!;
+      const reporters = submission === twoPlayers ? ["one", "two", "one"] : ["one", "two", "three"];
+      for (const reporter of reporters) {
+        await repo.addSongReport(
+          { id: song.id, title: song.title, owner: song.owner_user_id, version: start },
+          reporter,
+          { song_id: song.id, reason: "rhythm" },
+          start,
+        );
+      }
+      const [report] = await repo.listReports({ songId: song.id });
+      await repo.updateReport(
+        song.owner_user_id,
+        report.last_id,
+        submission === fixed ? "resolved" : "read",
+      );
+    }
+    await worker.DB.prepare("UPDATE community_songs SET updated_at = ? WHERE id = ?")
+      .bind("2026-01-03", old.song_id)
+      .run();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-07T23:59:59Z"));
+      await run();
+      expect(cards).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      cards.mockResolvedValueOnce(Response.json({ code: 1 }));
+      await Promise.all([run(), run()]);
+      expect(cards).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(15 * 60_000);
+      await run();
+      vi.advanceTimersByTime(15 * 60_000);
+      await run();
+      expect(cards).toHaveBeenCalledTimes(2);
+      expect(cards.mock.calls[1][0]).toContain(`/admin?song_id=${active.song_id}#reports`);
+      expect(model).not.toHaveBeenCalled();
+      expect(await repo.findPublishedSong(active.song_id)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("无稿不调用，三份投稿按版本匹配逆序结果，统一通知人工并刷新公开曲库", async () => {
     const { run, model, cards, fetchImpl, repo, worker, submit } = await fixture();
     await run();

@@ -1,6 +1,12 @@
 import type { LocalizedText } from "@bugu-tunes/shared";
 
 export const messages = {
+  reportStatus: {
+    "zh-CN": "反馈编号或处理状态无效。",
+    "zh-TW": "回報編號或處理狀態無效。",
+    en: "Invalid report ID or status.",
+    ja: "報告 ID または対応状況が無効です。",
+  },
   reportInvalid: {
     "zh-CN": "请选择反馈原因，补充说明请控制在 200 字以内。",
     "zh-TW": "請選擇回報原因，補充說明請限制在 200 字以內。",

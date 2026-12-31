@@ -110,6 +110,7 @@ export function ReportButton({ song }: { song: Song }) {
               placeholder={t("report.details")}
               className="w-full resize-none rounded-2xl bg-white px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-peach"
             />
+            <p className="mt-1 text-xs font-semibold text-ink/65">{t("report.visibility")}</p>
             {error && (
               <p role="alert" className="mt-2 text-sm font-bold text-[#c0446b]">
                 {error}

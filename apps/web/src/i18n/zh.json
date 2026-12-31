@@ -463,6 +463,17 @@
     "wrong": "按了 {{played}}，应按 {{target}}"
   },
   "report": {
+    "visibility": "投稿人或维护者可查看反馈内容，请勿填写联系方式。",
+    "heading": "曲谱反馈",
+    "players": "{{total}} 人反馈",
+    "unread": "未读",
+    "read": "已读 · 待处理",
+    "resolved": "已处理",
+    "resolve": "标为已处理",
+    "forwarded": "已通知维护者",
+    "version": "发布版本 {{date}}",
+    "empty": "暂无曲谱反馈",
+    "history": "历史版本",
     "title": "反馈曲谱问题",
     "login": "登录后即可反馈曲谱问题。",
     "melody": "旋律与原曲不符",

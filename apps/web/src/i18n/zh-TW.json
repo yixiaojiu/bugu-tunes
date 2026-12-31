@@ -463,6 +463,17 @@
     "wrong": "按了 {{played}}，應按 {{target}}"
   },
   "report": {
+    "visibility": "投稿者或維護者可查看回報內容，請勿填寫聯絡方式。",
+    "heading": "曲譜回報",
+    "players": "{{total}} 人回報",
+    "unread": "未讀",
+    "read": "已讀 · 待處理",
+    "resolved": "已處理",
+    "resolve": "標為已處理",
+    "forwarded": "已通知維護者",
+    "version": "發布版本 {{date}}",
+    "empty": "尚無曲譜回報",
+    "history": "歷史版本",
     "title": "回報曲譜問題",
     "login": "登入後即可回報曲譜問題。",
     "melody": "旋律與原曲不符",

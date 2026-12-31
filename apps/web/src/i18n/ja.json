@@ -463,6 +463,17 @@
     "wrong": "{{played}} ではなく {{target}} を押します"
   },
   "report": {
+    "visibility": "投稿者または管理者が報告内容を確認できます。連絡先は入力しないでください。",
+    "heading": "楽譜への報告",
+    "players": "報告者 {{total}} 人",
+    "unread": "未読",
+    "read": "既読・未対応",
+    "resolved": "対応済み",
+    "resolve": "対応済みにする",
+    "forwarded": "管理者に通知済み",
+    "version": "公開版 {{date}}",
+    "empty": "楽譜への報告はありません",
+    "history": "旧バージョン",
     "title": "楽譜の問題を報告",
     "login": "楽譜の問題を報告するにはログインしてください。",
     "melody": "原曲とメロディが違う",

@@ -27,6 +27,17 @@ export interface SongReportRequest {
   description?: string;
 }
 
+export interface SongReportGroup {
+  song_id: string;
+  title: string;
+  version: string;
+  reason: SongReportReason;
+  status: "unread" | "read" | "resolved" | "forwarded";
+  reporter_count: number;
+  last_id: number;
+  entries: { id: number; description: string; created_at: string }[];
+}
+
 export interface RequestChanges {
   updated_at: string;
   review_note: string;
@@ -55,6 +66,7 @@ export interface SubmissionRecord {
 
 /** 创作者登录后在「我的投稿」看到的一首曲目的综合状态。 */
 export interface CreatorSongItem {
+  reports: SongReportGroup[];
   song_id: string;
   /** 当前线上正在展示的已发布版本；未通过审核或已下架时为 null。 */
   song: CommunitySong | null;

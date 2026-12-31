@@ -101,6 +101,22 @@ void main() {
     await restored.request('POST', 'auth/login', {'username': 'B'});
     expect(await restored.mine(), ['B']);
   });
+  test('反馈已读和处理后下次打开投稿刷新状态', () async {
+    await api.request('POST', 'auth/login', {'username': 'author'});
+    await api.mine();
+    for (final status in ['read', 'resolved']) {
+      await api.request('PATCH', 'my/song-reports/7', {'status': status});
+      await api.mine();
+    }
+    expect(calls, [
+      'POST /api/v1/auth/login',
+      'GET /api/v3/my/songs',
+      'PATCH /api/v1/my/song-reports/7',
+      'GET /api/v3/my/songs',
+      'PATCH /api/v1/my/song-reports/7',
+      'GET /api/v3/my/songs',
+    ]);
+  });
   test('删除投稿使用独立接口，成功后下次进入重新获取个人列表', () async {
     await api.request('POST', 'auth/login', {'username': 'A'});
     await api.mine();

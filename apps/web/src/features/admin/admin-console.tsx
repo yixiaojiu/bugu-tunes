@@ -1,6 +1,11 @@
 "use client";
 
-import type { AdminSubmissionItem, InstrumentId, SubmissionStatus } from "@bugu-tunes/shared";
+import type {
+  AdminSubmissionItem,
+  InstrumentId,
+  SongReportGroup,
+  SubmissionStatus,
+} from "@bugu-tunes/shared";
 import {
   DEFAULT_INSTRUMENT,
   isHttpUrl,
@@ -14,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { Dialog } from "@/components/dialog";
 import {
   adminBatchApproveSubmissions,
+  adminListReports,
   adminListSubmissions,
   adminRequestChanges,
   adminReviewSubmission,
@@ -23,6 +29,7 @@ import {
   TURNSTILE_SITE_KEY,
   useCurrentUser,
 } from "@/features/community/api";
+import { SongReportDetails } from "@/features/community/song-report-details";
 import { TurnstileWidget } from "@/features/community/turnstile-widget";
 import { TilePlayer } from "@/features/music-tiles/tile-player";
 import { useInstrumentSamples } from "@/features/sheet/audio";
@@ -52,7 +59,12 @@ export function AdminConsole() {
   const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "all">("pending");
   const [songId, setSongId] = useState("");
   const [search, setSearch] = useState("");
+  const [showReports, setShowReports] = useState(false);
+  const [reports, setReports] = useState<SongReportGroup[]>([]);
+  const [reportError, setReportError] = useState("");
+  const [reportsLoading, setReportsLoading] = useState(false);
   useEffect(() => {
+    setShowReports(window.location.hash === "#reports");
     const id = new URLSearchParams(window.location.search).get("song_id")?.trim();
     if (id) {
       setSongId(id);
@@ -91,6 +103,27 @@ export function AdminConsole() {
   );
 
   const adminId = user?.role === "admin" ? user.id : null;
+  const reportRequest = useRef(0);
+  const loadReports = useCallback(async () => {
+    const request = ++reportRequest.current;
+    setReportsLoading(true);
+    setReportError("");
+    try {
+      const rows = await adminListReports(songId);
+      if (request === reportRequest.current) setReports(rows);
+    } catch (err) {
+      if (request === reportRequest.current) setReportError((err as Error).message);
+    } finally {
+      if (request === reportRequest.current) setReportsLoading(false);
+    }
+  }, [songId]);
+
+  useEffect(() => {
+    if (showReports && adminId) void loadReports();
+    else setReports([]);
+    return () => { reportRequest.current++; };
+  }, [showReports, adminId, loadReports]);
+
   useEffect(() => {
     if (adminId !== null) {
       void loadList(statusFilter);
@@ -340,6 +373,7 @@ export function AdminConsole() {
             disabled={loading || actionDisabled}
             onClick={() => {
               setBatchNotice(null);
+              if (showReports) void loadReports();
               void loadList(statusFilter);
             }}
             className="rounded-full bg-white px-3 py-1.5 text-xs font-black text-ink/75 ring-1 ring-[#e8d2c3] hover:bg-cream"
@@ -358,11 +392,62 @@ export function AdminConsole() {
 
       <header className="mb-5">
         <h1 className="text-3xl font-black">{t("admin.title")}</h1>
-        <p className="mt-1 text-sm font-semibold text-ink/55">
-          {t("admin.intro")}
-        </p>
+        <p className="mt-1 text-sm font-semibold text-ink/55">{t("admin.intro")}</p>
       </header>
 
+      <section id="reports" className="mb-4 rounded-3xl bg-white/70 p-4 ring-1 ring-white">
+        <button
+          type="button"
+          aria-expanded={showReports}
+          className="flex w-full items-center justify-between text-left font-black"
+          onClick={() => setShowReports(!showReports)}
+        >
+          <span>
+            {t("report.heading")}
+            {songId && ` · ${songId}`}
+          </span>
+          <span aria-hidden="true">{showReports ? "−" : "+"}</span>
+        </button>
+        {showReports &&
+          (reportsLoading ? (
+            <p className="mt-3 text-sm">{t("mine.loading")}</p>
+          ) : reportError ? (
+            <p role="alert" className="mt-3 text-[#c0446b]">
+              {reportError}
+            </p>
+          ) : reports.length === 0 ? (
+            <p className="mt-3 text-sm text-ink/65">{t("report.empty")}</p>
+          ) : (
+            <div className="mt-3 max-h-[60vh] space-y-3 overflow-auto p-1">
+              {reports.map((report) => (
+                <article
+                  key={`${report.last_id}-${report.status}`}
+                  className="rounded-2xl bg-white p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      href={`/song?id=${encodeURIComponent(report.song_id)}`}
+                      prefetch={false}
+                      className="font-black underline decoration-peach"
+                    >
+                      {report.title} · {report.song_id}
+                    </Link>
+                    {report.status !== "forwarded" && (
+                      <button
+                        type="button"
+                        className="text-xs font-bold text-[#b15122]"
+                        onClick={() => filterById(report.song_id, "all")}
+                      >
+                        {t("admin.title")} →
+                      </button>
+                    )}
+                  </div>
+                  <SongReportDetails report={report} />
+                </article>
+              ))}
+            </div>
+          ))}
+      </section>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {FILTER_TABS.map((tab) => (
           <button
