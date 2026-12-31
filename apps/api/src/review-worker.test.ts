@@ -292,6 +292,35 @@ describe("定时批量审核", () => {
     expect(await repo.findPublishedSong(a.song_id)).not.toBeNull();
   });
 
+  it.each(["model_access_denied", "model_not_allowed"])(
+    "403 明确无权使用当前模型（%s）时，原批次顺延到下一个模型",
+    async (code) => {
+      const { run, model, cards, repo, submit } = await fixture();
+      const batch = [await submit(1), await submit(2)];
+      model
+        .mockResolvedValueOnce(Response.json({ error: { code } }, { status: 403 }))
+        .mockResolvedValueOnce(reply(batch.map(({ id }) => ({ id, decision: "approve" }))));
+      await run();
+      expect(model).toHaveBeenCalledTimes(2);
+      expect(model.mock.calls[1]).toEqual(model.mock.calls[0]);
+      expect(cards).not.toHaveBeenCalled();
+      expect(await repo.listSubmissionsForAdmin("approved")).toHaveLength(2);
+    },
+  );
+
+  it.each(['{"error":{"code":"content_policy_violation"}}', "Forbidden", ""])(
+    "策略拒绝或原因不明的 403 直接转人工（%s）",
+    async (body) => {
+      const { run, model, cards, submit } = await fixture();
+      await submit(1);
+      model.mockResolvedValueOnce(new Response(body, { status: 403 }));
+      await run();
+      expect(model).toHaveBeenCalledTimes(1);
+      expect(cards).toHaveBeenCalledTimes(1);
+      expect(cards.mock.calls[0][0]).toContain("HTTP 403");
+    },
+  );
+
   it.each([401, 200])("鉴权失败或错误 JSON 不换模型，转人工复核（HTTP %i）", async (status) => {
     const { run, model, cards, submit } = await fixture();
     await submit(1);

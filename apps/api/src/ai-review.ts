@@ -35,7 +35,7 @@ export async function reviewScores(
     { role: "user", content: JSON.stringify(scores) },
   ];
 
-  // 只有传输失败或服务暂不可用才切换。收到完整响应后只解析一次。
+  // 传输失败、服务暂不可用或无权使用当前模型时切换。
   let payload: string | undefined;
   let error = "AI 网关请求失败";
   for (const [index, { baseUrl, model, apiKey, timeoutMs }] of providers.entries()) {
@@ -54,8 +54,19 @@ export async function reviewScores(
       }
       const { status } = response;
       error = `AI 网关 HTTP ${status}`;
-      if (status !== 408 && status !== 429 && status < 500) return { error };
-      await response.body?.cancel();
+      if (status === 403) {
+        // 仅明确的模型权限错误可换通道。策略拒绝和无法识别的响应直接转人工。
+        try {
+          const body = await response.json<{ error: { code: string } }>();
+          const code = body.error.code;
+          if (code !== "model_access_denied" && code !== "model_not_allowed") return { error };
+        } catch {
+          return { error };
+        }
+      } else {
+        if (status !== 408 && status !== 429 && status < 500) return { error };
+        await response.body?.cancel();
+      }
     } catch {
       error = signal.aborted ? "AI 网关请求超时" : "AI 网关请求失败";
     }
