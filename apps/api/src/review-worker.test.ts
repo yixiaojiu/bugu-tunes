@@ -282,7 +282,11 @@ describe("定时批量审核", () => {
         { id: e.id, decision: "approve" },
       ]),
     );
+    model.mockImplementation(async () => new Response(null, { status: 403 }));
     await run();
+    expect(model).toHaveBeenCalledTimes(3);
+    expect(model.mock.calls[1][0]).toHaveLength(4);
+    expect(model.mock.calls[2]).toEqual(model.mock.calls[1]);
     expect(await repo.listSubmissionsForAdmin("pending")).toHaveLength(4);
     expect(await repo.listSubmissionsForAdmin("approved")).toMatchObject([{ id: e.id }]);
     expect(cards).toHaveBeenCalledTimes(1);
@@ -342,55 +346,78 @@ describe("定时批量审核", () => {
     expect(await repo.listSubmissionsForAdmin("approved")).toHaveLength(2);
   });
 
-  it.each([408, 429, "network"])("主模型故障 %s 后第一备用成功就停止", async (failure) => {
-    const { run, model, repo, submit } = await fixture();
-    const a = await submit(1);
-    if (typeof failure === "number")
-      model.mockResolvedValueOnce(new Response(null, { status: failure }));
-    else model.mockRejectedValueOnce(new TypeError("network"));
-    model.mockResolvedValueOnce(reply([{ id: a.id, decision: "approve" }]));
-    await run();
-    expect(model).toHaveBeenCalledTimes(2);
-    expect(await repo.findPublishedSong(a.song_id)).not.toBeNull();
-  });
-
-  it.each(["model_access_denied", "model_not_allowed"])(
-    "403 明确无权使用当前模型（%s）时，原批次顺延到下一个模型",
-    async (code) => {
-      const { run, model, cards, repo, submit } = await fixture();
-      const batch = [await submit(1), await submit(2)];
-      model
-        .mockResolvedValueOnce(Response.json({ error: { code } }, { status: 403 }))
-        .mockResolvedValueOnce(reply(batch.map(({ id }) => ({ id, decision: "approve" }))));
+  it.each([302, 400, 401, 403, 408, 418, 429, 500, "network"])(
+    "通道失败 %s 后第一备用成功就停止",
+    async (failure) => {
+      const { run, model, repo, submit, cards } = await fixture();
+      const a = await submit(1);
+      if (typeof failure === "number")
+        model.mockResolvedValueOnce(new Response("Forbidden", { status: failure }));
+      else model.mockRejectedValueOnce(new TypeError("network"));
+      model.mockResolvedValueOnce(reply([{ id: a.id, decision: "approve" }]));
       await run();
       expect(model).toHaveBeenCalledTimes(2);
       expect(model.mock.calls[1]).toEqual(model.mock.calls[0]);
       expect(cards).not.toHaveBeenCalled();
-      expect(await repo.listSubmissionsForAdmin("approved")).toHaveLength(2);
+      expect(await repo.findPublishedSong(a.song_id)).not.toBeNull();
     },
   );
 
-  it.each(['{"error":{"code":"content_policy_violation"}}', "Forbidden", ""])(
-    "策略拒绝或原因不明的 403 直接转人工（%s）",
-    async (body) => {
-      const { run, model, cards, submit } = await fixture();
-      await submit(1);
-      model.mockResolvedValueOnce(new Response(body, { status: 403 }));
-      await run();
-      expect(model).toHaveBeenCalledTimes(1);
-      expect(cards).toHaveBeenCalledTimes(1);
-      expect(cards.mock.calls[0][0]).toContain("HTTP 403");
-    },
-  );
-
-  it.each([401, 200])("鉴权失败或错误 JSON 不换模型，转人工复核（HTTP %i）", async (status) => {
-    const { run, model, cards, submit } = await fixture();
-    await submit(1);
-    model.mockResolvedValueOnce(new Response("invalid", { status }));
+  it("403 无论响应体如何都顺延，最后一个通道仍可完成审核", async () => {
+    const { run, model, cards, repo, submit } = await fixture();
+    const a = await submit(1);
+    model
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ error: { code: "unknown" } }, { status: 403 }))
+      .mockResolvedValueOnce(reply([{ id: a.id, decision: "approve" }]));
     await run();
-    expect(model).toHaveBeenCalledTimes(1);
-    expect(cards).toHaveBeenCalledTimes(1);
-    expect(cards.mock.calls[0][0]).not.toContain("invalid");
+    expect(model).toHaveBeenCalledTimes(3);
+    expect(cards).not.toHaveBeenCalled();
+    expect(await repo.findPublishedSong(a.song_id)).not.toBeNull();
+  });
+
+  it.each([
+    () => new Response("bad gateway"),
+    () => Response.json({ choices: [] }),
+    () => Response.json({ choices: [{ finish_reason: "stop", message: { content: "invalid" } }] }),
+    () => Response.json({ choices: [{ finish_reason: "stop", message: { content: "{}" } }] }),
+    () => reply([], "length"),
+    () => reply([]),
+  ])("200 但没有有效结论时顺延（%#）", async (badReply) => {
+    const { run, model, cards, repo, submit } = await fixture();
+    const a = await submit(1);
+    model
+      .mockResolvedValueOnce(badReply())
+      .mockResolvedValueOnce(reply([{ id: a.id, decision: "approve" }]));
+    await run();
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(cards).not.toHaveBeenCalled();
+    expect(await repo.findPublishedSong(a.song_id)).not.toBeNull();
+  });
+
+  it("仅重试缺失的项，已通过、人工和驳回建议不再交给下个模型", async () => {
+    const { run, model, cards, repo, submit } = await fixture();
+    const [a, b, c, d] = await Promise.all([1, 2, 3, 4].map((i) => submit(i)));
+    model
+      .mockResolvedValueOnce(
+        reply([
+          { id: a.id, decision: "approve" },
+          { id: b.id, decision: "manual", reason: "待确认" },
+          { id: c.id, decision: "reject", reason: "请检查" },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        reply([
+          { id: b.id, decision: "approve" },
+          { id: d.id, decision: "approve" },
+        ]),
+      );
+    await run();
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(model.mock.calls[1][0].map((row) => row.id)).toEqual([d.id]);
+    expect(await repo.listSubmissionsForAdmin("approved")).toHaveLength(2);
+    expect(cards.mock.calls[0][0]).toContain("待确认");
+    expect(cards.mock.calls[0][0]).toContain("请检查");
   });
 
   it("无效配置不领取投稿或暴露密钥，修正为单个模型后可直接审核", async () => {
@@ -437,7 +464,7 @@ describe("定时批量审核", () => {
     }
   });
 
-  it("长谱不截断，按总长度拆批，截断响应整批转人工", async () => {
+  it("长谱不截断，按总长度拆批，所有通道截断后整批转人工", async () => {
     const { run, model, cards, repo, submit } = await fixture();
     const a = await submit(1, undefined, 5100);
     const b = await submit(2, undefined, 5200);
@@ -450,9 +477,9 @@ describe("定时批量审核", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await run();
-      expect(model).toHaveBeenCalledTimes(2);
+      expect(model).toHaveBeenCalledTimes(6);
       expect(model.mock.calls.flatMap(([scores]) => scores.map((s) => s.sheet)).sort()).toEqual(
-        [a.payload.sheet, b.payload.sheet].sort(),
+        [a.payload.sheet, b.payload.sheet].flatMap((sheet) => [sheet, sheet, sheet]).sort(),
       );
       expect(cards).toHaveBeenCalledTimes(1);
       expect(await repo.listSubmissionsForAdmin("pending")).toHaveLength(2);

@@ -30,78 +30,74 @@ export async function reviewScores(
   providers: ReviewProvider[],
   fetchImpl: typeof fetch,
 ): Promise<{ decisions: Map<string, Decision> } | { error: string }> {
-  const messages = [
-    { role: "system", content: prompt },
-    { role: "user", content: JSON.stringify(scores) },
-  ];
-
-  // 传输失败、服务暂不可用或无权使用当前模型时切换。
-  let payload: string | undefined;
+  const decisions = new Map<string, Decision>();
+  let remaining = scores;
   let error = "AI 网关请求失败";
   for (const [index, { baseUrl, model, apiKey, timeoutMs }] of providers.entries()) {
     const signal = AbortSignal.timeout(timeoutMs);
+    let rows: unknown;
     try {
+      error = "AI 网关请求失败";
       const response = await fetchImpl(`${baseUrl}/chat/completions`, {
         method: "POST",
         redirect: "manual",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, stream: false, messages }),
+        body: JSON.stringify({
+          model,
+          stream: false,
+          messages: [
+            { role: "system", content: prompt },
+            { role: "user", content: JSON.stringify(remaining) },
+          ],
+        }),
         signal,
       });
-      if (response.ok) {
-        payload = await response.text();
-        break;
-      }
-      const { status } = response;
-      error = `AI 网关 HTTP ${status}`;
-      if (status === 403) {
-        // 仅明确的模型权限错误可换通道。策略拒绝和无法识别的响应直接转人工。
-        try {
-          const body = await response.json<{ error: { code: string } }>();
-          const code = body.error.code;
-          if (code !== "model_access_denied" && code !== "model_not_allowed") return { error };
-        } catch {
-          return { error };
-        }
-      } else {
-        if (status !== 408 && status !== 429 && status < 500) return { error };
+      if (!response.ok) {
+        error = `AI 网关 HTTP ${response.status}`;
         await response.body?.cancel();
+      } else {
+        error = "AI 响应异常";
+        const data = await response.json<{
+          choices: { finish_reason: string; message: { content: string } }[];
+        }>();
+        const choice = data.choices[0];
+        if (choice.finish_reason !== "stop" || typeof choice.message.content !== "string") {
+          error = "AI 回复不完整";
+        } else {
+          error = "AI 回复格式错误";
+          rows = JSON.parse(choice.message.content);
+        }
       }
     } catch {
-      error = signal.aborted ? "AI 网关请求超时" : "AI 网关请求失败";
+      // 不把网关响应或 JSON 解析异常中的原文带入日志和飞书。
+      if (signal.aborted) error = "AI 网关请求超时";
     }
-    if (index + 1 < providers.length) console.warn("审核通道切换", index + 1, error);
-  }
-  if (payload === undefined) return { error };
-  const data = JSON.parse(payload) as {
-    choices: { finish_reason: string; message: { content: string } }[];
-  };
-  const choice = data.choices[0];
-  if (choice.finish_reason !== "stop" || typeof choice.message.content !== "string") {
-    return { error: "AI 回复不完整" };
-  }
-  const rows: unknown = JSON.parse(choice.message.content);
-  if (!Array.isArray(rows)) return { error: "AI 回复格式错误" };
 
-  // 只按本批 ID 取结果。漏项、重复项、未知决策及无效理由一律不自动处理。
-  const decisions = new Map<string, Decision>();
-  for (const score of scores) {
-    const matches = rows.filter((item) => item?.id === score.id);
-    if (matches.length !== 1) continue;
-    const item = matches[0];
-    const { decision, reason } = item;
-    if (decision === "approve" && Object.keys(item).length === 2) {
-      decisions.set(score.id, { decision });
-    } else if (
-      (decision === "reject" || decision === "manual") &&
-      Object.keys(item).length === 3 &&
-      typeof reason === "string" &&
-      reason.trim() &&
-      reason.length <= 180 &&
-      !/https?:\/\/|[\r\n]/i.test(reason)
-    ) {
-      decisions.set(score.id, { decision, reason: reason.trim() });
+    // 保留已返回的有效结论，只有未完成的稿件进入下一通道。
+    if (Array.isArray(rows)) {
+      error = "模型未提供唯一有效的结论";
+      for (const score of remaining) {
+        const matches = rows.filter((item) => item?.id === score.id);
+        if (matches.length !== 1) continue;
+        const item = matches[0];
+        const { decision, reason } = item;
+        if (decision === "approve" && Object.keys(item).length === 2) {
+          decisions.set(score.id, { decision });
+        } else if (
+          (decision === "reject" || decision === "manual") &&
+          Object.keys(item).length === 3 &&
+          typeof reason === "string" &&
+          reason.trim() &&
+          reason.length <= 180 &&
+          !/https?:\/\/|[\r\n]/i.test(reason)
+        ) {
+          decisions.set(score.id, { decision, reason: reason.trim() });
+        }
+      }
     }
+    remaining = remaining.filter((score) => !decisions.has(score.id));
+    if (!remaining.length) return { decisions };
+    console.warn("审核通道未完成", index + 1, providers.length, error, remaining.length);
   }
-  return { decisions };
+  return decisions.size ? { decisions } : { error };
 }
